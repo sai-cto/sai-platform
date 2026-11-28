@@ -225,14 +225,66 @@ export async function bookJob(ctx: BusinessContext, jobId: string, now: Date = n
       throw new ValidationError(`The deposit (${money(signed.depositCents)}) must be paid before the move is confirmed and goes on the calendar.`);
     const days = await jobDaysOf(s, jobId);
     if (days.length === 0) throw new ValidationError('Add at least one job day before booking.');
-    await bookDays(s, job, days, options);
-    // The move date is the first booked day (lists, dashboard and calendar must agree).
-    if (job.moveDate !== days[0].dayDate) await updateRecord(s, jobEntity, jobId, { moveDate: days[0].dayDate });
-    await moveStage(s, jobId, 'booked', {}, now);
-    const customer = await loadCustomer(s, job.customerId);
-    await enqueue(s, 'job_booked', { jobId, recipient: customer.email, optIn: job.automationOptIn }, now);
-    await queueMoveReminders(s, job, days[0], customer.email, now);
+    await confirmBooking(s, job, days, options, now);
   });
+}
+
+/** Books the days and makes the job Confirmed: on the calendar, "You're booked" and reminders queued. */
+async function confirmBooking(s: Scope, job: typeof hhmcJobs.$inferSelect, days: (typeof hhmcJobDays.$inferSelect)[], options: BookingOptions, now: Date) {
+  await bookDays(s, job, days, options);
+  // The move date is the first booked day (lists, dashboard and calendar must agree).
+  if (job.moveDate !== days[0].dayDate) await updateRecord(s, jobEntity, job.id, { moveDate: days[0].dayDate });
+  await moveStage(s, job.id, 'booked', {}, now);
+  const customer = await loadCustomer(s, job.customerId);
+  await enqueue(s, 'job_booked', { jobId: job.id, recipient: customer.email, optIn: job.automationOptIn }, now);
+  await queueMoveReminders(s, job, days[0], customer.email, now);
+}
+
+/**
+ * The deposit was just paid by card: the move becomes Confirmed and goes on the calendar without
+ * anyone in the office pressing a button (managers: "Confirmed = the deposit is paid").
+ *
+ * Runs in its OWN transaction, after the payment is safely recorded: if the move cannot be put
+ * on the calendar (no job day, a picked truck is busy, the date is sold out), the payment stays
+ * recorded, the job stays "Estimate sent · Ready to confirm" and a note tells the office why.
+ * A day with no free truck is still confirmed, marked "no truck yet".
+ *
+ * The caller is the customer's link or the card processor's webhook; neither holds the booking
+ * permissions, so they are added here for this one step only.
+ */
+export async function confirmAfterDeposit(ctx: BusinessContext, jobId: string, now: Date = new Date()): Promise<boolean> {
+  const system: BusinessContext = {
+    ...ctx,
+    permissions: new Set([...ctx.permissions, P.jobsRead, P.jobsWrite, P.jobsBook, CORE.schedulingRead, CORE.schedulingWrite, CORE.customersRead]),
+  };
+  const note = (body: string) =>
+    withScope(system, P.jobsWrite, (s) => createRecord(s, noteEntity, { jobId, kind: 'note', body, authorName: 'System' })).catch((error) => console.error('Could not add a note after a deposit:', error));
+  try {
+    const confirmed = await withScope(system, P.jobsBook, async (s) => {
+      await takeLock(s, `hhmc-estimates:${jobId}`);
+      await takeLock(s, `hhmc-booking:${jobId}`);
+      const job = await loadJob(s, jobId);
+      if (job.stage === 'booked') return true;
+      if (job.stage !== 'estimate_sent') return false;
+      const [signed] = await s.db
+        .select({ depositCents: hhmcEstimates.depositCents })
+        .from(hhmcEstimates)
+        .where(and(s.where(hhmcEstimates, 'include'), eq(hhmcEstimates.jobId, jobId), eq(hhmcEstimates.status, 'signed')))
+        .limit(1);
+      if (!signed || !depositCovered(await depositsReceived(s, jobId), signed.depositCents)) return false;
+      const days = await jobDaysOf(s, jobId);
+      if (days.length === 0) throw new ValidationError('it has no job day (move date) yet');
+      await confirmBooking(s, job, days, { allowNoTruck: true }, now);
+      await createRecord(s, noteEntity, { jobId, kind: 'note', body: 'Confirmed automatically: the deposit was paid by card. The move is on the calendar.', authorName: 'System' });
+      return true;
+    });
+    return confirmed;
+  } catch (error) {
+    if (!(error instanceof ValidationError)) console.error('Could not confirm a move after its deposit:', error);
+    const why = error instanceof ValidationError ? error.message : 'something went wrong on our side';
+    await note(`The deposit was paid by card, but the move could not be confirmed automatically: ${why} Confirm it from this page.`);
+    return false;
+  }
 }
 
 const rescheduleInput = z.object({

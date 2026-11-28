@@ -12,7 +12,7 @@ import { NotFoundError, ValidationError } from '@/core/errors';
 import { isUuid } from '@/core/ids';
 import { linkFor } from '@/core/links/links';
 import { sendNotification } from '@/core/notifications/notifications';
-import { takePayment } from '@/core/payments/payments';
+import { providerFor, takePayment } from '@/core/payments/payments';
 import { authorize } from '@/core/rbac/permissions';
 import { nextRecordNumber } from '@/core/records/numbering';
 import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
@@ -280,14 +280,41 @@ async function afterPaidInFull(s: Scope, invoice: typeof hhmcInvoices.$inferSele
   if (job.stage === 'completed') await moveStage(s, job.id, 'closed', {}, now);
 }
 
+/** Throws unless the invoice is open for payment (sent or partially paid). */
+export function assertInvoiceOpen(invoice: Pick<typeof hhmcInvoices.$inferSelect, 'status'>) {
+  if (invoice.status !== 'sent' && invoice.status !== 'partially_paid')
+    throw new ValidationError(invoice.status === 'paid' ? 'This invoice is already paid.' : 'This invoice is not open for payment.');
+}
+
+/**
+ * A payment has succeeded: credits `creditCents` (what was paid, less any card fee) to the
+ * invoice, queues the receipt and, when that pays it in full, closes the job.
+ */
+export async function creditInvoice(
+  s: Scope,
+  invoice: typeof hhmcInvoices.$inferSelect,
+  payment: { id: string },
+  creditCents: number,
+  now: Date,
+  paidAt: Date = now,
+) {
+  const job = await loadJob(s, invoice.jobId);
+  const paidCents = invoice.paidCents + creditCents;
+  const status = invoiceStatusAfterPayment(balanceDueCents(baseTotalCents(invoice), invoice.depositReceivedCents, paidCents), true);
+  const updated = await updateRecord(s, invoiceEntity, invoice.id, { paidCents, status, paidAt: status === 'paid' ? paidAt : null });
+  const customer = await loadCustomer(s, invoice.customerId);
+  await enqueue(s, 'payment_received', { jobId: job.id, invoiceId: invoice.id, paymentId: payment.id, recipient: customer.email, optIn: job.automationOptIn }, now);
+  if (status === 'paid') await afterPaidInFull(s, updated, now);
+  return updated;
+}
+
 async function applyPayment(
   s: Scope,
   invoice: typeof hhmcInvoices.$inferSelect,
   input: { amountCents: number; method: 'card' | 'cash' | 'check' | 'other'; cardToken?: string; attemptKey: string; manual?: { paidAt: Date; reference: string | null } },
   now: Date,
 ) {
-  if (invoice.status !== 'sent' && invoice.status !== 'partially_paid')
-    throw new ValidationError(invoice.status === 'paid' ? 'This invoice is already paid.' : 'This invoice is not open for payment.');
+  assertInvoiceOpen(invoice);
   const balance = balanceOf(invoice);
   if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new ValidationError('Enter an amount more than zero.');
   if (input.amountCents > balance) throw new ValidationError(`The balance due is ${money(balance)}; the payment cannot be more.`);
@@ -298,6 +325,7 @@ async function applyPayment(
   const base = `Payment on ${invoice.invoiceNumber} (${job.jobNumber})`;
   const payment = await takePayment(s, {
     amountCents: chargeCents,
+    feeCents: chargeCents - input.amountCents,
     description: input.manual ? describeManual(base, input.method, input.manual.reference) : base,
     idempotencyKey: `hhmc-invoice:${invoice.id}:${input.attemptKey}`,
     customerId: invoice.customerId,
@@ -309,12 +337,7 @@ async function applyPayment(
   });
   if (payment.status !== 'succeeded')
     return { ok: false as const, message: payment.failureReason ?? 'The payment did not go through.' };
-  const paidCents = invoice.paidCents + input.amountCents;
-  const status = invoiceStatusAfterPayment(balanceDueCents(baseTotalCents(invoice), invoice.depositReceivedCents, paidCents), true);
-  const updated = await updateRecord(s, invoiceEntity, invoice.id, { paidCents, status, paidAt: status === 'paid' ? (input.manual?.paidAt ?? now) : null });
-  const customer = await loadCustomer(s, invoice.customerId);
-  await enqueue(s, 'payment_received', { jobId: job.id, invoiceId: invoice.id, paymentId: payment.id, recipient: customer.email, optIn: job.automationOptIn }, now);
-  if (status === 'paid') await afterPaidInFull(s, updated, now);
+  const updated = await creditInvoice(s, invoice, payment, input.amountCents, now, input.manual?.paidAt ?? now);
   return { ok: true as const, payment, invoice: updated };
 }
 
@@ -341,10 +364,14 @@ export async function recordInvoicePayment(
   });
 }
 
-/** The customer pays the balance from the emailed link (no account). */
+/**
+ * The customer pays the balance from the emailed link with a TEST card (no card processor
+ * connected). With Stripe connected they pay through Stripe's card form (card-payments.ts).
+ */
 export async function payInvoiceByLink(ctx: BusinessContext, input: { cardToken?: string; attemptKey: string }, now: Date = new Date()) {
   const invoiceId = ctx.link?.subjectId ?? '';
   if (!linkFor(ctx, PURPOSE.invoice, invoiceId)) throw new NotFoundError();
+  if (providerFor(ctx.environment).name !== 'mock') throw new ValidationError('Reload the page to pay with your card.');
   return withScope(ctx, P.customerInvoice, async (s) => {
     await takeLock(s, `hhmc-invoice-pay:${invoiceId}`);
     const invoice = await loadInvoice(s, invoiceId);

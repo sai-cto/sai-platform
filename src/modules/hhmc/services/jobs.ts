@@ -431,7 +431,7 @@ export async function reopenJob(ctx: BusinessContext, jobId: string) {
 export type DepositOutcome = 'kept' | 'refund';
 export const DEPOSIT_OUTCOME_LABELS: Record<DepositOutcome, string> = {
   kept: 'kept (not refunded)',
-  refund: 'to be refunded outside the software',
+  refund: 'to be refunded',
 };
 
 /** Money received for this move before an invoice: deposits on its estimates, and payments on the job itself. */

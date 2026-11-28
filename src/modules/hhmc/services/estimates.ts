@@ -15,7 +15,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from '@/core/errors';
 import { saveFile } from '@/core/files/files';
 import { linkFor } from '@/core/links/links';
 import { sendNotification } from '@/core/notifications/notifications';
-import { takePayment } from '@/core/payments/payments';
+import { providerFor, takePayment } from '@/core/payments/payments';
 import { authorize, can } from '@/core/rbac/permissions';
 import { nextRecordNumber } from '@/core/records/numbering';
 import { createRecord, updateRecord } from '@/core/records/records';
@@ -38,7 +38,9 @@ import {
   renderEmail,
 } from './common';
 import { estimateDocument } from './document';
+import { confirmAfterDeposit } from './booking';
 import { moveStage } from './jobs';
+import { mockCard, saveCard } from './saved-cards';
 import { baseTotalCents, computeDeposit, lineTotalCents } from './pricing';
 import { quoteSummary } from './quote';
 
@@ -333,12 +335,11 @@ export function depositDueByCard(estimate: typeof hhmcEstimates.$inferSelect) {
   );
 }
 
-/** Applies a deposit payment (card through a link, or cash/check/card taken by staff). */
-async function takeDeposit(
-  s: Scope,
-  estimate: typeof hhmcEstimates.$inferSelect,
-  input: { method: 'card' | 'cash' | 'check' | 'other'; cardToken?: string; attemptKey: string; manual?: { paidAt: Date; reference: string | null } },
-) {
+/**
+ * The job a deposit can be taken for now. Throws (before any card is charged) when the estimate
+ * is not signed, the deposit is already paid, the move is past that point, or it was invoiced.
+ */
+export async function depositJob(s: Scope, estimate: typeof hhmcEstimates.$inferSelect) {
   if (estimate.status !== 'signed') throw new ValidationError('The estimate must be signed before the deposit is paid.');
   if (estimate.depositPaymentId || estimate.depositPaidCents > 0) throw new ValidationError('The deposit has already been paid.');
   const job = await loadJob(s, estimate.jobId);
@@ -350,6 +351,34 @@ async function takeDeposit(
     .where(and(s.where(hhmcInvoices, 'include'), eq(hhmcInvoices.jobId, job.id), ne(hhmcInvoices.status, 'void')))
     .limit(1);
   if (invoice) throw new ValidationError('This move has been invoiced: pay the invoice instead of a deposit.');
+  return job;
+}
+
+/** A deposit payment has succeeded: the estimate shows it and the receipt is queued. */
+export async function applyDeposit(
+  s: Scope,
+  estimate: typeof hhmcEstimates.$inferSelect,
+  job: Awaited<ReturnType<typeof loadJob>>,
+  payment: { id: string; amountCents: number },
+  now: Date = new Date(),
+) {
+  await updateRecord(s, estimateEntity, estimate.id, { depositPaymentId: payment.id, depositPaidCents: payment.amountCents });
+  const customer = await loadCustomer(s, job.customerId);
+  await enqueue(s, 'payment_received', { jobId: job.id, paymentId: payment.id, recipient: customer.email, optIn: job.automationOptIn }, now);
+}
+
+/** The estimate, read again after waiting for anyone else changing it or its deposit. */
+export async function estimateForDeposit(s: Scope, estimateId: string) {
+  return lockedEstimate(s, estimateId);
+}
+
+/** Applies a deposit payment (a test card through a link, or cash/check/card taken by staff). */
+async function takeDeposit(
+  s: Scope,
+  estimate: typeof hhmcEstimates.$inferSelect,
+  input: { method: 'card' | 'cash' | 'check' | 'other'; cardToken?: string; attemptKey: string; manual?: { paidAt: Date; reference: string | null } },
+) {
+  const job = await depositJob(s, estimate);
   const due =
     input.method === 'card'
       ? depositDueByCard(estimate)
@@ -358,6 +387,7 @@ async function takeDeposit(
   const base = `Deposit for ${job.jobNumber} (${estimate.estimateNumber} v${estimate.version})${due.cardFeeCents ? `, incl. card fee ${money(due.cardFeeCents)}` : ''}`;
   const payment = await takePayment(s, {
     amountCents: due.totalDueCents,
+    feeCents: due.cardFeeCents,
     description: input.manual ? describeManual(base, input.method, input.manual.reference) : base,
     ...(input.manual ? { recordOnly: true, paidAt: input.manual.paidAt } : {}),
     idempotencyKey: `hhmc-deposit:${estimate.id}:${input.attemptKey}`,
@@ -369,20 +399,36 @@ async function takeDeposit(
   });
   if (payment.status !== 'succeeded')
     return { ok: false as const, message: payment.failureReason ?? 'The payment did not go through.' };
-  await updateRecord(s, estimateEntity, estimate.id, { depositPaymentId: payment.id, depositPaidCents: payment.amountCents });
-  const customer = await loadCustomer(s, job.customerId);
-  await enqueue(s, 'payment_received', { jobId: job.id, paymentId: payment.id, recipient: customer.email, optIn: job.automationOptIn });
-  return { ok: true as const, payment };
+  await applyDeposit(s, estimate, job, payment);
+  return { ok: true as const, payment, job };
 }
 
-/** Pay Deposit on the customer's confirmation step (ref §7.3 step 4). */
+/**
+ * Pay Deposit with a TEST card (no card processor connected: local development, the demo site).
+ * With Stripe connected the customer pays through Stripe's card form instead (card-payments.ts).
+ * The customer's page then confirms the move (actions.ts: confirmAfterDeposit), as Stripe's does.
+ */
 export async function payDepositByLink(ctx: BusinessContext, input: { cardToken?: string; attemptKey: string }) {
   const estimateId = ctx.link?.subjectId ?? '';
   requireEstimateLink(ctx, estimateId);
+  if (providerFor(ctx.environment).name !== 'mock') throw new ValidationError('Reload the page to pay with your card.');
   return withScope(ctx, P.customerEstimate, async (s) => {
     const estimate = await lockedEstimate(s, estimateId);
-    return takeDeposit(s, estimate, { method: 'card', cardToken: input.cardToken, attemptKey: input.attemptKey });
+    const paid = await takeDeposit(s, estimate, { method: 'card', cardToken: input.cardToken, attemptKey: input.attemptKey });
+    // The test card is kept "on file", so the balance can be charged the same way as with Stripe.
+    if (paid.ok) await saveCard(s, paid.job.customerId, mockCard(input.cardToken));
+    return paid;
   });
+}
+
+/**
+ * What the customer's page calls: pays with the test card, then confirms the move (a deposit
+ * paid by card puts the move on the calendar; managers' feedback round 1).
+ */
+export async function payDepositAndConfirmByLink(ctx: BusinessContext, input: { cardToken?: string; attemptKey: string }) {
+  const result = await payDepositByLink(ctx, input);
+  if (result.ok) await confirmAfterDeposit(ctx, result.job.id);
+  return result;
 }
 
 /**

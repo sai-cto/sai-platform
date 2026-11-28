@@ -1,0 +1,180 @@
+/**
+ * Cards on file. The card is held by Stripe; a row here has only what Stripe tells us about it
+ * (brand, last four digits, expiry, the name and billing address the customer gave) and
+ * Stripe's ids for the customer and the card, which a later charge is made with. Never a card
+ * number, never a security code.
+ *
+ * - Everyone who can see a job sees one line: "Card on file: Visa •••• 4242".
+ * - Managers (P.paymentMethodsRead) get the list under Data › Payment methods. The details are
+ *   hidden until they press "Show payment details", and every such look is written to the
+ *   activity log with who and when.
+ */
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import { logCardReveal } from '@/core/payments/payments';
+import { customers } from '@/core/db/schema/tenant';
+import { withScope, type Scope } from '@/core/db/scope';
+import { ForbiddenError, NotFoundError } from '@/core/errors';
+import { isUuid } from '@/core/ids';
+import type { CardSummary } from '@/core/payments/provider';
+import { createStripeCustomer } from '@/core/payments/stripe-gateway';
+import { MOCK_DECLINED_TOKEN } from '@/core/payments/mock-provider';
+import { customerName } from '@/core/records/core-entities';
+import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
+import type { BusinessContext } from '@/core/tenancy/context';
+import { paymentMethodEntity } from '../entities';
+import { P } from '../permissions';
+import { hhmcPaymentMethods } from '../schema';
+
+export type SavedCard = typeof hhmcPaymentMethods.$inferSelect;
+
+const BRANDS: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'American Express', discover: 'Discover', diners: 'Diners Club', jcb: 'JCB', unionpay: 'UnionPay' };
+
+export function brandLabel(brand: string | null | undefined): string {
+  const key = (brand ?? '').toLowerCase();
+  return BRANDS[key] ?? (brand ? brand.charAt(0).toUpperCase() + brand.slice(1) : 'Card');
+}
+
+/** "Visa •••• 4242": the only thing about a card that everyone on the job may see. */
+export function cardLabel(card: { cardBrand: string | null; cardLast4: string | null }): string {
+  return `${brandLabel(card.cardBrand)} •••• ${card.cardLast4 ?? '????'}`;
+}
+
+/** The card a "Charge remaining balance" would use: the one saved last. */
+export async function cardOnFile(s: Scope, customerId: string): Promise<SavedCard | null> {
+  if (!isUuid(customerId)) return null;
+  const [row] = await s.db
+    .select()
+    .from(hhmcPaymentMethods)
+    .where(and(s.where(hhmcPaymentMethods), eq(hhmcPaymentMethods.customerId, customerId)))
+    .orderBy(desc(hhmcPaymentMethods.isDefault), desc(hhmcPaymentMethods.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
+/** Just the label, for pages (customer, job, invoice). Null when there is no card on file. */
+export async function cardOnFileLabel(ctx: BusinessContext, customerId: string): Promise<string | null> {
+  return withScope(ctx, P.jobsRead, async (s) => {
+    const card = await cardOnFile(s, customerId);
+    return card ? cardLabel(card) : null;
+  });
+}
+
+/** The stand-in "card" where no card processor is connected (local development, the demo site). */
+export function mockCard(token: string | undefined): { provider: 'mock'; customerRef: string; paymentMethodRef: string; card: CardSummary } {
+  return {
+    provider: 'mock',
+    customerRef: 'mock_customer',
+    paymentMethodRef: token === MOCK_DECLINED_TOKEN ? MOCK_DECLINED_TOKEN : 'mock_card_4242',
+    card: { brand: 'visa', last4: '4242', expMonth: 12, expYear: 2034, funding: 'credit', cardholderName: null, billingAddress: null },
+  };
+}
+
+/**
+ * Keeps the card just paid with as the customer's card on file. The same card saved again
+ * replaces its earlier copy (archived, not deleted), so the list has one line per card.
+ */
+export async function saveCard(
+  s: Scope,
+  customerId: string,
+  input: { provider: 'stripe' | 'mock'; customerRef: string; paymentMethodRef: string; card: CardSummary },
+): Promise<SavedCard> {
+  const { card } = input;
+  const existing = await s.db
+    .select()
+    .from(hhmcPaymentMethods)
+    .where(and(s.where(hhmcPaymentMethods, 'include'), eq(hhmcPaymentMethods.customerId, customerId)));
+  const values = {
+    cardholderName: card.cardholderName?.slice(0, 200) ?? null,
+    billingLine1: card.billingAddress?.line1?.slice(0, 200) ?? null,
+    billingLine2: card.billingAddress?.line2?.slice(0, 200) ?? null,
+    billingCity: card.billingAddress?.city?.slice(0, 100) ?? null,
+    billingState: card.billingAddress?.state?.slice(0, 100) ?? null,
+    billingPostalCode: card.billingAddress?.postalCode?.slice(0, 20) ?? null,
+    billingCountry: card.billingAddress?.country?.slice(0, 2) ?? null,
+    cardBrand: card.brand.slice(0, 30),
+    cardLast4: card.last4,
+    expMonth: card.expMonth,
+    expYear: card.expYear,
+    isDefault: true,
+  };
+  const same = existing.find((row) => row.stripePaymentMethodId === input.paymentMethodRef);
+  for (const row of existing) {
+    if (row === same || row.archivedAt) continue;
+    const sameCard = row.cardBrand === values.cardBrand && row.cardLast4 === values.cardLast4 && row.expMonth === values.expMonth && row.expYear === values.expYear;
+    if (sameCard) await archiveRecord(s, paymentMethodEntity, row.id);
+    else if (row.isDefault) await updateRecord(s, paymentMethodEntity, row.id, { isDefault: false });
+  }
+  if (same && !same.archivedAt) return updateRecord(s, paymentMethodEntity, same.id, values);
+  if (same) return same; // archived by a manager: left alone
+  return createRecord(s, paymentMethodEntity, {
+    customerId,
+    provider: input.provider,
+    stripeCustomerId: input.customerRef,
+    stripePaymentMethodId: input.paymentMethodRef,
+    ...values,
+  });
+}
+
+/** The Stripe Customer this customer's cards are saved under: the one already used, or a new one. */
+export async function stripeCustomerFor(s: Scope, customer: typeof customers.$inferSelect): Promise<string> {
+  const [known] = await s.db
+    .select({ ref: hhmcPaymentMethods.stripeCustomerId })
+    .from(hhmcPaymentMethods)
+    .where(and(s.where(hhmcPaymentMethods, 'include'), eq(hhmcPaymentMethods.customerId, customer.id), eq(hhmcPaymentMethods.provider, 'stripe')))
+    .orderBy(desc(hhmcPaymentMethods.createdAt))
+    .limit(1);
+  if (known) return known.ref;
+  return createStripeCustomer({
+    name: customerName(customer),
+    email: customer.email,
+    metadata: { sai_business: s.ctx.business.id, business: s.ctx.business.code, sai_env: s.ctx.environment, customer_id: customer.id },
+    idempotencyKey: `sai-customer:${s.ctx.business.id}:${s.ctx.environment}:${customer.id}`,
+  });
+}
+
+// ---------------------------------------------------------------- managers: Data › Payment methods
+
+export type CardListRow = { id: string; customerId: string; customer: string; label: string; savedAt: Date; isDefault: boolean };
+
+/** The list, with nothing but the customer and "Visa •••• 4242". Managers only. */
+export async function listSavedCards(ctx: BusinessContext): Promise<CardListRow[]> {
+  if (ctx.link) throw new ForbiddenError(P.paymentMethodsRead);
+  return withScope(ctx, P.paymentMethodsRead, async (s) => {
+    const rows = await s.db.select().from(hhmcPaymentMethods).where(s.where(hhmcPaymentMethods)).orderBy(desc(hhmcPaymentMethods.createdAt)).limit(500);
+    const ids = [...new Set(rows.map((r) => r.customerId))];
+    const people = ids.length ? await s.db.select().from(customers).where(and(s.where(customers, 'include'), inArray(customers.id, ids))) : [];
+    const names = new Map(people.map((c) => [c.id, customerName(c)]));
+    return rows.map((r) => ({ id: r.id, customerId: r.customerId, customer: names.get(r.customerId) ?? 'Customer', label: cardLabel(r), savedAt: r.createdAt, isDefault: r.isDefault }));
+  });
+}
+
+export type CardDetails = {
+  cardholderName: string | null;
+  billingAddress: string[];
+  brand: string;
+  last4: string;
+  expiry: string;
+  stripeCustomerId: string;
+  stripePaymentMethodId: string;
+};
+
+/** "Show payment details": returns them and logs who looked, at what, and when. Managers only. */
+export async function revealSavedCard(ctx: BusinessContext, id: string): Promise<CardDetails> {
+  if (ctx.link) throw new ForbiddenError(P.paymentMethodsRead);
+  return withScope(ctx, P.paymentMethodsRead, async (s) => {
+    if (!isUuid(id)) throw new NotFoundError();
+    const [row] = await s.db.select().from(hhmcPaymentMethods).where(and(s.where(hhmcPaymentMethods), eq(hhmcPaymentMethods.id, id))).limit(1);
+    if (!row) throw new NotFoundError();
+    const [customer] = await s.db.select().from(customers).where(and(s.where(customers, 'include'), eq(customers.id, row.customerId))).limit(1);
+    await logCardReveal(s, { entityType: paymentMethodEntity.key, entityId: row.id, summary: `Viewed payment details of ${customer ? customerName(customer) : 'a customer'} (${cardLabel(row)})` });
+    return {
+      cardholderName: row.cardholderName,
+      billingAddress: [row.billingLine1, row.billingLine2, [row.billingCity, row.billingState, row.billingPostalCode].filter(Boolean).join(', '), row.billingCountry].filter((line): line is string => Boolean(line)),
+      brand: brandLabel(row.cardBrand),
+      last4: row.cardLast4,
+      expiry: `${String(row.expMonth).padStart(2, '0')}/${row.expYear}`,
+      stripeCustomerId: row.stripeCustomerId,
+      stripePaymentMethodId: row.stripePaymentMethodId,
+    };
+  });
+}
