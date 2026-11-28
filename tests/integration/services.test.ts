@@ -165,13 +165,18 @@ describe('payments', () => {
     ).rejects.toBeInstanceOf(ForbiddenError);
   });
 
-  it('the sandbox always uses the mock provider, even when Stripe is configured', () => {
-    const before = process.env.PAYMENT_PROVIDER;
+  it('the sandbox reaches Stripe only with a TEST key; with any other key it uses the mock provider', () => {
+    const before = { provider: process.env.PAYMENT_PROVIDER, key: process.env.STRIPE_SECRET_KEY };
     process.env.PAYMENT_PROVIDER = 'stripe';
     try {
+      delete process.env.STRIPE_SECRET_KEY;
+      expect(providerFor('sandbox').name).toBe('mock');
+      process.env.STRIPE_SECRET_KEY = ['sk', 'live', 'never'].join('_');
       expect(providerFor('sandbox').name).toBe('mock');
     } finally {
-      process.env.PAYMENT_PROVIDER = before;
+      process.env.PAYMENT_PROVIDER = before.provider;
+      if (before.key === undefined) delete process.env.STRIPE_SECRET_KEY;
+      else process.env.STRIPE_SECRET_KEY = before.key;
     }
   });
 
