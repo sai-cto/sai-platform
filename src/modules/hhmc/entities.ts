@@ -22,6 +22,7 @@ import {
   hhmcJobs,
   hhmcLeads,
   hhmcNotes,
+  hhmcPaymentMethods,
   hhmcQuoteLines,
   hhmcQuotes,
   hhmcTemplates,
@@ -382,6 +383,31 @@ export const importRefEntity: EntityDef<typeof hhmcImportRefs> = {
   immutableFields: ['source', 'sourceType', 'sourceId'],
 };
 
+/**
+ * A customer's card on file (held by Stripe; never a card number or security code here). Only
+ * managers may open these, on the module's own page, where every look at the details is logged;
+ * the details are kept out of the activity log itself.
+ */
+export const paymentMethodEntity: EntityDef<typeof hhmcPaymentMethods> = {
+  key: 'hhmc.payment_method',
+  label: 'payment method',
+  labelPlural: 'Payment methods',
+  table: hhmcPaymentMethods,
+  readPermission: P.paymentMethodsRead,
+  // Saved by whoever takes the payment: the customer's own link, or the card processor's webhook.
+  writePermission: 'payments.write',
+  titleOf: (row) => `${text(row.cardBrand)} ending ${text(row.cardLast4)}`,
+  listColumns: [
+    { key: 'cardBrand', label: 'Card' },
+    { key: 'cardLast4', label: 'Last 4' },
+    { key: 'createdAt', label: 'Saved', format: 'datetime' },
+  ],
+  searchColumns: [],
+  immutableFields: ['customerId', 'stripeCustomerId', 'stripePaymentMethodId'],
+  logHiddenFields: ['cardholderName', 'billingLine1', 'billingLine2', 'billingCity', 'billingState', 'billingPostalCode', 'billingCountry', 'expMonth', 'expYear', 'stripeCustomerId', 'stripePaymentMethodId'],
+  ownPage: 'payment-methods',
+};
+
 /** Parents before children: a sandbox reset fills them in this order. */
 export const entities: EntityDef[] = [
   catalogItemEntity,
@@ -399,4 +425,5 @@ export const entities: EntityDef[] = [
   noteEntity,
   queueEntity,
   importRefEntity,
+  paymentMethodEntity,
 ] as EntityDef[];

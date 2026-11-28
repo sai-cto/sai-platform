@@ -16,6 +16,7 @@ import { isUuid } from '../ids';
 import { authorize } from '../rbac/permissions';
 import { customers } from '../db/schema';
 import { paymentEntity, refundEntity } from '../records/core-entities';
+import { logActivity } from '../audit/log';
 import { createRecord, updateRecord } from '../records/records';
 import type { Row } from '../records/types';
 import { isDemoMode } from '../demo/demo';
@@ -26,15 +27,20 @@ import { createStripeProvider } from './stripe-provider';
 
 let stripeProvider: PaymentProvider | undefined;
 
-/** The sandbox ALWAYS uses the mock provider, whatever is configured. */
+/**
+ * Which card processor a payment goes to.
+ * - The hosted demo site always uses the mock provider.
+ * - With PAYMENT_PROVIDER=stripe, live mode uses Stripe. Test mode (the sandbox) uses Stripe too,
+ *   but ONLY while the Stripe key is a test key: test mode can never reach real money. (Today
+ *   the adapter refuses anything but a test key; this check is what keeps the sandbox safe on
+ *   the day live keys are allowed.)
+ */
 export function providerFor(environment: 'live' | 'sandbox'): PaymentProvider {
-  // The sandbox and the hosted demo site ALWAYS use the mock provider.
-  if (environment === 'sandbox' || isDemoMode()) return mockProvider;
-  if (process.env.PAYMENT_PROVIDER === 'stripe') {
-    stripeProvider ??= createStripeProvider();
-    return stripeProvider;
-  }
-  return mockProvider;
+  if (isDemoMode()) return mockProvider;
+  if (process.env.PAYMENT_PROVIDER !== 'stripe') return mockProvider;
+  if (environment === 'sandbox' && !(process.env.STRIPE_SECRET_KEY ?? '').startsWith('sk_test_')) return mockProvider;
+  stripeProvider ??= createStripeProvider();
+  return stripeProvider;
 }
 
 /** True if any of the texts holds a character the database cannot store (the NUL byte). */
@@ -62,6 +68,13 @@ export type TakePaymentInput = {
   recordOnly?: boolean;
   /** When a recorded payment was received (default now). Only with recordOnly; never in the future. */
   paidAt?: Date;
+  /** The part of amountCents that is a card fee (the rest is what gets credited). */
+  feeCents?: number;
+  /** A saved card: the provider's customer it is saved under, charged without the customer present. */
+  providerCustomerRef?: string;
+  offSession?: boolean;
+  /** Sent to the provider with the charge (business, job, estimate or invoice, customer). */
+  metadata?: Record<string, string>;
 };
 
 /** Makes concurrent calls for the same key wait for each other (released when the transaction ends). */
@@ -95,6 +108,9 @@ export async function takePayment(
     throw new ValidationError('The payment description or key is too long.');
   if (hasControlCharacters(input.description, input.idempotencyKey, input.subjectType))
     throw new ValidationError('The payment text contains characters that cannot be stored.');
+  const feeCents = input.feeCents ?? 0;
+  if (!Number.isInteger(feeCents) || feeCents < 0 || feeCents >= input.amountCents)
+    throw new ValidationError('The card fee must be less than the payment.');
 
   // Same key = same payment. The lock makes a second, simultaneous request wait here until
   // the first has finished; it then finds the first one's row and returns it. The unique
@@ -124,16 +140,17 @@ export async function takePayment(
     if (Number.isNaN(input.paidAt.getTime()) || input.paidAt.getTime() > Date.now() + 60_000)
       throw new ValidationError('The payment date cannot be in the future.');
   }
-  // Pilot (real data, not yet live): no card processor is connected, so a live card payment
+  // Pilot (real data, not yet live): until a card processor is connected, a live card payment
   // would only pretend. Refused before anything is recorded. Test mode still uses test cards.
   // (A card payment taken elsewhere and only recorded here is fine.)
-  if (isPilotMode() && method === 'card' && !input.recordOnly && s.ctx.environment === 'live')
+  if (isPilotMode() && method === 'card' && !input.recordOnly && s.ctx.environment === 'live' && providerFor('live').name === 'mock')
     throw new ValidationError('Card payments are not connected yet. Record a cash or check payment instead.');
   const kind = input.kind ?? 'charge';
   const common = {
     customerId: input.customerId ?? null,
     kind,
     amountCents: input.amountCents,
+    feeCents,
     currency: 'usd',
     method,
     idempotencyKey: input.idempotencyKey,
@@ -159,6 +176,9 @@ export async function takePayment(
     description: input.description,
     idempotencyKey: `${s.ctx.business.id}:${s.ctx.environment}:${input.idempotencyKey}`,
     paymentMethodToken: input.paymentMethodToken,
+    customerRef: input.providerCustomerRef,
+    offSession: input.offSession,
+    metadata: input.metadata,
     kind,
   });
   if (!result.ok) {
@@ -166,7 +186,8 @@ export async function takePayment(
       ...common,
       status: 'failed',
       provider: provider.name,
-      failureReason: result.failureReason,
+      providerRef: result.providerRef ?? null,
+      failureReason: result.failureReason.slice(0, 500),
     });
   }
   return createRecord(s, paymentEntity, {
@@ -198,7 +219,7 @@ export async function refundedCents(s: Scope, paymentId: string): Promise<number
 
 export async function refundPayment(
   s: Scope,
-  input: { paymentId: string; amountCents: number; reason: string },
+  input: { paymentId: string; amountCents: number; reason: string; metadata?: Record<string, string> },
 ): Promise<Row<typeof refunds>> {
   // Permission and input first: nobody without payments.write can reach the provider.
   authorize(s.ctx, 'payments.write');
@@ -242,6 +263,7 @@ export async function refundPayment(
       providerRef: payment.providerRef ?? '',
       amountCents: input.amountCents,
       idempotencyKey: `${payment.id}:refund:${already}:${input.amountCents}`,
+      metadata: input.metadata,
     });
     if (result.ok) providerRef = result.providerRef;
     else failure = result.failureReason;
@@ -259,4 +281,147 @@ export async function refundPayment(
     status: failure === null ? 'succeeded' : 'failed',
     providerRef,
   });
+}
+
+
+// ---------------------------------------------------------------- payments completed at the provider
+
+export type ProviderPaymentInput = {
+  /** The same key the attempt was started with: one payment row per attempt, whoever records it. */
+  idempotencyKey: string;
+  status: 'succeeded' | 'failed';
+  amountCents: number;
+  feeCents?: number;
+  description: string;
+  customerId?: string | null;
+  subjectType?: string;
+  subjectId?: string;
+  /** The provider's id of the payment (Stripe: pi_...). */
+  providerRef: string | null;
+  cardBrand?: string | null;
+  cardLast4?: string | null;
+  failureReason?: string | null;
+};
+
+/**
+ * Records a card payment the customer completed (or was refused) on the provider's own form.
+ * The money has already moved or not; this only writes it down. Called by the page the customer
+ * is on AND by the provider's webhook, in any order: the first call writes the row, later calls
+ * find it. A row first written as failed becomes succeeded if the provider later says so.
+ * `created` is true only for the call that made the payment succeed.
+ */
+export async function recordProviderPayment(
+  s: Scope,
+  input: ProviderPaymentInput,
+): Promise<{ payment: Row<typeof payments>; created: boolean }> {
+  authorize(s.ctx, 'payments.write');
+  const provider = providerFor(s.ctx.environment);
+  if (provider.name === 'mock') throw new ValidationError('No card processor is connected.');
+  if (!Number.isInteger(input.amountCents) || input.amountCents <= 0 || input.amountCents > MAX_PAYMENT_CENTS)
+    throw new ValidationError('The amount is not valid.');
+  if (!input.idempotencyKey || input.idempotencyKey.length > 200) throw new ValidationError('A payment needs an idempotency key.');
+  const feeCents = input.feeCents ?? 0;
+  if (!Number.isInteger(feeCents) || feeCents < 0 || feeCents >= input.amountCents) throw new ValidationError('The card fee must be less than the payment.');
+  await lockKey(s, input.idempotencyKey);
+  const [existing] = await s.db
+    .select()
+    .from(payments)
+    .where(and(s.where(payments, 'include'), eq(payments.idempotencyKey, input.idempotencyKey)))
+    .limit(1);
+  const card = { cardBrand: input.cardBrand ?? null, cardLast4: /^\d{4}$/.test(input.cardLast4 ?? '') ? input.cardLast4 : null };
+  if (existing) {
+    if (existing.status === 'failed' && input.status === 'succeeded') {
+      const payment = await updateRecord(s, paymentEntity, existing.id, { status: 'succeeded', providerRef: input.providerRef, failureReason: null, paidAt: new Date(), ...card });
+      return { payment, created: true };
+    }
+    return { payment: existing, created: false };
+  }
+  const payment = await createRecord(s, paymentEntity, {
+    customerId: input.customerId ?? null,
+    kind: 'charge',
+    amountCents: input.amountCents,
+    feeCents,
+    currency: 'usd',
+    method: 'card',
+    idempotencyKey: input.idempotencyKey,
+    description: input.description.slice(0, 1000),
+    subjectType: input.subjectType ?? null,
+    subjectId: input.subjectId ?? null,
+    status: input.status,
+    provider: provider.name,
+    providerRef: input.providerRef,
+    failureReason: input.status === 'failed' ? (input.failureReason ?? 'The card was declined.').slice(0, 500) : null,
+    paidAt: input.status === 'succeeded' ? new Date() : null,
+    ...card,
+  });
+  return { payment, created: input.status === 'succeeded' };
+}
+
+/** The payment a provider reference (Stripe: pi_...) belongs to, in this business and mode. */
+export async function paymentByProviderRef(s: Scope, providerRef: string): Promise<Row<typeof payments> | null> {
+  authorize(s.ctx, 'payments.read');
+  const [row] = await s.db
+    .select()
+    .from(payments)
+    .where(and(s.where(payments, 'include'), eq(payments.providerRef, providerRef), eq(payments.status, 'succeeded')))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Writes down refunds the provider reports (its webhook) that we do not have yet: a refund made
+ * in the provider's own dashboard. Refunds made here are already recorded and are skipped: this
+ * waits on the same row lock refundPayment() holds, so it never sees one half-written.
+ * Returns the newly recorded refunds.
+ */
+export async function recordProviderRefunds(
+  s: Scope,
+  paymentId: string,
+  reported: { ref: string; amountCents: number; reason: string | null }[],
+): Promise<Row<typeof refunds>[]> {
+  authorize(s.ctx, 'payments.write');
+  const [payment] = await txOf(s)
+    .select()
+    .from(payments)
+    .where(and(s.where(payments, 'include'), eq(payments.id, paymentId)))
+    .for('update');
+  if (!payment) throw new NotFoundError();
+  const known = await s.db
+    .select({ providerRef: refunds.providerRef })
+    .from(refunds)
+    .where(and(s.where(refunds, 'include'), eq(refunds.paymentId, paymentId)));
+  const have = new Set(known.map((r) => r.providerRef));
+  const added: Row<typeof refunds>[] = [];
+  let total = payment.refundedCents;
+  for (const refund of reported) {
+    if (have.has(refund.ref) || refund.amountCents <= 0) continue;
+    const amountCents = Math.min(refund.amountCents, payment.amountCents - total);
+    if (amountCents <= 0) continue;
+    total += amountCents;
+    await updateRecord(s, paymentEntity, payment.id, { refundedCents: total });
+    added.push(
+      await createRecord(s, refundEntity, {
+        paymentId: payment.id,
+        amountCents,
+        reason: (refund.reason ?? 'Refunded in the Stripe dashboard').slice(0, 500),
+        status: 'succeeded',
+        providerRef: refund.ref,
+      }),
+    );
+  }
+  return added;
+}
+
+/** Notes a dispute (chargeback) on the payment. `status` is the provider's own word for it. */
+export async function recordDispute(s: Scope, paymentId: string, status: string): Promise<Row<typeof payments>> {
+  authorize(s.ctx, 'payments.write');
+  return updateRecord(s, paymentEntity, paymentId, { disputeStatus: status.slice(0, 60) });
+}
+
+/**
+ * Writes "who looked at which saved payment details, and when" to the activity log, in the
+ * same transaction as the read that shows them: no log entry, no details.
+ */
+export async function logCardReveal(s: Scope, entry: { entityType: string; entityId: string; summary: string }): Promise<void> {
+  await logActivity(txOf(s), s.ctx, { action: 'reveal', entityType: entry.entityType, entityId: entry.entityId, summary: entry.summary });
 }

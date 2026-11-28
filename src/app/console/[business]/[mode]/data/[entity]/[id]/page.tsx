@@ -23,7 +23,7 @@ export default async function RecordPage({
   const { business, mode, entity: entityKey, id } = await params;
   const ctx = await requireBusinessContext(business, parseMode(mode));
   const entity = findEntity(ctx.business.moduleKey, entityKey);
-  if (!entity) notFound();
+  if (!entity || entity.ownPage) notFound();
   const row = (await guarded(() =>
     withScope(ctx, 'business.data.read', (s) => getRecord(s, entity, id, 'include')),
   )) as Record<string, unknown>;

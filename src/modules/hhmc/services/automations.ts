@@ -31,6 +31,7 @@ import {
   estimateLink,
   invoiceLink,
   loadCustomer,
+  loadTemplate,
   money,
   personName,
   renderEmail,
@@ -242,8 +243,18 @@ async function processRow(s: Scope, row: QueueRow, now: Date): Promise<'sent' | 
     values.amount = payment ? money(payment.amountCents) : '';
     values.paymentDate = payment?.paidAt ? payment.paidAt.toISOString().slice(0, 10) : '';
     values.paymentId = payment?.id.slice(0, 8) ?? '';
+    values.cardFee = payment && payment.feeCents > 0 ? money(payment.feeCents) : '';
+    values.paymentCard = payment?.cardLast4 ? `${payment.cardBrand ?? 'Card'} ending ${payment.cardLast4}` : '';
+    // A receipt always shows the card fee, whatever the template says ({{paymentBreakdown}} places it).
+    values.paymentBreakdown = payment && payment.feeCents > 0
+      ? `Payment breakdown: ${money(payment.amountCents - payment.feeCents)} toward your move + ${money(payment.feeCents)} credit card fee = ${money(payment.amountCents)}${values.paymentCard ? ` (${values.paymentCard})` : ''}.`
+      : '';
   }
-  const email = await renderEmail(s, rule!.templateKey, values);
+  const rendered = await renderEmail(s, rule!.templateKey, values);
+  const template = values.paymentBreakdown ? await loadTemplate(s, rule!.templateKey) : null;
+  const email = values.paymentBreakdown && !/\{\{\s*(paymentBreakdown|cardFee)\s*\}\}/.test(template?.body ?? '')
+    ? { ...rendered, body: `${rendered.body}\n\n${values.paymentBreakdown}` }
+    : rendered;
   const notification = await sendNotification(s, {
     recipient: row.recipient,
     subject: email.subject,

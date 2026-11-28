@@ -36,6 +36,15 @@ function businessFields(row: AnyRow): AnyRow {
   return Object.fromEntries(Object.entries(row).filter(([key]) => !STANDARD.has(key)));
 }
 
+/** What the activity log may keep of a row: fields the entity hides are recorded as "[hidden]". */
+function loggable(entity: { logHiddenFields?: string[] }, row: AnyRow): AnyRow {
+  const hidden = new Set(entity.logHiddenFields ?? []);
+  if (hidden.size === 0) return row;
+  return Object.fromEntries(
+    Object.entries(row).map(([key, value]) => [key, hidden.has(key) && value != null ? '[hidden]' : value]),
+  );
+}
+
 function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
@@ -142,7 +151,7 @@ export async function createRecord<T extends TenantTable>(
     entityId: String(created.id),
     summary: `Created ${entity.label} "${entity.titleOf(created)}"`,
     before: null,
-    after: businessFields(created),
+    after: loggable(entity, businessFields(created)),
   });
   return created as Row<T>;
 }
@@ -182,8 +191,8 @@ export async function updateRecord<T extends TenantTable>(
     entityType: entity.key,
     entityId: id,
     summary: `Updated ${entity.label} "${entity.titleOf(after)}" (${Object.keys(changes).join(', ')})`,
-    before: Object.fromEntries(Object.keys(changes).map((key) => [key, before[key]])),
-    after: changes,
+    before: loggable(entity, Object.fromEntries(Object.keys(changes).map((key) => [key, before[key]]))),
+    after: loggable(entity, changes),
   });
   return after as Row<T>;
 }

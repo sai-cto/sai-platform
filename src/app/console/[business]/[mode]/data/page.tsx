@@ -57,7 +57,7 @@ export default async function DataIndexPage({
                 <tr key={entity.key} className="hover:bg-zinc-50">
                   <Td>
                     <Link
-                      href={`${base}/${entity.key}`}
+                      href={entity.ownPage ? `/console/${ctx.business.slug}/${ctx.environment}/app/${entity.ownPage}` : `${base}/${entity.key}`}
                       className="font-medium text-zinc-900 hover:underline"
                     >
                       {entity.labelPlural}
@@ -66,7 +66,7 @@ export default async function DataIndexPage({
                   </Td>
                   <Td className="text-right tabular-nums">{formatNumber(active)}</Td>
                   <Td className="text-right tabular-nums">
-                    {archived > 0 ? (
+                    {archived > 0 && !entity.ownPage ? (
                       <Link
                         href={`${base}/${entity.key}?show=archived`}
                         className="hover:underline"

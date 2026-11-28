@@ -27,6 +27,9 @@ export const P = {
   catalogWrite: 'hhmc.catalog.write',
   automationsRun: 'hhmc.automations.run',
   importRun: 'hhmc.import.run',
+  paymentsCharge: 'hhmc.payments.charge',
+  paymentsRefund: 'hhmc.payments.refund',
+  paymentMethodsRead: 'hhmc.payment_methods.read',
   customerEstimate: 'hhmc.customer.estimate',
   customerInvoice: 'hhmc.customer.invoice',
 } as const;
@@ -59,6 +62,9 @@ export const permissions: PermissionDef[] = [
   { key: P.catalogWrite, label: 'Change the price catalog, discounts, templates and automation rules', kind: 'write', defaultForStaff: false },
   { key: P.automationsRun, label: 'Send due automation emails now (tech team only; no scheduler yet)', kind: 'write', defaultForStaff: false },
   { key: P.importRun, label: 'Import records from Movegistics (tech team; command line only)', kind: 'write', defaultForStaff: false },
+  { key: P.paymentsCharge, label: 'Charge a customer\'s saved card for the remaining balance (managers)', kind: 'write', defaultForStaff: false },
+  { key: P.paymentsRefund, label: 'Refund a payment, in full or in part (managers)', kind: 'write', defaultForStaff: false },
+  { key: P.paymentMethodsRead, label: 'See customers\' saved payment details: every look is logged (managers)', kind: 'read', defaultForStaff: false },
   { key: P.customerEstimate, label: 'Customer link only: review, sign and pay the deposit on one estimate', kind: 'write', defaultForStaff: false },
   { key: P.customerInvoice, label: 'Customer link only: pay one invoice', kind: 'write', defaultForStaff: false },
 ];

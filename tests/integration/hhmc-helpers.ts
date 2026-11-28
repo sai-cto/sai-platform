@@ -2,7 +2,7 @@
 import { buildLinkContext } from '@/core/links/links';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { addJobDay, bookJob } from '@/modules/hhmc/services/booking';
-import { customerLinkFor, payDepositByLink, sendEstimate, signEstimateByLink } from '@/modules/hhmc/services/estimates';
+import { customerLinkFor, recordDeposit, sendEstimate, signEstimateByLink } from '@/modules/hhmc/services/estimates';
 import { convertLead, createLead } from '@/modules/hhmc/services/leads';
 import { ctxFor, USERS } from './helpers';
 
@@ -40,17 +40,21 @@ export async function signedJob(ctx: BusinessContext, moveDate?: string) {
   return { job, estimate };
 }
 
-/** The customer pays the deposit through their link (a move is confirmed only once it is paid). */
+/**
+ * The deposit is paid (a move is confirmed only once it is). Recorded by staff as a card payment
+ * taken outside the software, so the move still waits for "Confirm move": a deposit the customer
+ * pays by card on their link confirms the move by itself (see hhmc-stripe.test.ts).
+ */
 export async function payDeposit(ctx: BusinessContext, estimateId: string) {
-  const customer = await buildLinkContext((await customerLinkFor(ctx, estimateId)).split('/l/')[1]);
-  await payDepositByLink(customer, { attemptKey: `dep${tag()}` });
+  const result = await recordDeposit(ctx, estimateId, { method: 'card', attemptKey: `dep${tag()}` });
+  if (!result.ok) throw new Error(result.message);
 }
 
 /** A booked (Confirmed) move: signed, deposit paid, one day on the move date unless more are given. */
 export async function bookedJob(ctx: BusinessContext, moveDate?: string, extraDays: string[] = []) {
   const { job, estimate } = await signedJob(ctx, moveDate);
-  await payDeposit(ctx, estimate.id);
   for (const d of extraDays) await addJobDay(ctx, job.id, { dayDate: d, startTime: '08:00', hours: '4', crewSize: '2', trucks: '1' });
+  await payDeposit(ctx, estimate.id);
   await bookJob(ctx, job.id);
   return { job, estimate };
 }

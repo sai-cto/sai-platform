@@ -33,7 +33,8 @@ export default async function EntityPage({
   const search: Search = { q: one(raw.q) || undefined, show: one(raw.show) || undefined };
   const ctx = await requireBusinessContext(business, parseMode(mode));
   const entity = findEntity(ctx.business.moduleKey, entityKey);
-  if (!entity) notFound();
+  // Records a module shows on its own page (hidden details) are not browsable here.
+  if (!entity || entity.ownPage) notFound();
 
   const show = search.show === 'archived' ? 'only' : search.show === 'all' ? 'include' : 'exclude';
   const page = pageNumber(raw.page);

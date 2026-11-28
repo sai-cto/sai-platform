@@ -69,7 +69,8 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await customer.getByLabel('Type your full name to sign').fill(`Robin Browser${tag}`);
   await customer.getByRole('button', { name: 'Sign estimate' }).click();
   await expect(customer.getByRole('heading', { name: 'Estimate review completed' })).toBeVisible();
-  await expect(customer.getByText('Total deposit required')).toBeVisible();
+  await expect(customer.getByText('Total by credit card')).toBeVisible();
+  await expect(customer.getByText('Total by debit card (no fee)')).toBeVisible();
   // A declined card first, then the approved one.
   await customer.getByLabel('Card').selectOption('mock_declined');
   await customer.getByRole('button', { name: 'Pay deposit $141.96' }).click();
@@ -81,13 +82,14 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   // A tampered link is "not found".
   expect((await customer.request.get(`${linkPath}x`)).status()).toBe(404);
 
-  // Staff: ready to confirm (the deposit is paid), but nothing confirmed itself.
+  await expect(customer.getByTestId('receipt')).toContainText('credit card fee');
+
+  // Staff: the deposit paid by card confirmed the move by itself, and the card is on file.
   await page.reload();
-  await expect(page.getByText('Ready to confirm')).toBeVisible();
   await expect(page.getByText('Deposit paid: $141.96')).toBeVisible();
-  await page.getByRole('button', { name: 'Confirm move' }).click();
-  await confirm(page, 'Confirm');
   await expect(page.getByText('Confirmed', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Confirm move' })).toHaveCount(0);
+  await expect(page.getByTestId('card-on-file').first()).toHaveText('Visa •••• 4242');
   const jobUrl = page.url();
   const jobNumber = (await page.getByRole('heading', { level: 1 }).innerText()).split(' ')[0];
 
@@ -116,11 +118,36 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   );
   const invoicePath = new URL(body.match(/https?:\/\/\S+\/l\/\S+/)![0]).pathname;
   await customer.goto(invoicePath);
-  await customer.getByRole('button', { name: 'Pay $263.64 by card' }).click();
+  await expect(customer.getByRole('button', { name: 'Pay $263.64 by card' })).toBeVisible();
+
+  // The manager charges the card on file for the balance: the amount is in the confirm dialog.
+  await page.getByRole('button', { name: 'Charge remaining balance' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('Charge $263.64 to Visa •••• 4242?');
+  await expect(page.getByRole('alertdialog')).toContainText('Credit card fee (4%)');
+  await confirm(page, 'Charge $263.64');
+  await expect(page.getByText('Paid', { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId('balance-due')).toHaveText('$0.00');
+  await customer.reload();
   await expect(customer.getByText('Paid in full. Thank you!')).toBeVisible();
+
+  // A partial refund, with a reason: the invoice stays paid and shows it.
+  await page.getByTestId('payment').first().locator('summary', { hasText: 'Refund' }).click();
+  await page.getByLabel(/Amount \(\$, up to/).first().fill('20.00');
+  await page.getByLabel('Reason').first().fill('Scratched table');
+  await page.getByRole('button', { name: 'Refund', exact: true }).first().click();
+  await expect(page.getByTestId('invoice-refunded')).toHaveText('$20.00');
+  await expect(page.getByText('Partly refunded').first()).toBeVisible();
 
   await page.goto(jobUrl);
   await expect(page.getByText('Completed · paid', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Refunded $20.00').first()).toBeVisible();
+
+  // Data › Payment methods: details stay hidden until asked for.
+  await page.goto(`${APP}/payment-methods`);
+  await expect(page.getByTestId('payment-methods')).toContainText('Visa •••• 4242');
+  await expect(page.getByTestId('card-details')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show payment details' }).first().click();
+  await expect(page.getByTestId('card-details').first()).toContainText('Stripe payment method ID');
 });
 
 test('staff see what they were granted: no Confirm button or invoice actions without the permission', async ({ page }) => {

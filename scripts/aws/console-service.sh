@@ -21,11 +21,14 @@ APP_URL="${APP_URL:-}"
 # Optional secrets: passed to the app only once they exist (scripts/aws/set-secret.sh).
 secret_arn() { aws secretsmanager describe-secret --secret-id "sai/console/$1" --query ARN --output text 2>/dev/null || true; }
 MAPS_SERVER=$(secret_arn google-maps-server-key); MAPS_BROWSER=$(secret_arn google-maps-browser-key)
+# Stripe (TEST keys): card payments switch on only when all three exist (docs/aws.md).
+STRIPE_SECRET=$(secret_arn stripe-secret-key); STRIPE_PUBLIC=$(secret_arn stripe-publishable-key); STRIPE_WEBHOOK=$(secret_arn stripe-webhook-secret)
 
-CONTAINER=$(MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
+CONTAINER=$(STRIPE_SECRET="$STRIPE_SECRET" STRIPE_PUBLIC="$STRIPE_PUBLIC" STRIPE_WEBHOOK="$STRIPE_WEBHOOK" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
   DB_SECRET="$(out DatabaseOwnerSecretArn)" LINK_SECRET="$(out LinkSigningSecretArn)" CRON_SECRET_ARN="$(out CronSecretArn)" \
   MS_SECRET="$(out MicrosoftClientSecretArn)" LOG_GROUP="$(out LogGroupName)" node -e '
 const e = process.env;
+const stripe = Boolean(e.STRIPE_SECRET && e.STRIPE_PUBLIC && e.STRIPE_WEBHOOK);
 const env = {
   NODE_ENV: "production", AWS_REGION: e.AWS_REGION,
   PILOT_MODE: e.PILOT_MODE, PILOT_ACCOUNTS: e.PILOT_ACCOUNTS,
@@ -37,6 +40,7 @@ const env = {
   DB_HOST: e.DB_HOST, DB_NAME: "sai", DB_USER: "sai_owner",
   FILE_STORAGE_BUCKET: e.BUCKET, PORT: "3000",
   ...(e.APP_URL ? { APP_URL: e.APP_URL } : {}),
+  ...(stripe ? { PAYMENT_PROVIDER: "stripe" } : {}),
 };
 const secrets = [
   ["DB_PASSWORD", e.DB_SECRET + ":password::"],
@@ -45,6 +49,7 @@ const secrets = [
   ["MICROSOFT_CLIENT_SECRET", e.MS_SECRET],
   ...(e.MAPS_SERVER ? [["GOOGLE_MAPS_API_KEY", e.MAPS_SERVER]] : []),
   ...(e.MAPS_BROWSER ? [["GOOGLE_MAPS_EMBED_KEY", e.MAPS_BROWSER]] : []),
+  ...(stripe ? [["STRIPE_SECRET_KEY", e.STRIPE_SECRET], ["STRIPE_PUBLISHABLE_KEY", e.STRIPE_PUBLIC], ["STRIPE_WEBHOOK_SECRET", e.STRIPE_WEBHOOK]] : []),
 ];
 process.stdout.write(JSON.stringify({
   image: e.IMAGE, containerPort: 3000,

@@ -9,9 +9,11 @@
  */
 import { isPaymentMethod } from './services/manual-payment';
 import { uploadTermsPdf } from './services/terms-pdf';
+import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
-import { redirect } from 'next/navigation';
-import { ValidationError } from '@/core/errors';
+import { redirect, unstable_rethrow } from 'next/navigation';
+import { ForbiddenError, NotFoundError, UnauthenticatedError, ValidationError } from '@/core/errors';
+import { logServerError } from '@/core/health/errors';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { act, text } from '@/server/actions';
 import { parseMode, requireLinkContext, requireStaffPortalContext } from '@/server/session';
@@ -30,7 +32,7 @@ import {
 } from './services/booking';
 import {
   customerLinkFor,
-  payDepositByLink,
+  payDepositAndConfirmByLink,
   recordDeposit,
   resendEstimate,
   sendEstimate,
@@ -74,6 +76,8 @@ import {
 } from './services/quote';
 import { applyBuilder, lookupMileage, refreshMileage, setMileageByHand } from './services/builder';
 import { createCatalogItem, updateCatalogItem, updateTemplate } from './services/settings';
+import { chargeBalance, finishPayByLink, payByLink, quoteCardByLink, refundJobPayment, type CardQuote } from './services/card-payments';
+import { revealSavedCard, type CardDetails } from './services/saved-cards';
 
 type Form = ActionResult | null;
 
@@ -585,9 +589,9 @@ export async function signEstimateLinkAction(token: string, _p: Form, form: Form
 export async function payDepositLinkAction(token: string, _p: Form, form: FormData) {
   return act(async () => {
     const ctx = await requireLinkContext(token);
-    const result = await payDepositByLink(ctx, { cardToken: text(form, 'cardToken') || undefined, attemptKey: text(form, 'attemptKey') });
+    const result = await payDepositAndConfirmByLink(ctx, { cardToken: text(form, 'cardToken') || undefined, attemptKey: text(form, 'attemptKey') });
     if (!result.ok) throw new ValidationError(result.message);
-    return 'Thank you! Your deposit is paid. A receipt is on its way.';
+    return 'Thank you! Your deposit is paid and your move is confirmed. A receipt is on its way.';
   });
 }
 
@@ -598,4 +602,86 @@ export async function payInvoiceLinkAction(token: string, _p: Form, form: FormDa
     if (!result.ok) throw new ValidationError(result.message);
     return 'Thank you! Your invoice is paid. A receipt is on its way.';
   });
+}
+
+// ---------------------------------------------------------------- card payments (Stripe)
+
+type Failed = { ok: false; message: string };
+
+/** Like act(), for actions that hand data back to a client component instead of a message. */
+async function answer<T extends { ok: true }>(fn: () => Promise<T>): Promise<T | Failed> {
+  try {
+    const result = await fn();
+    revalidatePath('/console', 'layout');
+    revalidatePath('/l', 'layout');
+    return result;
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof ValidationError) return { ok: false, message: error.message };
+    if (error instanceof ForbiddenError) return { ok: false, message: 'You do not have permission to do that.' };
+    if (error instanceof NotFoundError) return { ok: false, message: 'That no longer exists, or you cannot access it.' };
+    if (error instanceof UnauthenticatedError) return { ok: false, message: 'Your session has ended. Sign in again.' };
+    await logServerError(error, { source: 'action' });
+    return { ok: false, message: 'Something went wrong on our side, and it has been reported. You have not been charged twice: please try again.' };
+  }
+}
+
+export type CardQuoteResult = { ok: true; quote: CardQuote } | Failed;
+
+/** Step 1 on the customer's page: what this card will be charged (fee and total), before paying. */
+export async function cardQuoteLinkAction(token: string, confirmationTokenId: string): Promise<CardQuoteResult> {
+  return answer(async () => {
+    const ctx = await requireLinkContext(token);
+    return { ok: true as const, quote: await quoteCardByLink(ctx, String(confirmationTokenId)) };
+  });
+}
+
+export type CardPayResult =
+  | { ok: true; status: 'succeeded' | 'processing' | 'failed'; message: string }
+  | { ok: true; status: 'requires_action'; clientSecret: string; paymentIntentId: string }
+  | Failed;
+
+/** Step 2: pay. A declined card comes back as status "failed" with the reason. */
+export async function cardPayLinkAction(token: string, input: { confirmationTokenId: string; attemptKey: string; expectedTotalCents: number }): Promise<CardPayResult> {
+  return answer(async () => {
+    const ctx = await requireLinkContext(token);
+    const result = await payByLink(ctx, { confirmationTokenId: String(input.confirmationTokenId), attemptKey: String(input.attemptKey), expectedTotalCents: Number(input.expectedTotalCents), returnPath: `/l/${encodeURIComponent(token)}` });
+    return { ok: true as const, ...result };
+  });
+}
+
+/** After the bank's approval step (3-D Secure): records what Stripe says happened. */
+export async function cardFinishLinkAction(token: string, paymentIntentId: string): Promise<CardPayResult> {
+  return answer(async () => {
+    const ctx = await requireLinkContext(token);
+    return { ok: true as const, ...(await finishPayByLink(ctx, String(paymentIntentId))) };
+  });
+}
+
+/** "Charge remaining balance" (managers): the amount and attempt key were shown in the confirm dialog. */
+export async function chargeBalanceAction(slug: string, mode: string, invoiceId: string, expectedTotalCents: number, attemptKey: string) {
+  return run(slug, mode, async (ctx) => {
+    const result = await chargeBalance(ctx, invoiceId, { attemptKey, expectedTotalCents });
+    if (!result.ok) {
+      // The decline is recorded (a failed payment and a note): show it on the page too.
+      revalidatePath('/console', 'layout');
+      throw new ValidationError(result.message);
+    }
+    return result.message;
+  });
+}
+
+export async function refundPaymentAction(slug: string, mode: string, paymentId: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    const result = await refundJobPayment(ctx, paymentId, { amount: text(form, 'amount'), reason: text(form, 'reason') });
+    if (!result.ok) throw new ValidationError(result.message);
+    return result.message;
+  });
+}
+
+export type RevealCardResult = { ok: true; details: CardDetails } | Failed;
+
+/** "Show payment details" (managers): returns them; the look is written to the activity log. */
+export async function revealCardAction(slug: string, mode: string, id: string): Promise<RevealCardResult> {
+  return answer(async () => ({ ok: true as const, details: await revealSavedCard(await requireStaffPortalContext(slug, parseMode(mode)), id) }));
 }

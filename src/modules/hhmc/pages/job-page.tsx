@@ -58,6 +58,8 @@ import { directionsLink, embedMapUrl, formatRoute, mapsConfigured, routeStops } 
 import { depositCovered, listTrucks } from '../services/booking';
 import { lookupMileageAction, setMileageAction } from '../actions';
 import { SourceRecords } from './source-records';
+import { cardOnFileLabel } from '../services/saved-cards';
+import { ChargeBalance, PaymentList } from './payments-panel';
 
 export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   const data = await jobPage(ctx, params.id);
@@ -85,6 +87,8 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   const embed = embedMapUrl(stops);
   const routeText = formatRoute(job.distanceTenths, job.driveMinutes);
   const mapsReady = mapsConfigured();
+  const onFile = customer ? await cardOnFileLabel(ctx, customer.id) : null;
+  const refundedCents = (data.payments ?? []).reduce((t, p) => t + p.refundedCents, 0);
   const longDistance = job.distanceTenths !== null && job.distanceTenths > Math.round(settings.longDistanceMiles * 10);
 
   return (
@@ -100,6 +104,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
         actions={
           <>
             <StageBadge stage={job.stage} />
+            {refundedCents > 0 ? <Badge tone="amber">{`Refunded ${formatMoney(refundedCents)}`}</Badge> : null}
             {data.readyToBook && depositOk ? <Badge tone="green">Ready to confirm</Badge> : null}
             {canEstimate && (job.stage === 'qualified' || job.stage === 'estimate_sent') && !signed ? (
               <ConfirmButton
@@ -168,6 +173,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               localMaxMiles={settings.localServiceMaxMiles}
               extra={
                 <>
+                  <Fact label="Card on file"><span data-testid="card-on-file">{onFile ?? 'None'}</span></Fact>
                   <Fact label="Follow-up emails">
                     {job.automationOptIn ? 'On' : 'Off'}
                     {canWrite ? (
@@ -438,9 +444,11 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                   {invoices.map((i) => (
                     <li key={i.id} className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm">
                       <Link className="inline-flex min-h-11 items-center font-medium hover:underline sm:min-h-0" href={`${basePath}/invoices/${i.id}`}>{i.invoiceNumber}</Link>
-                      <InvoiceStatusBadge status={i.status} />
+                      <InvoiceStatusBadge status={i.status} refund={{ refundedCents: i.refundedCents, receivedCents: i.paidCents + i.depositReceivedCents }} />
                       <span className="tabular-nums">{formatMoney(baseTotalCents(i))}</span>
                       <span className="text-xs text-zinc-500">{`Balance ${formatMoney(Math.max(balanceOf(i), 0))} · due ${formatDay(i.dueDate)}`}</span>
+                      {i.status === 'draft' && balanceOf(i) > 0 ? <span className="text-xs text-zinc-500">Send the invoice, then the saved card can be charged.</span> : null}
+                      <div className="w-full"><ChargeBalance ctx={ctx} invoice={i} payments={data.payments} /></div>
                     </li>
                   ))}
                 </ul>
@@ -472,11 +480,11 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                 <ActionForm action={cancelJobAction.bind(null, slug, mode, job.id)} submitLabel="Cancel job" submitVariant="danger">
                   <Field label="Reason" htmlFor="cancel-reason"><input id="cancel-reason" name="reason" required className={inputClass} /></Field>
                   {depositPaid > 0 ? (
-                    <Field label={`The deposit (${formatMoney(depositPaid)})`} htmlFor="cancel-deposit" help="Nothing is refunded by the software: refund it where it was taken (Shopify, check) and record it here.">
+                    <Field label={`The deposit (${formatMoney(depositPaid)})`} htmlFor="cancel-deposit" help="Cancelling does not send money back by itself. To refund a card deposit, use Refund under Payments (before or after cancelling).">
                       <Select id="cancel-deposit" name="deposit" required defaultValue="">
                         <option value="" disabled>Choose…</option>
                         <option value="kept">Kept (not refunded)</option>
-                        <option value="refund">To be refunded outside the software</option>
+                        <option value="refund">To be refunded (use Refund under Payments)</option>
                       </Select>
                     </Field>
                   ) : null}
@@ -523,18 +531,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
 
           {data.payments !== null ? (
             <Card title="Payments" description={<Link className="hover:underline" href={`/console/${slug}/${mode}/data/core.payment`}>All payments</Link>}>
-              {data.payments.length === 0 ? (
-                <p className="text-sm text-zinc-500">None yet.</p>
-              ) : (
-                <ul className="space-y-1 text-sm">
-                  {data.payments.map((p) => (
-                    <li key={p.id} className="flex justify-between gap-2">
-                      <span className="min-w-0 truncate">{p.description}<span className="block text-xs text-zinc-500">{`${p.method ? p.method.charAt(0).toUpperCase() + p.method.slice(1) : ''}${p.cardLast4 ? ` ·· ${p.cardLast4}` : ''} · ${formatDateTime(p.paidAt ?? p.createdAt)}`}</span></span>
-                      <span className={p.status === 'succeeded' ? 'tabular-nums' : 'text-red-700 tabular-nums'}>{p.status === 'succeeded' ? formatMoney(p.amountCents) : 'Failed'}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <PaymentList ctx={ctx} rows={data.payments} />
             </Card>
           ) : null}
 

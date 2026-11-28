@@ -18,6 +18,8 @@ import { LeadPage, LeadsPage, NewLeadPage } from './pages/leads';
 import { SchedulePage } from './pages/schedule-page';
 import { SETTINGS_AREAS, SettingsPage } from './pages/settings-page';
 import { HowToTestPage } from './pages/how-to-test';
+import { PaymentMethodsPage } from './pages/payment-methods';
+import { handlePaymentEvent } from './services/card-payments';
 import { EstimatePrintPage, InvoicePrintPage } from './pages/print-pages';
 import { CORE, P, permissions } from './permissions';
 import { seedDemoData } from './seed';
@@ -80,6 +82,8 @@ export const hhmcModule = defineModule({
         { path: 'estimates/:id/print', title: 'Print estimate', permission: P.jobsRead, component: EstimatePrintPage },
         { path: 'settings', title: 'Settings', permission: P.catalogRead, component: SettingsPage },
         { path: 'how-to-test', title: 'How to test', permission: P.jobsRead, component: HowToTestPage },
+        // Reached from Data › Payment methods (managers only); the details are hidden until asked for.
+        { path: 'payment-methods', title: 'Payment methods', permission: P.paymentMethodsRead, component: PaymentMethodsPage },
       ],
     },
     // Opened only through a customer link (/l/<token>); see linkPurposes below.
@@ -143,6 +147,9 @@ export const hhmcModule = defineModule({
       },
     },
   ],
+
+  // What Stripe's webhook reports: payments, refunds and disputes (services/card-payments.ts).
+  paymentEvents: handlePaymentEvent,
 
   search: searchHhmc,
 

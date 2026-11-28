@@ -154,7 +154,7 @@ export async function EstimatePrintPage({ ctx, params, basePath }: PortalPagePro
           ['Subtotal', formatMoney(e.subtotalCents)],
           ...(snap.serviceTaxOn ? ([[`Service tax ${pct(snap.serviceTaxBp)}`, formatMoney(e.serviceTaxCents)]] as [string, string][]) : []),
           ['Total', formatMoney(e.subtotalCents + e.serviceTaxCents), true],
-          ...(snap.convenienceFeeOn ? ([[`If paid by card (+${pct(snap.convenienceFeeBp)})`, formatMoney(e.totalCents)]] as [string, string][]) : []),
+          ...(snap.convenienceFeeOn ? ([[`If paid by credit card (+${pct(snap.convenienceFeeBp)}; debit: no fee)`, formatMoney(e.totalCents)]] as [string, string][]) : []),
           [`Deposit (${pct(snap.depositBp)})`, formatMoney(deposit.depositCents)],
         ]}
       />
@@ -193,7 +193,8 @@ export async function InvoicePrintPage({ ctx, params, basePath }: PortalPageProp
   if (!isUuid(params.id)) throw new NotFoundError();
   const settings = await loadSettings(ctx);
   const brand = brandOf(settings, ctx.business.name);
-  const { invoice, job, customer, lines } = await invoicePage(ctx, params.id);
+  const { invoice, job, customer, lines, payments } = await invoicePage(ctx, params.id);
+  const paid = (payments ?? []).filter((p) => p.status === 'succeeded');
   const base = invoice.subtotalCents + invoice.serviceTaxCents;
   const balance = invoice.status === 'void' ? 0 : Math.max(balanceOf(invoice), 0);
   const asLine = (l: (typeof lines)[number]): Line => ({ ...l, description: l.serviceDate ? formatDay(l.serviceDate) : null, totalCents: lineTotalCents(l) });
@@ -221,8 +222,23 @@ export async function InvoicePrintPage({ ctx, params, basePath }: PortalPageProp
           ...(invoice.depositReceivedCents ? ([['Deposit received', `−${formatMoney(invoice.depositReceivedCents)}`]] as [string, string][]) : []),
           ...(invoice.paidCents ? ([['Payments received', `−${formatMoney(invoice.paidCents)}`]] as [string, string][]) : []),
           ['Balance due', formatMoney(balance), true],
+          ...(invoice.refundedCents ? ([['Refunded', formatMoney(invoice.refundedCents)]] as [string, string][]) : []),
         ]}
       />
+      {paid.length ? (
+        <section className="mt-5 break-inside-avoid" data-testid="print-payments">
+          <h2 className="text-sm font-semibold">Payments</h2>
+          <ul className="text-xs text-zinc-700">
+            {paid.map((p) => (
+              <li key={p.id}>
+                {`${formatDateTime(p.paidAt ?? p.createdAt)} · ${p.cardLast4 ? `${p.cardBrand ?? 'Card'} ending ${p.cardLast4}` : p.method} · ${formatMoney(p.amountCents)}`}
+                {p.feeCents > 0 ? ` (${formatMoney(p.amountCents - p.feeCents)} toward the invoice + ${formatMoney(p.feeCents)} credit card fee)` : ''}
+                {p.refundedCents > 0 ? ` · ${formatMoney(p.refundedCents)} refunded` : ''}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {invoice.remarks ? (
         <section className="mt-5">
           <h2 className="text-sm font-semibold">Notes</h2>

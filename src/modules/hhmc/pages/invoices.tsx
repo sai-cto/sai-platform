@@ -29,7 +29,8 @@ import { CopyLinkButton } from './copy-link';
 import { Disclosure } from './disclosure';
 import { Check, Fact, InvoiceStatusBadge, Select, formatDay, hrefWith } from './parts';
 import { ManualPaymentFields } from './payment-fields';
-import { PAYMENT_METHOD_LABELS } from '../services/manual-payment';
+import { cardOnFileLabel } from '../services/saved-cards';
+import { ChargeBalance, PaymentList } from './payments-panel';
 import { SourceRecords } from './source-records';
 
 export async function InvoicesPage({ ctx, searchParams, basePath }: PortalPageProps) {
@@ -94,6 +95,10 @@ export async function InvoicePage({ ctx, params, basePath }: PortalPageProps) {
   const balance = balanceOf(invoice);
   const today = localDate(new Date(), ctx.business.timeZone);
   const pct = (bp: number) => `${bp / 100}%`;
+  const onFile = await cardOnFileLabel(ctx, invoice.customerId);
+  // What came in on this invoice (with card fees), for "Refunded" against it.
+  const receivedCents = (payments ?? []).filter((p) => p.status === 'succeeded').reduce((t, p) => t + p.amountCents, 0) + invoice.depositReceivedCents;
+  const refund = { refundedCents: invoice.refundedCents, receivedCents };
 
   return (
     <>
@@ -102,7 +107,7 @@ export async function InvoicePage({ ctx, params, basePath }: PortalPageProps) {
         description={<Link href={`${basePath}/jobs/${job.id}`} className="hover:underline">{`← Job ${job.jobNumber}`}</Link>}
         actions={
           <>
-            <InvoiceStatusBadge status={invoice.status} pastDue={isPastDue(invoice.status, invoice.dueDate, today)} />
+            <InvoiceStatusBadge status={invoice.status} pastDue={isPastDue(invoice.status, invoice.dueDate, today)} refund={refund} />
             <Link href={`${basePath}/invoices/${invoice.id}/print`} className={buttonClass({ variant: 'secondary' })}>
               Print / PDF
             </Link>
@@ -198,15 +203,22 @@ export async function InvoicePage({ ctx, params, basePath }: PortalPageProps) {
               <div className="flex justify-between"><dt>Payments</dt><dd>{`− ${formatMoney(invoice.paidCents)}`}</dd></div>
               <div className="flex justify-between border-t border-zinc-200 pt-1 font-semibold"><dt>Balance due</dt><dd data-testid="balance-due">{formatMoney(Math.max(balance, 0))}</dd></div>
               {invoice.convenienceFeeOn && balance > 0 ? (
-                <div className="flex justify-between text-zinc-700"><dt>{`Paid by card (+${pct(invoice.convenienceFeeBp)} card fee)`}</dt><dd data-testid="balance-due-card">{formatMoney(cardBalanceOf(invoice))}</dd></div>
+                <div className="flex justify-between text-zinc-700"><dt>{`Paid by credit card (+${pct(invoice.convenienceFeeBp)} card fee; debit: no fee)`}</dt><dd data-testid="balance-due-card">{formatMoney(cardBalanceOf(invoice))}</dd></div>
               ) : null}
+              {invoice.refundedCents > 0 ? <div className="flex justify-between text-amber-800"><dt>Refunded to the customer</dt><dd data-testid="invoice-refunded">{formatMoney(invoice.refundedCents)}</dd></div> : null}
             </dl>
           </Card>
         </div>
 
         <div className="min-w-0 space-y-5">
+          {invoice.status === 'sent' || invoice.status === 'partially_paid' ? (
+            <Card title="Card on file">
+              <p className="mb-3 text-sm" data-testid="card-on-file">{onFile ? `Card on file: ${onFile}` : 'No card on file.'}</p>
+              <ChargeBalance ctx={ctx} invoice={invoice} payments={payments} />
+            </Card>
+          ) : null}
           {canWrite && can(ctx, CORE.paymentsWrite) && (invoice.status === 'sent' || invoice.status === 'partially_paid') ? (
-            <Card title="Receive a payment">
+            <Card title="Receive a payment" description="Cash, check or a card taken in Shopify: recorded only, nothing is charged.">
               <ActionForm action={invoicePaymentAction.bind(null, slug, mode, invoice.id)} submitLabel="Record payment">
                 <AttemptKey />
                 <Field label="Amount credited ($)" htmlFor="ip-amount" help={invoice.convenienceFeeOn ? `Card (Shopify): this plus the ${pct(invoice.convenienceFeeBp)} card fee is recorded.` : undefined}><input id="ip-amount" name="amount" inputMode="decimal" defaultValue={(balance / 100).toFixed(2)} className={inputClass} /></Field>
@@ -216,16 +228,7 @@ export async function InvoicePage({ ctx, params, basePath }: PortalPageProps) {
           ) : null}
           {payments !== null ? (
             <Card title="Payments">
-              {payments.length === 0 ? <p className="text-sm text-zinc-500">None yet.</p> : (
-                <ul className="space-y-1 text-sm">
-                  {payments.map((p) => (
-                    <li key={p.id} className="flex justify-between gap-2">
-                      <span className="min-w-0">{`${PAYMENT_METHOD_LABELS[p.method]} · ${formatDateTime(p.paidAt ?? p.createdAt)}`}<span className="block truncate text-xs text-zinc-500">{p.description}</span></span>
-                      <span className="tabular-nums">{p.status === 'succeeded' ? formatMoney(p.amountCents) : 'Failed'}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <PaymentList ctx={ctx} rows={payments} />
             </Card>
           ) : null}
         </div>

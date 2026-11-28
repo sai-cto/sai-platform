@@ -750,7 +750,8 @@ describe('review gate round 2: regressions', () => {
     const fs = await import('node:fs');
     const source = fs.readFileSync('src/modules/hhmc/actions.ts', 'utf8');
     const linkActions = source.split('export async function ').filter((block) => block.includes('requireLinkContext('));
-    expect(linkActions.length).toBe(3);
+    // Sign, pay the deposit, pay the invoice (test card), and Stripe's quote, pay and finish.
+    expect(linkActions.length).toBe(6);
     for (const block of linkActions) {
       const called = [...block.matchAll(/await (\w+)\(ctx/g)].map((m) => m[1]);
       expect(called.length).toBeGreaterThan(0);

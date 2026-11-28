@@ -5,7 +5,7 @@
  * between tenant tables use sameTenant().
  */
 import { sql } from 'drizzle-orm';
-import { boolean, date, index, integer, jsonb, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, integer, jsonb, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { customers, files, notifications, payments } from '@/core/db/schema/tenant';
 import { sameTenant, tenantTable } from '@/core/db/tenant-table';
 import type { SectionKey } from './services/pricing';
@@ -406,6 +406,8 @@ export const hhmcInvoices = tenantTable(
     depositReceivedCents: integer('deposit_received_cents').notNull().default(0),
     /** Payments received against this invoice (core payments with subject hhmc.invoice). */
     paidCents: integer('paid_cents').notNull().default(0),
+    /** Money sent back on this invoice's payments (and on its deposit, once invoiced). */
+    refundedCents: integer('refunded_cents').notNull().default(0),
     sentAt: timestamp('sent_at', { withTimezone: true }),
     paidAt: timestamp('paid_at', { withTimezone: true }),
     voidedAt: timestamp('voided_at', { withTimezone: true }),
@@ -569,5 +571,43 @@ export const hhmcImportRefs = tenantTable(
       .on(t.businessId, t.environment, t.source, t.sourceType, t.sourceId)
       .where(sql`${t.archivedAt} is null`),
     index('hhmc_import_refs_record_idx').on(t.businessId, t.environment, t.recordId),
+  ],
+);
+
+// ---------------------------------------------------------------- saved cards
+
+/**
+ * A customer's card on file. The card itself is held by Stripe: this row has only what Stripe
+ * tells us about it (never the card number or the security code) and Stripe's own ids, which
+ * are what a later charge is made with. Shown in full only to managers, and every look is logged.
+ */
+export const hhmcPaymentMethods = tenantTable(
+  'hhmc_payment_methods',
+  {
+    customerId: uuid('customer_id').notNull(),
+    /** "stripe", or "mock" where no card processor is connected (local development, demo). */
+    provider: text('provider').$type<'stripe' | 'mock'>().notNull().default('stripe'),
+    stripeCustomerId: text('stripe_customer_id').notNull(),
+    stripePaymentMethodId: text('stripe_payment_method_id').notNull(),
+    cardholderName: text('cardholder_name'),
+    billingLine1: text('billing_line1'),
+    billingLine2: text('billing_line2'),
+    billingCity: text('billing_city'),
+    billingState: text('billing_state'),
+    billingPostalCode: text('billing_postal_code'),
+    billingCountry: text('billing_country'),
+    cardBrand: text('card_brand').notNull(),
+    cardLast4: text('card_last4').notNull(),
+    expMonth: integer('exp_month').notNull(),
+    expYear: integer('exp_year').notNull(),
+    /** The card a manager's "Charge remaining balance" uses: the one saved last. */
+    isDefault: boolean('is_default').notNull().default(true),
+  },
+  (t) => [
+    sameTenant('hhmc_payment_methods_customer_fk', t, t.customerId, customers),
+    uniqueIndex('hhmc_payment_methods_ref').on(t.businessId, t.environment, t.customerId, t.stripePaymentMethodId),
+    index('hhmc_payment_methods_customer_idx').on(t.businessId, t.customerId),
+    // Card data never lands here: only the last four digits fit.
+    check('hhmc_payment_methods_last4', sql`${t.cardLast4} ~ '^[0-9]{4}$'`),
   ],
 );

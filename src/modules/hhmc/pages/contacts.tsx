@@ -4,6 +4,7 @@
  * and lets me enter just the new addresses and dates." (Hired Hands Software Input, Nov 2026)
  */
 import Link from 'next/link';
+import { cardOnFileLabel } from '../services/saved-cards';
 import type { PortalPageProps } from '@/core/modules/contract';
 import { can } from '@/core/rbac/permissions';
 import { customerName } from '@/core/records/core-entities';
@@ -69,6 +70,7 @@ export async function ContactsPage({ ctx, searchParams, basePath }: PortalPagePr
 
 export async function ContactPage({ ctx, params, basePath }: PortalPageProps) {
   const { customer, leads, jobs, estimates, invoices, source } = await contactPage(ctx, params.id);
+  const onFile = can(ctx, P.jobsRead) ? await cardOnFileLabel(ctx, customer.id) : null;
   const open = (invoices ?? []).reduce((sum, i) => sum + i.balanceCents, 0);
   return (
     <>
@@ -85,6 +87,7 @@ export async function ContactPage({ ctx, params, basePath }: PortalPageProps) {
             {jobs ? <Fact label="Work requests">{String(jobs.length)}</Fact> : null}
             {invoices ? <Fact label="Still to pay">{formatMoney(open)}</Fact> : null}
             {customer.notes ? <Fact label="Notes">{customer.notes}</Fact> : null}
+            {onFile ? <Fact label="Card on file"><span data-testid="card-on-file">{onFile}</span></Fact> : null}
             <Fact label="Contact since">{formatDateTime(customer.createdAt)}</Fact>
           </dl>
         </Card>

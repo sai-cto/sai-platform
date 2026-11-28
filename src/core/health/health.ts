@@ -125,7 +125,7 @@ export async function runHealthChecks(ctx: PlatformContext): Promise<HealthGroup
       ok: true,
       detail:
         process.env.PAYMENT_PROVIDER === 'stripe'
-          ? 'Stripe adapter, test mode only (the sandbox always uses the mock)'
+          ? 'Stripe, TEST mode only: no real card is charged (live keys are refused)'
           : 'Mock provider: no real money moves',
     },
     {

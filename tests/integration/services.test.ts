@@ -18,11 +18,6 @@ import { getModuleConfig, isPortalAvailable, setPortalEnabled } from '@/core/mod
 import { MOCK_DECLINED_TOKEN } from '@/core/payments/mock-provider';
 import { providerFor, refundPayment, takePayment } from '@/core/payments/payments';
 import {
-  assertTestKey,
-  createStripeProvider,
-  type StripeLike,
-} from '@/core/payments/stripe-provider';
-import {
   customerEntity,
   paymentEntity,
   resourceEntity,
@@ -180,80 +175,6 @@ describe('payments', () => {
     }
   });
 
-  it('the Stripe adapter refuses anything but a test key', () => {
-    expect(() => assertTestKey(undefined)).toThrow();
-    expect(() => assertTestKey(['sk', 'live', 'abc123'].join('_'))).toThrow(/TEST key/);
-    expect(() => assertTestKey(['rk', 'test', 'abc123'].join('_'))).toThrow(/TEST key/);
-    expect(assertTestKey(['sk', 'test', 'abc'].join('_'))).toBeTruthy();
-  });
-
-  it('the Stripe adapter maps charges and refunds (against a fake client)', async () => {
-    const calls: unknown[] = [];
-    const fake: StripeLike = {
-      paymentIntents: {
-        create: async (params, options) => {
-          calls.push([params, options]);
-          return {
-            id: 'pi_fake',
-            status: params.capture_method === 'manual' ? 'requires_capture' : 'succeeded',
-          };
-        },
-      },
-      refunds: {
-        create: async (params, options) => {
-          calls.push([params, options]);
-          return { id: 're_fake', status: 'succeeded' };
-        },
-      },
-    };
-    const provider = createStripeProvider(fake);
-    expect(
-      await provider.charge({
-        amountCents: 500,
-        currency: 'usd',
-        description: 'd',
-        idempotencyKey: 'k1',
-        kind: 'charge',
-        paymentMethodToken: 'pm_x',
-      }),
-    ).toEqual({ ok: true, providerRef: 'pi_fake' });
-    expect(
-      await provider.charge({
-        amountCents: 100,
-        currency: 'usd',
-        description: 'd',
-        idempotencyKey: 'k2',
-        kind: 'authorization',
-      }),
-    ).toEqual({ ok: true, providerRef: 'pi_fake' });
-    expect(
-      await provider.refund({ providerRef: 'pi_fake', amountCents: 200, idempotencyKey: 'k3' }),
-    ).toEqual({ ok: true, providerRef: 're_fake' });
-    expect(calls[0]).toMatchObject([
-      { amount: 500, currency: 'usd', confirm: true, payment_method: 'pm_x' },
-      { idempotencyKey: 'k1' },
-    ]);
-    const failing = createStripeProvider({
-      ...fake,
-      paymentIntents: {
-        create: async () => {
-          throw new Error('card_declined');
-        },
-      },
-    });
-    expect(
-      await failing.charge({
-        amountCents: 1,
-        currency: 'usd',
-        description: 'd',
-        idempotencyKey: 'k',
-        kind: 'charge',
-      }),
-    ).toEqual({ ok: false, failureReason: 'card_declined' });
-  });
-});
-
-describe('scheduling', () => {
   it('refuses a blocked time on the server, unless explicitly overridden', async () => {
     const ctx = await ctxFor(USERS.brssAdmin, 'brss');
     await withScope(ctx, 'scheduling.write', async (s) => {

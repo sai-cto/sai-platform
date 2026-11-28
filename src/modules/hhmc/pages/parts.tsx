@@ -39,10 +39,12 @@ export function EstimateStatusBadge({ status }: { status: EstimateStatus }) {
 
 const INVOICE_TONES: Record<InvoiceStatus, BadgeTone> = { draft: 'neutral', sent: 'blue', partially_paid: 'amber', paid: 'green', void: 'neutral' };
 
-export function InvoiceStatusBadge({ status, pastDue }: { status: InvoiceStatus; pastDue?: boolean }) {
+/** `refund`: money sent back on this invoice (it keeps its status and shows the refund next to it). */
+export function InvoiceStatusBadge({ status, pastDue, refund }: { status: InvoiceStatus; pastDue?: boolean; refund?: { refundedCents: number; receivedCents: number } }) {
   return (
-    <span className="inline-flex gap-1">
+    <span className="inline-flex flex-wrap gap-1">
       <Badge tone={INVOICE_TONES[status]}>{INVOICE_STATUS_LABELS[status]}</Badge>
+      {refund && refund.refundedCents > 0 ? <Badge tone="amber">{refund.refundedCents >= refund.receivedCents ? 'Refunded' : 'Partly refunded'}</Badge> : null}
       {pastDue ? <Badge tone="red">Past due</Badge> : null}
     </span>
   );
@@ -78,13 +80,13 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
   );
 }
 
-export function Note({ tone = 'amber', title, children }: { tone?: 'amber' | 'green'; title: string; children?: ReactNode }) {
+export function Note({ tone = 'amber', title, children }: { tone?: 'amber' | 'green' | 'red'; title: string; children?: ReactNode }) {
   return (
     <div
       role="note"
       className={cn(
         'rounded-md border px-3 py-2 text-sm',
-        tone === 'green' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-900',
+        tone === 'green' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : tone === 'red' ? 'border-red-200 bg-red-50 text-red-900' : 'border-amber-200 bg-amber-50 text-amber-900',
       )}
     >
       <p className="font-medium">{title}</p>
