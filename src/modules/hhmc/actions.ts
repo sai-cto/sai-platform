@@ -645,7 +645,7 @@ export type CardPayResult =
 export async function cardPayLinkAction(token: string, input: { confirmationTokenId: string; attemptKey: string; expectedTotalCents: number }): Promise<CardPayResult> {
   return answer(async () => {
     const ctx = await requireLinkContext(token);
-    const result = await payByLink(ctx, { confirmationTokenId: String(input.confirmationTokenId), attemptKey: String(input.attemptKey), expectedTotalCents: Number(input.expectedTotalCents) });
+    const result = await payByLink(ctx, { confirmationTokenId: String(input.confirmationTokenId), attemptKey: String(input.attemptKey), expectedTotalCents: Number(input.expectedTotalCents), returnPath: `/l/${encodeURIComponent(token)}` });
     return { ok: true as const, ...result };
   });
 }

@@ -223,7 +223,7 @@ export type PayResult =
  */
 export async function payByLink(
   ctx: BusinessContext,
-  input: { confirmationTokenId: string; attemptKey: string; expectedTotalCents: number },
+  input: { confirmationTokenId: string; attemptKey: string; expectedTotalCents: number; returnPath?: string },
   now: Date = new Date(),
 ): Promise<PayResult> {
   if (!ATTEMPT_KEY.test(input.attemptKey)) throw new ValidationError('Reload the page and try again.');
@@ -240,7 +240,8 @@ export async function payByLink(
       description: p.description,
       customerRef: await stripeCustomerFor(s, customer),
       confirmationTokenId: input.confirmationTokenId,
-      returnUrl: `${siteUrl()}/l/pay-return`,
+      // Cards never leave the page (3-D Secure opens on it); Stripe still wants somewhere to return to.
+      returnUrl: `${siteUrl()}${input.returnPath ?? '/'}`,
       metadata: metadataFor(s, p, { baseCents: quote.baseCents, feeCents: quote.feeCents, idempotencyKey, source: 'customer_link' }),
       idempotencyKey: `${s.ctx.business.id}:${s.ctx.environment}:${idempotencyKey}`,
     });
