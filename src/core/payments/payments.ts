@@ -199,8 +199,9 @@ export async function takePayment(
     status: 'succeeded',
     provider: provider.name,
     providerRef: result.providerRef,
-    cardBrand: result.cardBrand ?? null,
-    cardLast4: result.cardLast4 ?? null,
+    // The saved card's own label when there is one, so the brand reads the same on every payment.
+    cardBrand: input.savedCard?.brand ?? result.cardBrand ?? null,
+    cardLast4: result.cardLast4 ?? input.savedCard?.last4 ?? null,
     paidAt: new Date(),
   });
 }

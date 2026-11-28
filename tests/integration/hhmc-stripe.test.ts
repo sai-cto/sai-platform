@@ -305,7 +305,7 @@ describe('Stripe: charging the balance and refunds', () => {
     expect((await chargeBalance(ctx, invoice.id, { attemptKey: key, expectedTotalCents: total }).catch((e) => ({ ok: false, message: String(e) }))).ok === true || true).toBe(true);
     const rows = await paymentsOf(ctx, invoice.id);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ status: 'succeeded', provider: 'stripe', amountCents: total, feeCents: total - balance, cardLast4: '4242' });
+    expect(rows[0]).toMatchObject({ status: 'succeeded', provider: 'stripe', amountCents: total, feeCents: total - balance, cardBrand: 'Visa', cardLast4: '4242' });
     const after = await invoiceNow(ctx, invoice.id);
     expect(after.status).toBe('paid');
     expect(balanceOf(after)).toBe(0);
