@@ -12,11 +12,14 @@ export function HowToTestPage({ ctx, basePath }: PortalPageProps) {
     { title: 'Add a lead', detail: 'Leads › Add lead. Use any made-up name and an email or phone.', href: `${basePath}/leads/new` },
     { title: 'Turn it into a work request', detail: 'On the lead, press Convert to job. It keeps the contact if one already exists.', href: `${basePath}/leads` },
     { title: 'Build and send the estimate', detail: 'On the work request, add line items (or use the estimate builder), then Send estimate.', href: `${basePath}/jobs` },
-    { title: 'Sign it as the customer', detail: 'Copy link on the estimate, open it in a private window, sign, and pay the deposit with the test card.', href: `${basePath}/estimates` },
-    { title: 'Record a deposit by hand', detail: 'Or, on a signed estimate, Record deposit: cash, check, card (Shopify) or other.', href: `${basePath}/jobs` },
-    { title: 'Book it and find it on the calendar', detail: 'Book this move, then open the Calendar. Try Reschedule on a booked move.', href: `${basePath}/schedule` },
-    { title: 'Invoice and get paid', detail: 'After the move: actual hours, Create invoice, Send, then Record payment until it shows Paid and the move is Closed.', href: `${basePath}/invoices` },
-    { title: 'Cancel a move', detail: 'Cancel job on a booked move: give a reason and say what happens to the deposit.', href: `${basePath}/jobs` },
+    { title: 'Sign it as the customer and pay the deposit', detail: 'Copy link on the estimate, open it in a private window, sign, then pay the 20% deposit with the test card 4242 4242 4242 4242 (any future date, any 3 digits, any ZIP). You see the card fee and the total before paying.', href: `${basePath}/estimates` },
+    { title: 'Find it Confirmed on the calendar', detail: 'Paying the deposit confirms the move by itself: the work request says Confirmed and the move is on the Calendar. Try Reschedule.', href: `${basePath}/schedule` },
+    { title: 'Or record a deposit by hand', detail: 'On a signed estimate, Record deposit: cash, check, card (Shopify) or other. Then press Confirm move.', href: `${basePath}/jobs` },
+    { title: 'Invoice and charge the balance', detail: 'After the move: actual hours, Create invoice, Send invoice, then (managers) Charge remaining balance: the saved card pays the rest and the invoice shows Paid.', href: `${basePath}/invoices` },
+    { title: 'Try a card that is declined', detail: 'Pay a deposit with 4000 0000 0000 0002: you get a clear message and can try another card; the move stays unconfirmed. Card 4000 0027 6000 3184 asks for the bank\'s approval, and later fails "Charge remaining balance", so you can try Send payment link.', href: `${basePath}/jobs` },
+    { title: 'Refund a payment', detail: 'Managers: under Payments on the work request, Refund all or part of a payment, with a reason. A debit test card (no card fee) is 4000 0566 5566 5556.', href: `${basePath}/jobs` },
+    { title: 'Look at saved cards', detail: 'Managers: Data › Payment methods. Press Show payment details; each look is recorded in the Activity log. Card numbers are never stored.', href: `${basePath}/payment-methods` },
+    { title: 'Cancel a move', detail: 'Cancel job on a confirmed move: give a reason and say what happens to the deposit.', href: `${basePath}/jobs` },
     { title: 'Search and print', detail: 'Search (top of every page, or Ctrl/⌘ K) by name, phone, email or number. Print / PDF on an estimate or invoice.', href: basePath },
     { title: 'Check the numbers', detail: 'The Dashboard: every number opens the list behind it. Compare a few with what you know.', href: basePath },
   ];
@@ -30,7 +33,7 @@ export function HowToTestPage({ ctx, basePath }: PortalPageProps) {
             Use the <strong>Live / Test mode</strong> switch at the top right. In test mode a striped yellow banner stays on screen, and the address
             has <span className="font-mono text-xs">/sandbox/</span> in it.
           </li>
-          <li>Test mode is filled with made-up customers and moves at every stage. Nothing there touches real customers, no email is sent and no card is charged.</li>
+          <li>Test mode is filled with made-up customers and moves at every stage. Nothing there touches real customers and no real card is charged: card payments run in Stripe&apos;s test mode with test cards.</li>
           <li>
             <strong>Live</strong> is HHMC&apos;s real data from Movegistics. Look around, but please practise in test mode.
           </li>

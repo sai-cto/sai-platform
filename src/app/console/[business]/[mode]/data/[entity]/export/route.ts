@@ -19,7 +19,7 @@ export async function GET(
   try {
     const ctx = await buildBusinessContext(principal, business, mode);
     const entity = findEntity(ctx.business.moduleKey, entityKey);
-    if (!entity) return notFound;
+    if (!entity || entity.ownPage) return notFound;
     const url = new URL(request.url);
     const show = url.searchParams.get('show');
     const { columns, rows, total } = await exportRecords(ctx, entity, {

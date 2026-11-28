@@ -123,7 +123,7 @@ describe('cancel (OPS-3)', () => {
     await cancelJob(ctx, j.id, 'Moving next year instead', { deposit: 'refund' });
     const after = await job(ctx, j.id);
     expect(after.stage).toBe('cancelled');
-    expect(after.cancelledReason).toMatch(/^Moving next year instead · Deposit \$[\d,.]+: to be refunded outside the software$/);
+    expect(after.cancelledReason).toMatch(/^Moving next year instead · Deposit \$[\d,.]+: to be refunded$/);
     const [day] = await daysOf(ctx, j.id);
     expect((await appointmentsOf(ctx, [day.id])).every((a) => a.status === 'canceled')).toBe(true);
   });

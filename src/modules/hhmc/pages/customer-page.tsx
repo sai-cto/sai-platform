@@ -8,7 +8,6 @@
 import Link from 'next/link';
 import { TERMS_PDF_LINK_NAME } from '../services/terms-pdf';
 import type { ReactNode } from 'react';
-import { isPilotMode } from '@/core/demo/pilot';
 import { NotFoundError } from '@/core/errors';
 import type { PortalPageProps } from '@/core/modules/contract';
 import { ActionForm } from '@/ui/action-form';
@@ -20,12 +19,14 @@ import { SERVICE_TYPE_LABELS, TERMS_LABELS } from '../rules';
 import type { hhmcEstimates } from '../schema';
 import { brandOf, loadSettings, type Brand } from '../settings';
 import { PURPOSE } from '../services/common';
+import { cardMode, receiptByLink, stripeFormConfig, type ReceiptLine } from '../services/card-payments';
 import { depositDueByCard, openEstimateByLink } from '../services/estimates';
 import { balanceOf, cardBalanceOf, openInvoiceByLink } from '../services/invoices';
 import { baseTotalCents, formatQty, lineTotalCents, SECTIONS } from '../services/pricing';
 import { AttemptKey } from './attempt-key';
 import { formatDay } from './parts';
 import { PrintButton } from './print-button';
+import { StripeCardForm } from './stripe-card-form';
 
 const STEPS = [
   { key: 'summary', label: 'Summary' },
@@ -37,9 +38,23 @@ type Step = (typeof STEPS)[number]['key'];
 
 const pct = (bp: number) => `${bp / 100}%`;
 
-/** The pilot (real data, not yet live) takes no card payments in live mode (P5-31). */
-function cardsOff(ctx: PortalPageProps['ctx']): boolean {
-  return isPilotMode() && ctx.environment === 'live';
+/** What was paid, with the card fee shown on its own line (the customer's receipt). */
+function Receipt({ lines }: { lines: ReceiptLine[] }) {
+  if (lines.length === 0) return null;
+  return (
+    <div className="mt-3 rounded-md border border-zinc-200 p-3" data-testid="receipt">
+      <p className="text-sm font-medium text-zinc-900">Receipt</p>
+      <ul className="mt-1 space-y-2 text-sm tabular-nums">
+        {lines.map((l) => (
+          <li key={l.id}>
+            <div className="flex justify-between gap-3"><span>{`Paid ${formatDateTime(l.paidAt)}${l.card ? ` · ${l.card}` : ''}`}</span><span className="font-medium">{formatMoney(l.amountCents)}</span></div>
+            {l.feeCents > 0 ? <div className="flex justify-between gap-3 text-xs text-zinc-600"><span>{`Toward your move ${formatMoney(l.amountCents - l.feeCents)} + credit card fee`}</span><span>{formatMoney(l.feeCents)}</span></div> : null}
+            {l.refundedCents > 0 ? <div className="flex justify-between gap-3 text-xs text-zinc-600"><span>Refunded to you</span><span>{`− ${formatMoney(l.refundedCents)}`}</span></div> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function TestCardChoice() {
@@ -64,7 +79,7 @@ function Prices({ e }: { e: typeof hhmcEstimates.$inferSelect }) {
       {s.serviceTaxOn ? <div className="flex justify-between"><dt>{`Service tax ${pct(s.serviceTaxBp)}`}</dt><dd>{formatMoney(e.serviceTaxCents)}</dd></div> : null}
       <div className="flex justify-between text-base font-semibold"><dt>Total</dt><dd>{formatMoney(baseTotalCents(e))}</dd></div>
       {s.convenienceFeeOn ? (
-        <div className="flex justify-between text-zinc-700"><dt>{`If you pay by card (+${pct(s.convenienceFeeBp)} card fee)`}</dt><dd>{formatMoney(e.totalCents)}</dd></div>
+        <div className="flex justify-between text-zinc-700"><dt>{`If you pay by credit card (+${pct(s.convenienceFeeBp)} card fee; debit cards: no fee)`}</dt><dd>{formatMoney(e.totalCents)}</dd></div>
       ) : null}
     </dl>
   );
@@ -113,6 +128,8 @@ async function EstimateReview({ ctx, searchParams, basePath }: PortalPageProps) 
   const step: Step = e.status === 'signed' ? (requested === 'estimate' || requested === 'summary' ? requested : 'confirm') : requested === 'confirm' ? 'sign' : (requested ?? 'summary');
   const deposit = depositDueByCard(e);
   const go = (to: Step) => `${basePath}?step=${to}`;
+  const mode = cardMode(ctx);
+  const receipt = e.depositPaidCents > 0 ? await receiptByLink(ctx) : [];
 
   return (
     <Shell business={business} brand={brand} title={s.title}>
@@ -140,7 +157,7 @@ async function EstimateReview({ ctx, searchParams, basePath }: PortalPageProps) 
             <div><dt className="text-xs text-zinc-500">Service</dt><dd>{`${SERVICE_TYPE_LABELS[s.serviceType]} · ${s.jobType} · ${s.crewSize} movers, ${s.trucks} truck${s.trucks === 1 ? '' : 's'}`}</dd></div>
           </dl>
           <Prices e={e} />
-          <p className="mt-3 text-xs text-zinc-600">{`Deposit to hold your date: ${pct(s.depositBp)} = ${formatMoney(deposit.depositCents)}${s.convenienceFeeOn ? ` (+ ${pct(s.convenienceFeeBp)} card fee ${formatMoney(deposit.cardFeeCents)} = ${formatMoney(deposit.totalDueCents)} by card)` : ''}.`}</p>
+          <p className="mt-3 text-xs text-zinc-600">{`Deposit to hold your date: ${pct(s.depositBp)} = ${formatMoney(deposit.depositCents)}${s.convenienceFeeOn ? ` (+ ${pct(s.convenienceFeeBp)} card fee ${formatMoney(deposit.cardFeeCents)} = ${formatMoney(deposit.totalDueCents)} by credit card; no fee by debit card)` : ''}.`}</p>
           <div className="mt-4 flex justify-end"><Link className="inline-flex min-h-11 items-center rounded-md bg-zinc-900 px-3 py-2 text-sm font-medium text-white" href={go('estimate')}>Next: full estimate</Link></div>
         </Card>
       ) : null}
@@ -209,16 +226,30 @@ async function EstimateReview({ ctx, searchParams, basePath }: PortalPageProps) 
             <li>{e.depositPaidCents > 0 ? `✓ Deposit paid (${formatMoney(e.depositPaidCents)})` : '◷ Deposit'}</li>
           </ul>
           {e.depositPaidCents > 0 ? (
-            <p className="text-sm text-zinc-700">Thank you! We will confirm your booking shortly.</p>
+            <>
+              <p className="text-sm text-zinc-700" data-testid="deposit-paid">Thank you! Your deposit is paid and your move date is held. The rest is invoiced after your move.</p>
+              <Receipt lines={receipt} />
+            </>
           ) : (
             <>
               <dl className="mb-4 space-y-1 text-sm tabular-nums">
                 <div className="flex justify-between"><dt>{`Deposit amount (${pct(e.snapshot.depositBp)})`}</dt><dd>{formatMoney(deposit.depositCents)}</dd></div>
-                {deposit.cardFeeCents > 0 ? <div className="flex justify-between"><dt>{`Card convenience fee (${pct(e.snapshot.convenienceFeeBp)})`}</dt><dd>{formatMoney(deposit.cardFeeCents)}</dd></div> : null}
-                <div className="flex justify-between font-semibold"><dt>Total deposit required</dt><dd>{formatMoney(deposit.totalDueCents)}</dd></div>
+                {deposit.cardFeeCents > 0 ? <div className="flex justify-between"><dt>{`Credit card fee (${pct(e.snapshot.convenienceFeeBp)}, credit cards only)`}</dt><dd>{formatMoney(deposit.cardFeeCents)}</dd></div> : null}
+                <div className="flex justify-between font-semibold"><dt>{deposit.cardFeeCents > 0 ? 'Total by credit card' : 'Total deposit required'}</dt><dd>{formatMoney(deposit.totalDueCents)}</dd></div>
+                {deposit.cardFeeCents > 0 ? <div className="flex justify-between"><dt>Total by debit card (no fee)</dt><dd>{formatMoney(deposit.depositCents)}</dd></div> : null}
               </dl>
-              {cardsOff(ctx) ? (
+              {mode === 'off' ? (
                 <p className="text-sm text-zinc-700">Online card payment isn&apos;t available yet. We&apos;ll arrange payment with you directly.</p>
+              ) : mode === 'stripe' ? (
+                <StripeCardForm
+                  token={tokenFrom(basePath)}
+                  publishableKey={stripeFormConfig().publishableKey}
+                  baseCents={deposit.depositCents}
+                  what={`Deposit (${pct(e.snapshot.depositBp)})`}
+                  feePercent={e.snapshot.convenienceFeeOn && e.snapshot.convenienceFeeBp > 0 ? e.snapshot.convenienceFeeBp / 100 : null}
+                  brandColor={brand.color}
+                  testMode
+                />
               ) : (
                 <ActionForm action={payDepositLinkAction.bind(null, tokenFrom(basePath))} submitLabel={`Pay deposit ${formatMoney(deposit.totalDueCents)}`}>
                   <AttemptKey />
@@ -244,8 +275,11 @@ async function InvoicePay({ ctx, basePath }: PortalPageProps) {
   const balance = balanceOf(invoice);
   const byCard = cardBalanceOf(invoice);
   const pctOf = (bp: number) => `${bp / 100}%`;
+  const mode = cardMode(ctx);
+  const brand = brandOf(await loadSettings(ctx), ctx.business.name);
+  const receipt = await receiptByLink(ctx);
   return (
-    <Shell business={ctx.business.name} brand={brandOf(await loadSettings(ctx), ctx.business.name)} title={`Invoice ${invoice.invoiceNumber}`}>
+    <Shell business={ctx.business.name} brand={brand} title={`Invoice ${invoice.invoiceNumber}`}>
       <Card>
         <p className="mb-3 text-sm text-zinc-600">{`${formatDay(invoice.invoiceDate)} · ${TERMS_LABELS[invoice.terms]} · due ${formatDay(invoice.dueDate)}`}</p>
         <ul className="space-y-1 text-sm">
@@ -260,18 +294,30 @@ async function InvoicePay({ ctx, basePath }: PortalPageProps) {
           <div className="flex justify-between"><dt>Payments received</dt><dd>{`− ${formatMoney(invoice.paidCents)}`}</dd></div>
           <div className="flex justify-between text-base font-semibold"><dt>Balance due</dt><dd>{formatMoney(Math.max(balance, 0))}</dd></div>
           {invoice.convenienceFeeOn && balance > 0 ? (
-            <div className="flex justify-between text-zinc-700"><dt>{`Paid by card (+${pctOf(invoice.convenienceFeeBp)} card fee)`}</dt><dd>{formatMoney(byCard)}</dd></div>
+            <div className="flex justify-between text-zinc-700"><dt>{`Paid by credit card (+${pctOf(invoice.convenienceFeeBp)} card fee; debit cards: no fee)`}</dt><dd>{formatMoney(byCard)}</dd></div>
           ) : null}
+          {invoice.refundedCents > 0 ? <div className="flex justify-between text-zinc-700"><dt>Refunded to you</dt><dd>{formatMoney(invoice.refundedCents)}</dd></div> : null}
         </dl>
+        <Receipt lines={receipt} />
       </Card>
       {invoice.status === 'paid' || balance <= 0 ? (
-        <Card><p className="text-sm font-medium text-emerald-800">Paid in full. Thank you!</p></Card>
+        <Card><p className="text-sm font-medium text-emerald-800" data-testid="invoice-paid">Paid in full. Thank you!</p></Card>
       ) : invoice.status === 'void' ? (
         <Card><p className="text-sm">This invoice was cancelled.</p></Card>
       ) : (
         <Card title="Pay now">
-          {cardsOff(ctx) ? (
+          {mode === 'off' ? (
             <p className="text-sm text-zinc-700">Online card payment isn&apos;t available yet. We&apos;ll arrange payment with you directly.</p>
+          ) : mode === 'stripe' ? (
+            <StripeCardForm
+              token={tokenFrom(basePath)}
+              publishableKey={stripeFormConfig().publishableKey}
+              baseCents={balance}
+              what="Balance due"
+              feePercent={invoice.convenienceFeeOn && invoice.convenienceFeeBp > 0 ? invoice.convenienceFeeBp / 100 : null}
+              brandColor={brand.color}
+              testMode
+            />
           ) : (
             <ActionForm action={payInvoiceLinkAction.bind(null, tokenFrom(basePath))} submitLabel={`Pay ${formatMoney(byCard)} by card`}>
               <AttemptKey />
