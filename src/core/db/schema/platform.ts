@@ -216,3 +216,23 @@ export const serverErrors = pgTable(
   },
   (t) => [index('server_errors_occurred_idx').on(t.occurredAt)],
 );
+
+/**
+ * Events received from the card processor's webhook, one row per event id. The primary key is
+ * what makes the webhook idempotent: an event delivered twice is handled once. No card data.
+ */
+export const paymentProviderEvents = pgTable(
+  'payment_provider_events',
+  {
+    /** The processor's own event id (Stripe: evt_...). */
+    id: text('id').primaryKey(),
+    provider: text('provider').notNull(),
+    type: text('type').notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Null while it is being handled, or when handling failed (the processor retries). */
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+    /** A short note on what was done ("recorded", "already recorded", "not ours"). */
+    result: text('result'),
+  },
+  (t) => [index('payment_provider_events_received_idx').on(t.receivedAt)],
+);

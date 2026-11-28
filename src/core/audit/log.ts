@@ -21,7 +21,9 @@ export type ActivityAction =
   | 'import'
   | 'sandbox_reset'
   | 'act_as_start'
-  | 'act_as_stop';
+  | 'act_as_stop'
+  /** Someone opened details that are hidden by default (a customer's saved payment details). */
+  | 'reveal';
 
 export type ActivityEntry = {
   action: ActivityAction;

@@ -8,6 +8,7 @@
 import type { ReactNode } from 'react';
 import type { z } from 'zod';
 import type { Scope } from '../db/scope';
+import type { ProviderEvent } from '../payments/stripe-gateway';
 import type { TenantTable } from '../records/types';
 import type { BusinessContext } from '../tenancy/context';
 
@@ -51,6 +52,17 @@ export type EntityDef<T extends TenantTable = TenantTable> = {
   searchColumns: string[];
   /** Fields that are set when the record is created and can never be changed afterwards. */
   immutableFields?: string[];
+  /**
+   * Fields whose values never go into the activity log (it records "[hidden]" instead), for
+   * details only some people may see, such as a card's billing address.
+   */
+  logHiddenFields?: string[];
+  /**
+   * The module shows these records on its own page (a path inside the staff app) instead of the
+   * generic Data browser, which would list every field. The Data tab links there; the generic
+   * browse, record and export pages answer "not found".
+   */
+  ownPage?: string;
   /**
    * Module rules about archiving ("delete"). Return a reason to refuse, or null to allow.
    * archiveRecord() calls it for EVERY archive — the Data tab, imports, the module's own
@@ -187,6 +199,11 @@ export type ModuleManifest = {
    * module setting that must be on, so a business switches it on deliberately.
    */
   scheduledTasks?: { key: string; settingKey?: string; run: (s: Scope, now: Date) => Promise<string> }[];
+  /**
+   * What the card processor's webhook reports about this business's payments (a payment that
+   * succeeded or failed, a refund, a dispute). Must be safe to run twice. Returns a short note.
+   */
+  paymentEvents?: (ctx: BusinessContext, event: ProviderEvent) => Promise<string>;
   /** Customer links this module hands out. Served at /l/<token>/… from portals.customer. */
   linkPurposes?: LinkPurposeDef[];
   publicIntakes?: PublicIntakeDef[];

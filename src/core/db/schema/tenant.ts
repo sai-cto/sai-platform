@@ -50,6 +50,10 @@ export const payments = tenantTable(
     failureReason: text('failure_reason'),
     /** Running total of money sent back. Kept on the payment so it survives archiving or deleting refund rows. */
     refundedCents: integer('refunded_cents').notNull().default(0),
+    /** The part of amountCents that is a card fee (0 when none). The rest is what was credited. */
+    feeCents: integer('fee_cents').notNull().default(0),
+    /** Set when the cardholder disputes the charge with their bank (from the card processor). */
+    disputeStatus: text('dispute_status'),
     description: text('description').notNull().default(''),
     /** What this payment is for, e.g. subjectType "<module>.order". */
     subjectType: text('subject_type'),
@@ -60,6 +64,7 @@ export const payments = tenantTable(
     sameTenant('payments_customer_fk', t, t.customerId, customers),
     index('payments_subject_idx').on(t.subjectType, t.subjectId),
     index('payments_paid_idx').on(t.businessId, t.environment, t.paidAt),
+    index('payments_provider_ref_idx').on(t.businessId, t.providerRef),
     // The refunded total can never go below zero or above what was paid.
     check(
       'payments_refunded_within_amount',
