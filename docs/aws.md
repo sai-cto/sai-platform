@@ -85,6 +85,8 @@ secret value in a file in this repository.
 | `DATABASE_POOL_MAX` | service settings |
 | `EMAIL_PROVIDER` (`ses`), `EMAIL_FROM`, `EMAIL_ALLOWED_RECIPIENTS` | service settings (docs/hhmc-emails.md) |
 | `GOOGLE_MAPS_API_KEY` (server), `GOOGLE_MAPS_EMBED_KEY` (browser) | secrets `sai/console/google-maps-server-key`, `sai/console/google-maps-browser-key` (optional) |
+| `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | secrets `sai/console/stripe-secret-key`, `sai/console/stripe-publishable-key`, `sai/console/stripe-webhook-secret` (Stripe TEST keys only; docs/hhmc-payments.md) |
+| `PAYMENT_PROVIDER` (`stripe`) | set by `scripts/aws/console-service.sh` once the three Stripe secrets exist |
 
 To change a secret: `scripts/aws/set-secret.sh <name>` (it reads the value from your keyboard,
 never from the command line), then redeploy.
