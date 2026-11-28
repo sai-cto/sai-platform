@@ -75,6 +75,8 @@ export type TakePaymentInput = {
   offSession?: boolean;
   /** Sent to the provider with the charge (business, job, estimate or invoice, customer). */
   metadata?: Record<string, string>;
+  /** The saved card being charged (brand and last four only), so a refused attempt still says which card. */
+  savedCard?: { brand: string; last4: string };
 };
 
 /** Makes concurrent calls for the same key wait for each other (released when the transaction ends). */
@@ -188,6 +190,8 @@ export async function takePayment(
       provider: provider.name,
       providerRef: result.providerRef ?? null,
       failureReason: result.failureReason.slice(0, 500),
+      cardBrand: input.savedCard?.brand ?? null,
+      cardLast4: /^\d{4}$/.test(input.savedCard?.last4 ?? '') ? input.savedCard!.last4 : null,
     });
   }
   return createRecord(s, paymentEntity, {
