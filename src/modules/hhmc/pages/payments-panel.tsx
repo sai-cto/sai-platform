@@ -25,8 +25,10 @@ import { Note } from './parts';
 type Payment = typeof payments.$inferSelect;
 
 function methodLabel(p: Payment): string {
-  if (p.provider === 'stripe') return `Card (Stripe) · ${cardLabel(p)}`;
-  if (p.provider === 'mock') return `Test card · ${cardLabel(p)}`;
+  // A refused charge of a saved card may come back without the card's brand and last four.
+  const card = p.cardLast4 ? ` · ${cardLabel(p)}` : '';
+  if (p.provider === 'stripe') return `Card (Stripe)${card}`;
+  if (p.provider === 'mock') return `Test card${card}`;
   return PAYMENT_METHOD_LABELS[p.method];
 }
 
@@ -63,7 +65,8 @@ export function PaymentList({ ctx, rows }: { ctx: BusinessContext; rows: Payment
                         ? 'Records the refund only: give the money back the way it was paid (cash, check, Shopify).'
                         : 'Refunds the test payment.'}
                   </p>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  {/* Stacked: this form sits in the narrow side column. */}
+                  <div className="grid gap-3">
                     <Field label={`Amount ($, up to ${formatMoney(left)})`} htmlFor={`rf-amount-${p.id}`}>
                       <input id={`rf-amount-${p.id}`} name="amount" inputMode="decimal" required defaultValue={(left / 100).toFixed(2)} className={inputClass} />
                     </Field>

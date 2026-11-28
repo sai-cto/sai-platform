@@ -420,6 +420,7 @@ export async function chargeBalance(
       paymentMethodToken: card.stripePaymentMethodId,
       providerCustomerRef: card.stripeCustomerId,
       offSession: true,
+      savedCard: { brand: brandLabel(card.cardBrand), last4: card.cardLast4 },
       metadata: metadataFor(s, p, { baseCents: quote.baseCents, feeCents: quote.feeCents, idempotencyKey, source: 'saved_card' }),
       subjectType: invoiceEntity.key,
       subjectId: invoice.id,
