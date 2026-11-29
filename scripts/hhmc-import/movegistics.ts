@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import Papa from 'papaparse';
 import type { NCompanies } from './companies';
 import type { EstimateStatus, InvoiceStatus, LeadSource, LeadStatus, Rating, ServiceType, Stage } from '../../src/modules/hhmc/schema';
+import { scrubCardDetails } from './scrub';
 
 export type Files = {
   contacts: string;
@@ -116,7 +117,8 @@ export function parseRefundOverrides(text: string): Map<string, number> {
 
 export function parseCsv(text: string): Row[] {
   const out = Papa.parse<Row>(text.replace(/^﻿/, ''), { header: true, skipEmptyLines: 'greedy' });
-  return out.data.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k.trim(), (v ?? '').trim()])));
+  // Card details typed into Movegistics notes stop here: they never reach our database (PAY-10).
+  return out.data.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k.trim(), scrubCardDetails((v ?? '').trim())])));
 }
 
 const blank = (v: string | undefined) => (v && v.trim() && v.trim() !== '-' ? v.trim() : null);
