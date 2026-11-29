@@ -474,7 +474,7 @@ async function openRows(s: Scope, today: string): Promise<DashboardRow[]> {
     .innerJoin(hhmcJobs, eq(hhmcJobs.id, hhmcInvoices.jobId))
     .innerJoin(customers, eq(customers.id, hhmcInvoices.customerId))
     .where(and(s.where(hhmcInvoices), s.where(hhmcJobs, 'include'), s.where(customers, 'include'), inArray(hhmcInvoices.status, ['sent', 'partially_paid'])))
-    .orderBy(hhmcInvoices.dueDate, hhmcInvoices.createdAt);
+    .orderBy(sql`${hhmcInvoices.dueDate} desc nulls last`, desc(hhmcInvoices.createdAt));
   return rows.map((r) => invoiceRow(r, r.invoice.dueDate, today)).filter((r) => (r.paid?.balanceCents ?? 0) > 0);
 }
 

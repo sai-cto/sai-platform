@@ -126,7 +126,8 @@ export async function listJobs(ctx: BusinessContext, filters: JobFilters = {}) {
       .from(hhmcJobs)
       .innerJoin(customers, eq(customers.id, hhmcJobs.customerId))
       .where(where)
-      .orderBy(sql`${hhmcJobs.moveDate} asc nulls last`, desc(hhmcJobs.createdAt))
+      // Newest first by move date; a request with no move date yet sits at the day it was created.
+      .orderBy(sql`coalesce(${hhmcJobs.moveDate}, (${hhmcJobs.createdAt})::date) desc`, desc(hhmcJobs.createdAt))
       .limit(JOBS_PAGE_SIZE)
       .offset((page - 1) * JOBS_PAGE_SIZE);
     const total = await s.db.$count(hhmcJobs, where);

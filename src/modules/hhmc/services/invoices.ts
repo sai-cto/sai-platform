@@ -451,5 +451,5 @@ export async function invoicesOfJob(s: Scope, jobId: string) {
     .select()
     .from(hhmcInvoices)
     .where(and(s.where(hhmcInvoices), eq(hhmcInvoices.jobId, jobId)))
-    .orderBy(asc(hhmcInvoices.createdAt));
+    .orderBy(desc(hhmcInvoices.createdAt));
 }
