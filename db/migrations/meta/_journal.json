@@ -134,6 +134,13 @@
       "when": 1795896613790,
       "tag": "0018_stripe_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795933412704,
+      "tag": "0019_redact_imported_card_details",
+      "breakpoints": true
     }
   ]
 }
