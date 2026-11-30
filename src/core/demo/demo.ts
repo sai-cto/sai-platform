@@ -127,6 +127,9 @@ export function bypassesAccessGate(pathname: string): boolean {
     pathname === '/app.webmanifest' ||
     pathname === '/sw.js' ||
     pathname === '/offline.html' ||
-    pathname.startsWith('/pwa/')
+    pathname === '/pwa/icon-192.png' ||
+    pathname === '/pwa/icon-512.png' ||
+    pathname === '/pwa/icon-maskable-512.png' ||
+    pathname === '/pwa/apple-touch-icon.png'
   );
 }

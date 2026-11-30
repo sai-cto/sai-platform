@@ -23,6 +23,8 @@ const WORKER_SCOPE = '/console';
 
 /** How often an open console checks whether a new version was deployed. */
 const UPDATE_CHECK_MS = 10 * 60 * 1000;
+/** A new version is believed only when asked twice, this far apart (see the update check). */
+const UPDATE_CONFIRM_MS = 5 * 1000;
 
 // ---------------------------------------------------------------- caches
 
@@ -178,8 +180,8 @@ export function InstallSteps({
             icon: <Share className="size-5" aria-hidden="true" />,
             text: (
               <>
-                Tap <strong>Share</strong>: the square with an arrow, at the bottom of the screen
-                (iPhone) or at the top (iPad).
+                Tap <strong>Share</strong>: the square with an arrow, in Safari&apos;s bar (on newer
+                iPhones it is under the <strong>•••</strong> button).
               </>
             ),
           },
@@ -287,20 +289,37 @@ export function AppRuntime({ version, enabled }: { version: string; enabled: boo
   }, [enabled, version]);
 
   // "A new version is available": asks the server which version is deployed, now and then and
-  // whenever the app comes back to the screen. Never reloads by itself.
+  // whenever the app comes back to the screen. Never reloads by itself. During a deploy, old and
+  // new servers answer side by side for a few minutes, so a different answer is only believed
+  // once a second check, a little later, agrees.
   useEffect(() => {
     if (!enabled) return;
     let stopped = false;
-    const check = async () => {
-      if (document.visibilityState !== 'visible') return;
+    let confirm: number | undefined;
+    let checking = false; // one check at a time (on start, a timer and a tab switch can coincide)
+    const deployed = async () => {
       try {
         const response = await fetch('/api/version', { cache: 'no-store' });
-        if (!response.ok) return;
-        const { version: deployed } = (await response.json()) as { version?: string };
-        if (!stopped && deployed && deployed !== version) setNewVersion(deployed);
+        if (!response.ok) return null;
+        return ((await response.json()) as { version?: string }).version ?? null;
       } catch {
-        // Offline or the server restarting: try again later.
+        return null; // offline or the server restarting: try again later
       }
+    };
+    const check = async () => {
+      if (document.visibilityState !== 'visible' || checking) return;
+      checking = true;
+      const first = await deployed();
+      if (stopped || !first || first === version) {
+        checking = false;
+        return;
+      }
+      confirm = window.setTimeout(async () => {
+        const second = await deployed();
+        confirm = undefined;
+        checking = false;
+        if (!stopped && second === first) setNewVersion(second);
+      }, UPDATE_CONFIRM_MS);
     };
     const timer = window.setInterval(check, UPDATE_CHECK_MS);
     document.addEventListener('visibilitychange', check);
@@ -309,6 +328,7 @@ export function AppRuntime({ version, enabled }: { version: string; enabled: boo
     return () => {
       stopped = true;
       window.clearInterval(timer);
+      window.clearTimeout(confirm);
       document.removeEventListener('visibilitychange', check);
       window.removeEventListener('online', check);
     };
@@ -332,32 +352,38 @@ export function AppRuntime({ version, enabled }: { version: string; enabled: boo
     return () => document.removeEventListener('click', onClick);
   }, []);
 
-  if (!newVersion || dismissed === newVersion) return null;
-  // Placed above the "Send feedback" button, which sits in the bottom corner.
+  const show = newVersion !== null && dismissed !== newVersion;
+  // The live region is always there (empty when there is nothing to say), so screen readers
+  // announce the message when it appears. (aria-live without role="status": pages have their
+  // own status messages, and this one must not be mistaken for them.)
   return (
-    <div
-      role="status"
-      data-testid="update-available"
-      className="fixed inset-x-0 bottom-[calc(4.25rem+var(--safe-bottom))] z-[45] mx-auto flex w-[calc(100%-2rem)] max-w-md items-center gap-3 rounded-lg border border-zinc-200 bg-white py-2 pr-2 pl-4 text-sm text-zinc-800 shadow-lg print:hidden"
-    >
-      <RefreshCw className="size-4 shrink-0 text-zinc-500" aria-hidden="true" />
-      <span className="min-w-0 flex-1">A new version is available.</span>
-      <button
-        type="button"
-        onClick={() => window.location.reload()}
-        className="h-9 shrink-0 rounded-md bg-zinc-900 px-3 font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
-      >
-        Refresh
-      </button>
-      <button
-        type="button"
-        aria-label="Not now"
-        title="Not now"
-        onClick={() => setDismissed(newVersion)}
-        className="flex size-9 shrink-0 items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-100"
-      >
-        <X className="size-4" aria-hidden="true" />
-      </button>
+    <div aria-live="polite" aria-atomic="true" className="print:hidden">
+      {show ? (
+        <div
+          data-testid="update-available"
+          // Placed above the "Send feedback" button, which sits in the bottom corner.
+          className="fixed inset-x-0 bottom-[calc(4.25rem+var(--safe-bottom))] z-[45] mx-auto flex w-[calc(100%-2rem)] max-w-md items-center gap-3 rounded-lg border border-zinc-200 bg-white py-2 pr-2 pl-4 text-sm text-zinc-800 shadow-lg"
+        >
+          <RefreshCw className="size-4 shrink-0 text-zinc-500" aria-hidden="true" />
+          <span className="min-w-0 flex-1">A new version is available.</span>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="h-9 shrink-0 rounded-md bg-zinc-900 px-3 font-medium text-white hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
+            aria-label="Not now"
+            title="Not now"
+            onClick={() => setDismissed(newVersion)}
+            className="flex size-9 shrink-0 items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -11,7 +11,8 @@
  * It NEVER keeps a page (HTML), an API answer, a server action's answer, a download, an image
  * from /_next/image, or anything else that could carry data: the console holds customer,
  * invoice and payment details, and whatever is kept here stays on the device. Every other
- * request goes to the network, untouched (the worker does not even look at it).
+ * request goes to the network untouched, except that console pages pass through the worker
+ * (always fetched from the network, never kept) so it can show the offline page.
  *
  * Scope: the console registers it for /console only, so it never runs on customer pages
  * (/l/…), the sign-in page or anything else.
@@ -87,7 +88,9 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(pageOrOffline(event));
     return;
   }
-  if (isStaticFile(url)) {
+  // A part of a file (Range, used by audio and video) is left to the network: a kept copy is
+  // always the whole file.
+  if (isStaticFile(url) && !request.headers.get('Range')) {
     event.respondWith(staticFile(event));
   }
   // Anything else: no respondWith, so the browser asks the network exactly as without a worker.
@@ -123,10 +126,16 @@ async function staticFile(event) {
   const kept = await caches.match(request);
   if (kept) return kept;
   const response = await fetch(request);
+  const cacheControl = response.headers.get('Cache-Control') || '';
   const keep =
     response.status === 200 &&
     response.type === 'basic' &&
-    !(response.headers.get('Cache-Control') || '').includes('no-store') &&
+    // Never keep the answer of a redirect (it could be a sign-in or access page put in front of
+    // a static address one day), a page, or anything the server marks private.
+    !response.redirected &&
+    !(response.headers.get('Content-Type') || '').includes('text/html') &&
+    !cacheControl.includes('no-store') &&
+    !cacheControl.includes('private') &&
     (await fromConsolePage(event.clientId));
   if (keep) {
     const copy = response.clone();

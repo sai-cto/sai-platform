@@ -187,11 +187,11 @@ function SidebarContent({
             </div>
           </div>
           <form
-            action={async () => {
-              // Whatever this device kept for the app (static files only) goes with the session.
-              await clearAppCaches();
-              await signOut();
-            }}
+            action={signOut}
+            // Whatever this device kept for the app (static files only) goes with the session.
+            // The sign-in page clears it again, so signing out also works before this page has
+            // finished loading.
+            onSubmit={() => void clearAppCaches()}
           >
             <button
               type="submit"

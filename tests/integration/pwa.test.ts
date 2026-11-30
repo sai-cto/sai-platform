@@ -48,7 +48,7 @@ describe('the manifest', () => {
 
   it('the app files pass the demo access gate (browsers fetch them without cookies); nothing else new does', () => {
     for (const p of ['/app.webmanifest', '/sw.js', '/offline.html', '/pwa/icon-192.png']) expect(bypassesAccessGate(p), p).toBe(true);
-    for (const p of ['/console', '/api/version', '/l/abc', '/pwa', '/sw.js.map']) expect(bypassesAccessGate(p), p).toBe(false);
+    for (const p of ['/console', '/api/version', '/l/abc', '/pwa', '/pwa/other.png', '/sw.js.map']) expect(bypassesAccessGate(p), p).toBe(false);
   });
 
   it('knows which build is running', () => {
@@ -59,12 +59,16 @@ describe('the manifest', () => {
 // ---------------------------------------------------------------- the service worker
 
 type Listener = (event: unknown) => void;
-type FakeResponse = { status: number; type: string; headers: { get(name: string): string | null }; url: string; clone(): FakeResponse };
+type FakeResponse = { status: number; type: string; redirected: boolean; headers: { get(name: string): string | null }; url: string; clone(): FakeResponse };
 
-function response(url: string, { status = 200, type = 'basic', cacheControl = '' } = {}): FakeResponse {
+function response(
+  url: string,
+  { status = 200, type = 'basic', cacheControl = '', contentType = 'application/javascript', redirected = false } = {},
+): FakeResponse {
   // Like real Headers: names are case-insensitive.
-  const headers = { get: (name: string) => (name.toLowerCase() === 'cache-control' ? cacheControl : null) };
-  const r: FakeResponse = { status, type, headers, url, clone: () => r };
+  const values: Record<string, string> = { 'cache-control': cacheControl, 'content-type': contentType };
+  const headers = { get: (name: string) => values[name.toLowerCase()] ?? null };
+  const r: FakeResponse = { status, type, redirected, headers, url, clone: () => r };
   return r;
 }
 
@@ -126,11 +130,11 @@ function loadWorker(clientUrls: Record<string, string> = {}, answer: (url: strin
   vm.runInNewContext(fs.readFileSync(path.join(root, 'public', 'sw.js'), 'utf8'), sandbox);
 
   /** Sends one request through the worker. `handled` = the worker answered it itself. */
-  async function request(url: string, { method = 'GET', mode = 'no-cors', clientId = 'console-page' } = {}) {
+  async function request(url: string, { method = 'GET', mode = 'no-cors', clientId = 'console-page', range = '' } = {}) {
     let answer: Promise<FakeResponse> | undefined;
     const waits: Promise<unknown>[] = [];
     listeners.fetch({
-      request: { url: new URL(url, 'https://sai.test').href, method, mode },
+      request: { url: new URL(url, 'https://sai.test').href, method, mode, headers: { get: (n: string) => (n.toLowerCase() === 'range' && range ? range : null) } },
       clientId,
       preloadResponse: Promise.resolve(undefined),
       respondWith: (p: Promise<FakeResponse>) => (answer = p),
@@ -221,7 +225,7 @@ describe('the service worker', () => {
     const listeners = sw.listeners;
     let answer: Promise<FakeResponse> | undefined;
     listeners.fetch({
-      request: { url: 'https://sai.test/console', method: 'GET', mode: 'navigate' },
+      request: { url: 'https://sai.test/console', method: 'GET', mode: 'navigate', headers: { get: () => null } },
       clientId: '',
       preloadResponse: Promise.resolve(failed),
       respondWith: (p: Promise<FakeResponse>) => (answer = p),
@@ -251,8 +255,11 @@ describe('the service worker', () => {
     const odd: Record<string, FakeResponse> = {
       '/_next/static/a.js': response('/_next/static/a.js', { cacheControl: 'no-store' }),
       '/_next/static/b.js': response('/_next/static/b.js', { status: 404 }),
-      '/_next/static/c.js': response('/_next/static/c.js', { type: 'opaqueredirect', status: 0 }),
+      // A redirect followed to some page: what a browser really reports (200, basic, redirected).
+      '/_next/static/c.js': response('/_next/static/c.js', { redirected: true }),
       '/_next/static/d.js': response('/_next/static/d.js', { type: 'cors' }),
+      '/_next/static/e.js': response('/_next/static/e.js', { contentType: 'text/html; charset=utf-8' }),
+      '/_next/static/f.js': response('/_next/static/f.js', { cacheControl: 'private, max-age=60' }),
     };
     const sw = loadWorker(consolePage, (url) => odd[new URL(url).pathname] ?? response(url));
     for (const p of Object.keys(odd)) {
@@ -260,5 +267,7 @@ describe('the service worker', () => {
       expect(r.handled, p).toBe(true); // answered (from the network)…
       expect(sw.kept(), p).not.toContain(p); // …but not kept
     }
+    // Part of a file (Range): left to the network entirely.
+    expect((await sw.request('/_next/static/media/clip.mp4', { range: 'bytes=0-99' })).handled).toBe(false);
   });
 });

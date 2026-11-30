@@ -18,7 +18,7 @@ invoice) stay ordinary web pages and never offer to install.
 | Service worker | `public/sw.js` (hand-written) | Keeps static files; shows the offline page |
 | Offline page | `public/offline.html` | "You're offline. Reconnect to keep working" |
 | Browser side | `src/app/_components/pwa.tsx` | Registers the worker, "new version" message, "Install app", sign-out clean-up, opens other sites outside the app |
-| Version | `src/server/build-version.ts`, `/api/version` | The running build, so an open app knows when a new one is deployed |
+| Version | `buildVersion()` in `src/server/pwa.ts`, `/api/version` | The running build, so an open app knows when a new one is deployed |
 | Headers | `next.config.ts` (`headers()`) | `sw.js` and the offline page are never cached by the browser; icons for a day |
 | Safe areas | `src/app/globals.css` (`--safe-*`) and the shell | Nothing hides under the notch, the status bar or the home bar |
 
@@ -34,24 +34,31 @@ the device, readable by anyone who can open the browser's storage. So the worker
 
 It **never** keeps a page (HTML), the data Next.js loads for a page (`?_rsc=`), an API answer,
 a server action's answer, a download, an image from `/_next/image`, or anything from another
-site. It does not even look at those requests: they go to the network exactly as if there
-were no worker. A test checks the caches after a manager has browsed (tests/e2e-pwa).
+site. Those requests (other than pages) go to the network exactly as if there were no worker.
+Console pages do pass through the worker, only so it can show the offline page when the network
+fails; a page is always fetched from the network and never stored. A static answer is not kept
+if it was redirected, is HTML, or is marked `private` or `no-store`; part-file (Range) requests
+are left to the network. A test checks the caches after a manager has browsed (tests/e2e-pwa).
 
 Other rules the worker follows:
 
-- **Scope `/console`.** It never runs on customer pages, the sign-in page or the API.
+- **Scope `/console`.** It never runs on customer pages, the sign-in page or the API. (A scope
+  is a prefix, so it would also cover a future top-level path starting `/console…` such as
+  `/console-x`; there is none, and there should not be.)
 - **Only console pages fill the cache.** A static file requested by any other page (for
   example the sign-in page, after signing out) is not kept.
 - **Signing out deletes every cache**, and so does opening the sign-in page (which also covers
-  a session that ran out).
+  a session that ran out). After the next sign-in, the first console page puts the offline page
+  and the icons back (they hold nothing personal).
 - **One cache per build** (`sai-static-<build id>`). A new deploy installs a new worker, which
   deletes every older cache when it starts.
 
 ## Updates
 
 A deploy changes the build id. An open console asks `/api/version` every 10 minutes and when it
-comes back to the screen; when the answer differs it shows **"A new version is available.
-Refresh"**. Nothing reloads by itself. The person refreshes when they are ready (or "Not now").
+comes back to the screen; when the answer differs, and a second check a few seconds later
+agrees (during a deploy, old and new servers answer side by side for a few minutes), it shows
+**"A new version is available. Refresh"**. Nothing reloads by itself. The person refreshes when they are ready (or "Not now").
 
 Pages are never served from a cache, so a refresh always gets the new version.
 

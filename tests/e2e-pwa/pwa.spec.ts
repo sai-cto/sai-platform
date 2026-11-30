@@ -134,6 +134,22 @@ test('the manifest is valid, linked from console pages only, and its icons load'
     expect(await customer.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length)), path).toBe(0);
   }
   await customer.context().close();
+
+  // The same device where the manager's worker IS registered: still nothing on these pages.
+  await page.goto(APP);
+  await waitForWorker(page);
+  const notControlled = async (path: string) => {
+    await page.goto(path);
+    await expect(page, path).toHaveURL(new RegExp(`${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+    expect(await page.evaluate(() => navigator.serviceWorker.controller === null), path).toBe(true);
+    expect(await manifestHref(page), path).toBeNull();
+  };
+  for (const path of [customerPath, '/access']) await notControlled(path);
+  // Sign-in, after signing out (signed in, /login goes straight to the console).
+  await page.goto(APP);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await notControlled('/login');
   await context.close();
 });
 
@@ -263,7 +279,8 @@ test('after a deploy, an open console says a new version is available and never 
     await page.route('**/api/version', (route) => route.fulfill({ json: { version: 'a-newer-build' } }));
     await page.goto(`${APP}/jobs`);
     const message = page.getByTestId('update-available');
-    await expect(message).toContainText('A new version is available.');
+    // Asked twice, a few seconds apart, before it is believed.
+    await expect(message).toContainText('A new version is available.', { timeout: 15_000 });
     // Typing is not interrupted: the page stays as it is until the person chooses.
     await page.evaluate(() => ((window as unknown as { __marker: number }).__marker = 1));
     await page.waitForTimeout(1000);
@@ -283,7 +300,7 @@ test('after a deploy, an open console says a new version is available and never 
   // With no new deploy, nothing is shown.
   const { context, page } = await managerPage(browser);
   await page.goto(`${APP}/jobs`);
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(7000);
   await expect(page.getByTestId('update-available')).toHaveCount(0);
   await context.close();
 });
