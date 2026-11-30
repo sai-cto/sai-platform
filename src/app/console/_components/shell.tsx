@@ -28,6 +28,7 @@ import { Monogram } from '@/ui/monogram';
 import { NavProgress } from '@/ui/nav-progress';
 import { SearchShortcut } from '@/ui/shortcut-key';
 import type { NavIcon, NavLink } from '../_lib/nav';
+import { InstallAppButton, clearAppCaches } from '@/app/_components/pwa';
 
 export type ShellBusiness = { slug: string; code: string; name: string; accentColor: string };
 export type ShellUser = { name: string; email: string; roleLabel: string };
@@ -174,7 +175,8 @@ function SidebarContent({
         </div>
       </nav>
 
-      <div className="shrink-0 border-t border-zinc-200 p-2">
+      <div className="shrink-0 border-t border-zinc-200 p-2 pb-[calc(0.5rem+var(--safe-bottom))]">
+        <InstallAppButton />
         <div className="flex items-center gap-2 px-1">
           <div className="min-w-0 flex-1">
             <div data-testid="whoami" className="truncate text-[13px] font-medium text-zinc-900">
@@ -184,7 +186,13 @@ function SidebarContent({
               {user.roleLabel}
             </div>
           </div>
-          <form action={signOut}>
+          <form
+            action={async () => {
+              // Whatever this device kept for the app (static files only) goes with the session.
+              await clearAppCaches();
+              await signOut();
+            }}
+          >
             <button
               type="submit"
               aria-label="Sign out"
@@ -362,7 +370,9 @@ export function Shell({
   );
 
   return (
-    <div className="flex min-h-screen bg-white">
+    <div className="flex min-h-screen bg-white pr-[var(--safe-right)] pl-[var(--safe-left)]">
+      {/* Installed app on iPhone: a white band behind the status bar, so scrolled content never shows under the clock. Zero tall anywhere else. */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-[65] h-[var(--safe-top)] bg-white print:hidden" />
       <Suspense fallback={null}>
         <NavProgress />
       </Suspense>
@@ -374,13 +384,13 @@ export function Shell({
       </a>
 
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-zinc-200 bg-zinc-50 lg:block print:hidden">
+      <aside className="sticky top-[var(--safe-top)] hidden h-[calc(100dvh-var(--safe-top))] w-60 shrink-0 border-r border-zinc-200 bg-zinc-50 lg:block print:hidden">
         {sidebar()}
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Phone / tablet top bar */}
-        <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-zinc-200 bg-white px-3 lg:hidden print:hidden">
+        <header className="sticky top-[var(--safe-top)] z-30 flex h-12 shrink-0 items-center gap-2 border-b border-zinc-200 bg-white px-3 lg:hidden print:hidden">
           <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
             <Dialog.Trigger asChild>
               <button
@@ -395,14 +405,14 @@ export function Shell({
               <Dialog.Overlay className="fixed inset-0 z-40 bg-zinc-950/40" />
               <Dialog.Content
                 aria-describedby={undefined}
-                className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] border-r border-zinc-200 bg-zinc-50 shadow-xl focus:outline-none"
+                className="fixed inset-y-0 left-0 z-50 w-[calc(18rem+var(--safe-left))] max-w-[85vw] border-r border-zinc-200 bg-zinc-50 pt-[var(--safe-top)] pl-[var(--safe-left)] shadow-xl focus:outline-none"
               >
                 <Dialog.Title className="sr-only">Menu</Dialog.Title>
                 <Dialog.Close asChild>
                   <button
                     type="button"
                     aria-label="Close menu"
-                    className="absolute top-1 right-1 flex size-11 items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-200/60"
+                    className="absolute top-[calc(0.25rem+var(--safe-top))] right-1 flex size-11 items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-200/60"
                   >
                     <X className="size-4" aria-hidden="true" />
                   </button>
@@ -427,7 +437,7 @@ export function Shell({
           </button>
         </header>
 
-        <main id="main" className="min-w-0 flex-1">
+        <main id="main" className="min-w-0 flex-1 pb-[var(--safe-bottom)]">
           {children}
         </main>
       </div>

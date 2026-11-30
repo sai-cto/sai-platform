@@ -121,6 +121,12 @@ export function bypassesAccessGate(pathname: string): boolean {
     pathname.startsWith('/api/public/') ||
     pathname.startsWith('/_next/') ||
     pathname === '/icon.svg' ||
-    pathname === '/favicon.ico'
+    pathname === '/favicon.ico' ||
+    // The installable app's files (docs/pwa.md): the same for everyone, no data. A browser
+    // fetches the manifest and its icons without cookies, so behind the gate they would fail.
+    pathname === '/app.webmanifest' ||
+    pathname === '/sw.js' ||
+    pathname === '/offline.html' ||
+    pathname.startsWith('/pwa/')
   );
 }

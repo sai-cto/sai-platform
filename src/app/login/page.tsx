@@ -6,6 +6,7 @@ import { isDemoMode } from '@/core/demo/demo';
 import { isPilotMode } from '@/core/demo/pilot';
 import { demoLoginAction, devLoginAction } from '@/server/auth-actions';
 import { currentUserId } from '@/server/session';
+import { ClearAppCaches } from '../_components/pwa';
 
 export const metadata: Metadata = { title: 'Sign in' };
 
@@ -21,6 +22,8 @@ export default async function LoginPage({
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-10">
+      {/* Whoever used this device before is signed out: the app's caches go too (docs/pwa.md). */}
+      <ClearAppCaches />
       <div className="mb-6">
         <div className="text-xs font-semibold tracking-widest text-neutral-500 uppercase">
           Student Agencies Inc.

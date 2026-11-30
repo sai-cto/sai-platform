@@ -12,6 +12,34 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: '11mb' },
   },
   serverExternalPackages: ['postgres'],
+  // The installable app (docs/pwa.md). The console runs straight behind AWS's load balancer
+  // (no CDN), so these headers reach the browser as written.
+  async headers() {
+    const noCache = [
+      { key: 'Cache-Control', value: 'no-cache' },
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+    ];
+    return [
+      {
+        // The service worker: the browser must check for a new one on every visit, or a deploy
+        // would not reach installed apps.
+        source: '/sw.js',
+        headers: [
+          ...noCache,
+          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+          { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self'" },
+        ],
+      },
+      { source: '/offline.html', headers: noCache },
+      {
+        source: '/pwa/:file*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=86400' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+        ],
+      },
+    ];
+  },
   turbopack: {
     rules: {
       '*.css': {

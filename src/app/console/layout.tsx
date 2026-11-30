@@ -1,11 +1,33 @@
+import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { ROLE_LABELS } from '@/core/rbac/roles';
 import { listAccessibleBusinesses } from '@/core/tenancy/context';
 import { logoutAction } from '@/server/auth-actions';
 import { stopActingAsAction } from '@/server/acting-as-actions';
 import { requirePlatformContext } from '@/server/session';
+import { APPLE_TOUCH_ICON, APP_MANIFEST_PATH, APP_THEME_COLOR, buildVersion } from '@/server/pwa';
+import { AppRuntime } from '../_components/pwa';
 import { Shell } from './_components/shell';
 import { platformLinks, topLinks } from './_lib/nav';
+
+/**
+ * The installable app (docs/pwa.md). Only the signed-in console links the manifest and carries
+ * the iPhone home-screen tags: customer pages (/l/…), sign-in and every other page do not, so
+ * nobody but staff is ever offered to install it.
+ */
+export const metadata: Metadata = {
+  manifest: APP_MANIFEST_PATH,
+  icons: { icon: '/icon.svg', apple: APPLE_TOUCH_ICON },
+  appleWebApp: { capable: true, title: 'SAI', statusBarStyle: 'default' },
+};
+
+/** Full-screen on iPhone: the page reaches under the notch and home bar; globals.css (--safe-*) keeps content clear of them. */
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: APP_THEME_COLOR,
+};
 
 /**
  * The console frame. Everything it shows (links, businesses) is worked out on the server
@@ -34,6 +56,7 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
       signOut={logoutAction}
     >
       {children}
+      <AppRuntime version={buildVersion()} enabled={process.env.NODE_ENV === 'production'} />
     </Shell>
   );
   if (!acting) return shell;
