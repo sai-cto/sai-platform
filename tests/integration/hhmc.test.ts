@@ -4,7 +4,7 @@
  * The pricing examples of ref §4.2 are in hhmc-pricing.test.ts.
  */
 import { and, eq } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appointments, notifications, payments } from '@/core/db/schema';
 import { withScope } from '@/core/db/scope';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/core/errors';
@@ -33,6 +33,12 @@ import { convertLead, conversionPreview, createLead, disqualifyLead, startNoCont
 import { addQuoteLine, quoteSummary, setQuoteOptions } from '@/modules/hhmc/services/quote';
 import { applyBuilder } from '@/modules/hhmc/services/builder';
 import { USERS, ctxFor, logFor, systemContext } from './helpers';
+import { setAutomaticEmails } from './hhmc-helpers';
+
+// These tests exercise the automations, which are off by default (only a manager's Send emails a
+// customer): switched on for this file only.
+beforeAll(() => setAutomaticEmails(true));
+afterAll(() => setAutomaticEmails(false));
 
 let counter = 0;
 const tag = () => `${Date.now().toString(36)}${(counter += 1)}`;
@@ -138,7 +144,7 @@ describe('the whole life of one move', () => {
     expect(estimate.totalCents).toBe(70980);
     expect(estimate.documentFileId).toBeNull(); // set by the follow-up update; read again below
     expect((await loadJobAs(ctx, job.id)).stage).toBe('estimate_sent');
-    expect((await emailsAbout(ctx, estimate.id)).map((n) => n.subject)).toEqual([expect.stringMatching(/^Please Sign: Local Estimate for Avery/)]);
+    expect((await emailsAbout(ctx, estimate.id)).map((n) => n.subject)).toEqual([expect.stringMatching(/^Your Hired Hands estimate for /)]);
     const drips = (await queueOf(ctx, job.id)).filter((r) => r.trigger === 'estimate_sent');
     expect(drips.map((r) => r.q.status)).toEqual(['queued', 'queued', 'queued', 'queued']);
 

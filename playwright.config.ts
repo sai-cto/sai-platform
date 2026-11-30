@@ -34,6 +34,9 @@ export default defineConfig({
       DATABASE_URL: requireEnv('TEST_DATABASE_URL'),
       AUTH_DEV_LOGIN: 'true',
       PAYMENT_PROVIDER: 'mock',
+      // HHMC customer emails go to an in-memory fake channel: nothing is ever emailed.
+      HHMC_MAIL_PROVIDER: 'fake',
+      HHMC_TEST_EMAIL_TO: 'test.inbox@example.com',
       FILE_STORAGE_DIR: './storage/e2e',
       APP_URL: `http://localhost:${PORT}`,
       NEXT_TELEMETRY_DISABLED: '1',

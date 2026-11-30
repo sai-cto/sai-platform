@@ -3,7 +3,7 @@
  * reschedules move the scheduled emails, cancellations stop them, and nothing ever sends twice.
  * A recording channel stands in for Amazon SES.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { withScope } from '@/core/db/scope';
 import { consoleEmailChannel, setEmailChannel, type NotificationChannel } from '@/core/notifications/notifications';
@@ -13,6 +13,12 @@ import { hhmcAutomationQueue, hhmcAutomationRules } from '@/modules/hhmc/schema'
 import { enqueue, processDueAutomationsInScope } from '@/modules/hhmc/services/automations';
 import { convertLead, createLead } from '@/modules/hhmc/services/leads';
 import { USERS, ctxFor } from './helpers';
+import { setAutomaticEmails } from './hhmc-helpers';
+
+// These tests exercise the automations, which are off by default (only a manager's Send emails a
+// customer): switched on for this file only.
+beforeAll(() => setAutomaticEmails(true));
+afterAll(() => setAutomaticEmails(false));
 
 let counter = 0;
 const tag = () => `${Date.now().toString(36)}${(counter += 1)}`;
@@ -197,7 +203,7 @@ describe('each trigger queues its emails at the moment Movegistics sent them', (
     for (const [key, minutes] of [['drip_same_day', 120], ['drip_day2', 1440], ['drip_day3', 4320], ['drip_day7', 10080]] as const)
       expect(Math.abs(at(rows, key, t0) - minutes)).toBeLessThanOrEqual(1);
     // The estimate itself goes out at once.
-    expect(sent.some((m) => /Please (Sign|Review)/.test(m.subject))).toBe(true);
+    expect(sent.some((m) => /Please (Sign|Review)|Your Hired Hands estimate/.test(m.subject))).toBe(true);
   });
 
   it("lead couldn't be reached: at once, after 24 hours, after 2 days; converting the lead stops the rest", async () => {

@@ -121,6 +121,18 @@ function entityByKey(key: string): EntityDef {
 const soon = (hours: number) => new Date(Date.now() + hours * 60 * 60 * 1000);
 
 export const FIXTURES: Record<string, Fixture> = {
+  // HHMC saved cards exist only once a test saved one, so the registry-wide tests make their own.
+  'hhmc.payment_method': async (s) => ({
+    customerId: await customerId(s),
+    provider: 'mock',
+    stripeCustomerId: `cus_fixture_${Math.random().toString(36).slice(2, 8)}`,
+    stripePaymentMethodId: `pm_fixture_${Math.random().toString(36).slice(2, 8)}`,
+    cardBrand: 'visa',
+    cardLast4: '4242',
+    expMonth: 12,
+    expYear: 2030,
+    isDefault: false,
+  }),
   'core.customer': async () => ({
     firstName: 'Fixture',
     lastName: `Person ${Math.random().toString(36).slice(2, 8)}`,

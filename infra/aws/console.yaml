@@ -192,6 +192,8 @@ Resources:
                   - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/google-maps-*'
                   # Stripe TEST keys and the webhook signing secret (scripts/aws/set-secret.sh).
                   - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/stripe-*'
+                  # The "SAI HHMC Mail" Entra app's client secret (Microsoft Graph, hhmc@ only; docs/hhmc-emails.md).
+                  - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/hhmc-mail-*'
 
   TaskRole:
     Type: AWS::IAM::Role

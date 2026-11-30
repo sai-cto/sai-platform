@@ -90,8 +90,9 @@ async function storeDocument(s: Scope, estimate: typeof hhmcEstimates.$inferSele
  */
 export async function sendEstimate(ctx: BusinessContext, jobId: string, now: Date = new Date()) {
   return withScope(ctx, P.estimatesWrite, async (s) => {
+    const automatic = (await loadSettings(ctx)).automaticCustomerEmails;
     // Everything this needs, before the email goes out (ARCHITECTURE rule 7).
-    authorize(ctx, CORE.notificationsWrite);
+    if (automatic) authorize(ctx, CORE.notificationsWrite);
     authorize(ctx, P.jobsWrite);
     await takeLock(s, `hhmc-estimates:${jobId}`);
     const job = await loadJob(s, jobId);
@@ -186,7 +187,9 @@ export async function sendEstimate(ctx: BusinessContext, jobId: string, now: Dat
       createdByName: ctx.actor.name,
     });
     await storeDocument(s, estimate, 'sent');
-    await emailEstimate(s, estimate, customer, 'estimate_email');
+    // The customer is emailed by a manager from the preview ("Email estimate to customer"),
+    // unless automatic customer emails are switched on (off by default).
+    if (settings.automaticCustomerEmails) await emailEstimate(s, estimate, customer, 'estimate_email');
     await moveStage(s, jobId, 'estimate_sent', {}, now);
     await enqueue(s, 'estimate_sent', { jobId, estimateId: estimate.id, recipient: customer.email, optIn: job.automationOptIn }, now);
     return estimate;
@@ -218,9 +221,14 @@ async function emailEstimate(
   });
 }
 
-/** "Resend Link" (ref §3.3 right column): the same estimate, emailed again. */
+/**
+ * "Resend Link" (ref §3.3 right column): the same estimate, emailed again without a preview.
+ * Only with automatic customer emails on; otherwise managers use "Email estimate to customer".
+ */
 export async function resendEstimate(ctx: BusinessContext, estimateId: string) {
   return withScope(ctx, P.estimatesWrite, async (s) => {
+    if (!(await loadSettings(ctx)).automaticCustomerEmails)
+      throw new ValidationError('Use "Email estimate to customer": it shows the email before it is sent.');
     authorize(ctx, CORE.notificationsWrite);
     const estimate = await loadEstimate(s, estimateId);
     if (estimate.status !== 'sent' && estimate.status !== 'viewed')
@@ -319,7 +327,9 @@ export async function signEstimateByLink(ctx: BusinessContext, input: SignatureI
     await cancelQueued(s, { triggers: ['estimate_sent'], jobId: estimate.jobId }, 'The estimate was signed.');
     await storeDocument(s, signed, 'signed');
     const job = await loadJob(s, estimate.jobId);
-    await emailEstimate(s, signed, await loadCustomer(s, job.customerId), 'estimate_signed');
+    // The customer's own copy goes out only with automatic customer emails on (off by default).
+    if ((await loadSettings(ctx)).automaticCustomerEmails)
+      await emailEstimate(s, signed, await loadCustomer(s, job.customerId), 'estimate_signed');
     return signed;
   });
 }

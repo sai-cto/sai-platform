@@ -7,6 +7,47 @@ wording is HHMC's own, copied into SAI by the Movegistics importer (`scripts/hhm
 Managers can change any template or rule in **Settings › Templates / Automations**, and the importer
 never overwrites their changes.
 
+## How customers are emailed now (Nov 2026)
+
+**No email goes to a customer by itself.** The only way is a manager pressing **Send** in a preview:
+
+| Where | Button | Attachments | Link in the body |
+| --- | --- | --- | --- |
+| Work request › Estimates (and the page header) | **Email estimate to customer** | The estimate PDF, and the Terms & Conditions PDF | Review, sign and pay the deposit |
+| Work request › Invoices, and the Invoice page | **Email invoice to customer** | The invoice PDF | Pay by card (Stripe), while a balance is due |
+
+- The preview has To (the customer's email, editable), an optional CC, and the subject and body from
+  the template (**Settings › Emails › Estimate and invoice emails**), all editable. Each attachment
+  opens as a PDF from the preview. **Send…** then asks for a confirmation that names the recipients.
+- Sending a draft invoice also marks it as sent. "Make estimate" freezes the quote as the estimate
+  and emails nothing; "Mark as sent (no email)" does the same for an invoice.
+- **Email history** (every work request and contact): date and time (Eastern), who sent it, to,
+  subject, type and status: Sent, Bounced (Microsoft 365 reported it undeliverable), Failed: not
+  sent (with the provider's error), or Not confirmed (the send was cut off: check the Sent folder).
+  **View email** shows exactly what went out, with the stored PDFs; **Resend** reopens the preview.
+- **Sending:** Microsoft 365 (Microsoft Graph `sendMail`) as **hiredhands@studentagencies.com**, so each
+  email is in that mailbox's Sent folder and replies go to it. The "SAI HHMC Mail" Entra app has the
+  Graph application permissions Mail.Send and Mail.Read, and Exchange limits it to that one mailbox
+  (RBAC for Applications: management scope "SAI HHMC Mail - hiredhands mailbox only", roles
+  "Application Mail.Send" and "Application Mail.Read"; the app has NO Entra API permissions, which
+  would reach every mailbox). App (client) id `f8bf5b47-00e3-4517-846f-ba82b10a0def`, set up
+  2026-11-30; `Test-ServicePrincipalAuthorization` shows it in scope for hiredhands@ only. Mail.Read is used only to find the Sent
+  copy and bounce notices. Graph does not report delivery, so an accepted email stays "Sent" unless
+  it bounces. Bounces are checked every 15 minutes (scheduled task `hhmc.email-status`) and with
+  **Check status**. Code: `src/modules/hhmc/services/email/`.
+- **Test mode** sends ONLY to the test inbox (server setting `HHMC_TEST_EMAIL_TO`, the CTO's
+  address; with none set, Test mode sends nothing), whatever is typed in To and CC, with "[TEST]" in the
+  subject and a banner naming who it would have gone to. **Live** sends only when Settings ›
+  "Email customers from Live" is on (off by default) and, if the server sets
+  `EMAIL_ALLOWED_RECIPIENTS`, only to those addresses. The demo and pilot sites never send.
+- **Server settings:** `HHMC_MAIL_PROVIDER=graph`, `HHMC_MAIL_CLIENT_ID`, `HHMC_MAIL_FROM`
+  (default hiredhands@studentagencies.com), the tenant from `MICROSOFT_TENANT_ID`, and the secret
+  `HHMC_MAIL_CLIENT_SECRET` from Secrets Manager `sai/console/hhmc-mail-client-secret`
+  (`scripts/aws/hhmc-mail-setup.sh`). Without them, Send explains that email is not set up.
+  `HHMC_MAIL_PROVIDER=fake` records emails in memory (tests, e2e).
+- **The automatic emails below are kept but switched off** (Settings › "Automatic customer emails",
+  off by default): nothing is queued, and anything already queued is cancelled when it comes due.
+
 ## Automatic emails (rules)
 
 Delays count from the trigger. Each email is queued once per job (or lead) and sent once, even

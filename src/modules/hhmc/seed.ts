@@ -19,6 +19,7 @@ import {
   discountEntity,
   estimateEntity,
   importRefEntity,
+  customerEmailEntity,
   invoiceEntity,
   invoiceLineEntity,
   jobDayEntity,
@@ -471,6 +472,35 @@ export async function seedDemoData(s: Scope): Promise<void> {
     queueRows.push({ ruleId: rule('past_due').id, jobId: pastDue.jobId, invoiceId: pastDue.id, recipient: 'billing@example.com', dueAt: new Date(pastDue.sentAt!.getTime() + 8 * DAY), status: 'queued' });
   }
   await seedRecords(s, queueEntity, queueRows);
+
+  // ---- emails a manager sent (pretend: the "fake" channel, nothing was emailed)
+  const emailed = estimates.filter((e) => e.status !== 'void').slice(0, 2);
+  await seedRecords(
+    s,
+    customerEmailEntity,
+    emailed.map((e, i) => {
+      const job = jobs.find((j) => j.id === e.jobId)!;
+      const to = e.snapshot.customerEmail ?? 'demo@example.com';
+      return {
+        kind: 'estimate' as const,
+        jobId: job.id,
+        customerId: job.customerId,
+        estimateId: e.id,
+        fromAddress: 'hiredhands@studentagencies.com',
+        toAddresses: [to],
+        requestedTo: [to],
+        subject: `Your Hired Hands estimate ${e.estimateNumber}`,
+        body: `Hi ${e.snapshot.customerName.split(' ')[0]},\n\nYour estimate is attached. (Demo email: nothing was sent.)`,
+        attachments: [],
+        status: i === 0 ? ('sent' as const) : ('failed' as const),
+        error: i === 0 ? null : 'Demo: the mail provider refused it. Nothing was sent.',
+        provider: 'fake',
+        sentByName: 'HHMC Admin',
+        sentAt: i === 0 ? e.sentAt : null,
+        attemptKey: `demo-email-${s.ctx.environment}-${i}`,
+      };
+    }),
+  );
 
   // ---- import links: two pretend Movegistics ids, so the Data tab and the automatic tests have
   // rows to look at. Real ones are written only by scripts/hhmc-import (never in a seed).

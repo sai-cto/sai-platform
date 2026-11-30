@@ -16,6 +16,7 @@ import { can } from '@/core/rbac/permissions';
 import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { automationRuleEntity, queueEntity } from '../entities';
+import { loadSettings } from '../settings';
 import { CORE, P } from '../permissions';
 import { addDays, automationStillWanted, localDate, localTime, NOT_PAST_DUE } from '../rules';
 import {
@@ -37,6 +38,13 @@ import {
   renderEmail,
 } from './common';
 import { balanceDueCents, baseTotalCents } from './pricing';
+
+export const AUTOMATIC_OFF = 'Automatic customer emails are switched off (Settings).';
+
+/** Settings › "Automatic customer emails" (off by default: only a manager's Send emails a customer). */
+export async function automaticEmailsOn(s: Scope): Promise<boolean> {
+  return (await loadSettings(s.ctx)).automaticCustomerEmails === true;
+}
 
 export type QueueRefs = {
   leadId?: string | null;
@@ -79,6 +87,8 @@ export async function enqueue(
   now: Date = new Date(),
 ): Promise<number> {
   if (!refs.recipient) return 0;
+  // No automatic customer emails unless a manager switched them on (off by default).
+  if (!(await automaticEmailsOn(s))) return 0;
   const rules = await s.db
     .select()
     .from(hhmcAutomationRules)
@@ -179,6 +189,10 @@ async function processRow(s: Scope, row: QueueRow, now: Date): Promise<'sent' | 
     .where(and(s.where(hhmcAutomationQueue), eq(hhmcAutomationQueue.id, row.id)))
     .for('update');
   if (current?.status !== 'queued' || current.dueAt.getTime() !== row.dueAt.getTime()) return 'skipped';
+  if (!(await automaticEmailsOn(s))) {
+    await updateRecord(s, queueEntity, row.id, { status: 'cancelled', cancelledReason: AUTOMATIC_OFF });
+    return 'cancelled';
+  }
   const rule = await one(
     s.db.select().from(hhmcAutomationRules).where(and(s.where(hhmcAutomationRules, 'include'), eq(hhmcAutomationRules.id, row.ruleId))),
   );

@@ -21,6 +21,8 @@ import { HowToTestPage } from './pages/how-to-test';
 import { PaymentMethodsPage } from './pages/payment-methods';
 import { handlePaymentEvent } from './services/card-payments';
 import { EstimatePrintPage, InvoicePrintPage } from './pages/print-pages';
+import { EmailPreviewPage, EmailViewPage } from './pages/emails';
+import { draftAttachment, refreshEmailStatusesInScope } from './services/email/compose';
 import { CORE, P, permissions } from './permissions';
 import { seedDemoData } from './seed';
 import { processDueAutomationsInScope } from './services/automations';
@@ -80,6 +82,8 @@ export const hhmcModule = defineModule({
         { path: 'invoices/:id', title: 'Invoice', permission: P.invoicesRead, component: InvoicePage },
         { path: 'invoices/:id/print', title: 'Print invoice', permission: P.invoicesRead, component: InvoicePrintPage },
         { path: 'estimates/:id/print', title: 'Print estimate', permission: P.jobsRead, component: EstimatePrintPage },
+        { path: 'email/:kind/:id', title: 'Email to customer', permission: P.jobsRead, component: EmailPreviewPage },
+        { path: 'emails/:id', title: 'Sent email', permission: P.jobsRead, component: EmailViewPage },
         { path: 'settings', title: 'Settings', permission: P.catalogRead, component: SettingsPage },
         { path: 'how-to-test', title: 'How to test', permission: P.jobsRead, component: HowToTestPage },
         // Reached from Data › Payment methods (managers only); the details are hidden until asked for.
@@ -169,7 +173,22 @@ export const hhmcModule = defineModule({
         return `sent ${r.sent}, cancelled ${r.cancelled}, deferred ${r.deferred}, failed ${r.failed}`;
       },
     },
+    // Bounces of the emails managers sent (reported to the hiredhands@ inbox). Reads only; sends nothing.
+    {
+      key: 'hhmc.email-status',
+      run: async (s, now) => {
+        const r = await refreshEmailStatusesInScope(s, now);
+        return `checked ${r.checked}, bounced ${r.bounced}, confirmed ${r.confirmed}`;
+      },
+    },
   ],
+
+  // The estimate and invoice PDFs opened from the email preview, before anything is sent:
+  // email-preview/<estimate|invoice>/<id>/<estimate|invoice|terms>.pdf
+  staffFiles: async (ctx, name) => {
+    const m = /^email-preview\/(estimate|invoice)\/([0-9a-f-]{36})\/(estimate|invoice|terms)\.pdf$/.exec(name);
+    return m ? draftAttachment(ctx, m[1] as 'estimate' | 'invoice', m[2], m[3]) : null;
+  },
 
   settings: { schema: settingsSchema, defaults: settingsDefaults, fields: settingsFields },
   // HHMC's admins run everything from inside the app (managers' feedback round 1, Nov 2026):

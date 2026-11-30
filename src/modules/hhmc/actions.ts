@@ -19,6 +19,7 @@ import { act, text } from '@/server/actions';
 import { parseMode, requireLinkContext, requireStaffPortalContext } from '@/server/session';
 import type { ActionResult } from '@/ui/action-form';
 import { processDueAutomations, updateRule } from './services/automations';
+import { refreshEmailStatuses, sendCustomerEmail } from './services/email/compose';
 import {
   addJobDay,
   addTruck,
@@ -684,4 +685,43 @@ export type RevealCardResult = { ok: true; details: CardDetails } | Failed;
 /** "Show payment details" (managers): returns them; the look is written to the activity log. */
 export async function revealCardAction(slug: string, mode: string, id: string): Promise<RevealCardResult> {
   return answer(async () => ({ ok: true as const, details: await revealSavedCard(await requireStaffPortalContext(slug, parseMode(mode)), id) }));
+}
+
+// ---------------------------------------------------------------- customer emails (preview → Send)
+
+/** Send from the preview (services/email/compose.ts). Returns where the sent email can be viewed. */
+export async function sendCustomerEmailAction(
+  slug: string,
+  mode: string,
+  kind: string,
+  recordId: string,
+  form: FormData,
+): Promise<ActionResult & { href?: string }> {
+  let href: string | undefined;
+  const result = await run(slug, mode, async (ctx) => {
+    if (kind !== 'estimate' && kind !== 'invoice') throw new NotFoundError();
+    const { email, alreadySent } = await sendCustomerEmail(ctx, {
+      kind,
+      recordId,
+      to: text(form, 'to'),
+      cc: text(form, 'cc'),
+      subject: text(form, 'subject'),
+      body: typeof form.get('body') === 'string' ? (form.get('body') as string) : '',
+      attemptKey: text(form, 'attemptKey'),
+      resendOfId: text(form, 'resendOf') || null,
+      confirmed: text(form, 'confirmed') === 'yes',
+    });
+    href = `${portalPath(ctx)}/emails/${email.id}`;
+    if (alreadySent) return 'Already sent.';
+    return email.testMode ? `Sent to the test inbox (${email.toAddresses.join(', ')}).` : `Sent to ${email.toAddresses.join(', ')}.`;
+  });
+  return { ...result, href: result.ok ? href : undefined };
+}
+
+export async function refreshEmailStatusesAction(slug: string, mode: string, jobId: string | null, customerId: string | null) {
+  return run(slug, mode, async (ctx) => {
+    const r = await refreshEmailStatuses(ctx, { jobId: jobId ?? undefined, customerId: customerId ?? undefined });
+    if (r.checked === 0) return 'Nothing to check.';
+    return `Checked ${r.checked}: ${r.bounced} bounced${r.confirmed ? `, ${r.confirmed} confirmed as sent` : ''}.`;
+  });
 }

@@ -85,8 +85,8 @@ test('a manager runs one move from lead to paid; the customer signs and pays thr
   await page.getByLabel('Qty (hour)').fill('2');
   await page.getByRole('button', { name: 'Add line' }).click();
   await expect(page.getByText('Line added.')).toBeVisible();
-  await page.getByRole('button', { name: 'Send estimate' }).click();
-  await confirm(page, 'Send estimate');
+  await page.getByRole('button', { name: 'Make estimate' }).click();
+  await confirm(page, 'Make estimate');
   await page.getByRole('button', { name: 'Copy link' }).click();
   const estimateLink = new URL(await page.getByLabel('Customer link').inputValue()).pathname;
 
@@ -109,8 +109,8 @@ test('a manager runs one move from lead to paid; the customer signs and pays thr
   await page.getByRole('button', { name: 'Save', exact: true }).first().click();
   await page.getByRole('button', { name: 'Create invoice' }).click();
   await expect(page).toHaveURL(/\/app\/invoices\/[0-9a-f-]{36}$/);
-  await page.getByRole('button', { name: 'Send invoice' }).click();
-  await confirm(page, 'Send');
+  await page.getByRole('button', { name: 'Mark as sent (no email)' }).click();
+  await confirm(page, 'Mark as sent');
   // The customer pays the balance from their payment link.
   await page.getByRole('button', { name: 'Copy payment link' }).click();
   const invoiceLink = new URL(await page.getByLabel('Customer link').inputValue()).pathname;

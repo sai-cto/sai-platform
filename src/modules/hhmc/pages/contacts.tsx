@@ -3,6 +3,7 @@
  * 'New estimate / work request' button on the customer's record that keeps their contact info
  * and lets me enter just the new addresses and dates." (Hired Hands Software Input, Nov 2026)
  */
+import { EmailHistory } from './emails';
 import Link from 'next/link';
 import { cardOnFileLabel } from '../services/saved-cards';
 import type { PortalPageProps } from '@/core/modules/contract';
@@ -170,6 +171,7 @@ export async function ContactPage({ ctx, params, basePath }: PortalPageProps) {
             </ul>
           </Card>
         ) : null}
+        <EmailHistory ctx={ctx} basePath={basePath} customerId={customer.id} />
         <SourceRecords records={source} />
       </div>
     </>

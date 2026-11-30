@@ -611,3 +611,65 @@ export const hhmcPaymentMethods = tenantTable(
     check('hhmc_payment_methods_last4', sql`${t.cardLast4} ~ '^[0-9]{4}$'`),
   ],
 );
+
+// ---------------------------------------------------------------- customer emails (sent by a manager)
+
+export type CustomerEmailKind = 'estimate' | 'invoice';
+/**
+ * sending: handed to the mail provider, no answer yet (if it stays here, the send was cut off:
+ * it is shown as "not confirmed", never as sent). sent: the provider accepted it. bounced: the
+ * provider reported it could not be delivered. failed: the provider refused it.
+ */
+export type CustomerEmailStatus = 'sending' | 'sent' | 'delivered' | 'bounced' | 'failed';
+export type CustomerEmailAttachment = { filename: string; contentType: string; fileId: string | null; bytes: number };
+
+/**
+ * Every estimate and invoice email a manager sent from the preview (and every attempt that
+ * failed), exactly as it went out: recipients, subject, body and the stored attachments.
+ */
+export const hhmcCustomerEmails = tenantTable(
+  'hhmc_customer_emails',
+  {
+    kind: text('kind').$type<CustomerEmailKind>().notNull(),
+    jobId: uuid('job_id').notNull(),
+    customerId: uuid('customer_id').notNull(),
+    estimateId: uuid('estimate_id'),
+    invoiceId: uuid('invoice_id'),
+    fromAddress: text('from_address').notNull(),
+    /** Who it actually went to (in Test mode: the test inbox only). */
+    toAddresses: text('to_addresses').array().notNull(),
+    ccAddresses: text('cc_addresses').array().notNull().default(sql`'{}'::text[]`),
+    /** What the manager typed in To and CC (differs from the above only in Test mode). */
+    requestedTo: text('requested_to').array().notNull(),
+    requestedCc: text('requested_cc').array().notNull().default(sql`'{}'::text[]`),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    /** The customer's link in the email (review/sign/pay, or pay the invoice). */
+    link: text('link'),
+    attachments: jsonb('attachments').$type<CustomerEmailAttachment[]>().notNull().default(sql`'[]'::jsonb`),
+    status: text('status').$type<CustomerEmailStatus>().notNull().default('sending'),
+    error: text('error'),
+    /** The mail channel: "graph" (Microsoft 365), "fake" (tests), "console" (development). */
+    provider: text('provider').notNull(),
+    /** The Internet Message-ID, to match bounces and find it in the Sent folder. */
+    providerMessageId: text('provider_message_id'),
+    testMode: boolean('test_mode').notNull().default(false),
+    sentByName: text('sent_by_name').notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    statusCheckedAt: timestamp('status_checked_at', { withTimezone: true }),
+    /** "Resend": the email this one repeats. */
+    resendOfId: uuid('resend_of_id'),
+    /** One send per click: a double-click or a retried request sends once. */
+    attemptKey: text('attempt_key').notNull(),
+  },
+  (t) => [
+    sameTenant('hhmc_customer_emails_job_fk', t, t.jobId, hhmcJobs),
+    sameTenant('hhmc_customer_emails_customer_fk', t, t.customerId, customers),
+    sameTenant('hhmc_customer_emails_estimate_fk', t, t.estimateId, hhmcEstimates),
+    sameTenant('hhmc_customer_emails_invoice_fk', t, t.invoiceId, hhmcInvoices),
+    uniqueIndex('hhmc_customer_emails_attempt').on(t.businessId, t.environment, t.attemptKey),
+    index('hhmc_customer_emails_job_idx').on(t.businessId, t.jobId),
+    index('hhmc_customer_emails_customer_idx').on(t.businessId, t.customerId),
+    check('hhmc_customer_emails_kind', sql`${t.kind} in ('estimate', 'invoice')`),
+  ],
+);
