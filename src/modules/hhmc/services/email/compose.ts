@@ -14,7 +14,8 @@
  *                        subject starts "[TEST]". No test inbox set: nothing is sent.
  *   Live               – only when Settings › "Email customers from Live" is on, and only to
  *                        EMAIL_ALLOWED_RECIPIENTS when the server sets that list.
- *   Demo and pilot     – never.
+ *   Pilot              – Test mode only (to the test inbox); never Live.
+ *   Demo               – never.
  */
 import { and, desc, eq, inArray, lt, or, isNull, gte } from 'drizzle-orm';
 import { customers, files, payments } from '@/core/db/schema/tenant';
@@ -99,12 +100,14 @@ export type SendingRule =
 /** Where an email from this business and mode may go, before anything is typed. */
 export async function sendingRule(ctx: BusinessContext): Promise<SendingRule> {
   if (isDemoMode()) return { mode: 'blocked', reason: 'Emails are never sent from the demo site.' };
-  if (isPilotMode()) return { mode: 'blocked', reason: 'Emails are never sent from the pilot site.' };
   if (!mailChannel()) return { mode: 'blocked', reason: 'Email sending is not set up on this server (no mail provider). Nothing can be sent from here.' };
   if (ctx.environment === 'sandbox') {
     const inbox = testInbox();
     return inbox ? { mode: 'test', redirectTo: inbox } : { mode: 'blocked', reason: 'Test mode has no test inbox on this server (HHMC_TEST_EMAIL_TO), so nothing can be sent from Test mode.' };
   }
+  // The pilot (real data, not live yet) never emails a customer; its Test mode may still send
+  // to the test inbox above, so the sending can be checked on the hosted site.
+  if (isPilotMode()) return { mode: 'blocked', reason: 'Live emails are never sent from the pilot site. Use Test mode: it sends only to the test inbox.' };
   const settings = await loadSettings(ctx);
   if (!settings.liveCustomerEmails)
     return { mode: 'blocked', reason: 'Emailing customers from Live is switched off (Settings › "Email customers from Live"). Use Test mode to try it out.' };

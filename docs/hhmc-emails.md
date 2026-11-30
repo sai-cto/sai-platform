@@ -39,7 +39,7 @@ never overwrites their changes.
   address; with none set, Test mode sends nothing), whatever is typed in To and CC, with "[TEST]" in the
   subject and a banner naming who it would have gone to. **Live** sends only when Settings ›
   "Email customers from Live" is on (off by default) and, if the server sets
-  `EMAIL_ALLOWED_RECIPIENTS`, only to those addresses. The demo and pilot sites never send.
+  `EMAIL_ALLOWED_RECIPIENTS`, only to those addresses. The pilot site sends only from Test mode (to the test inbox), never from Live; the demo site never sends.
 - **Server settings:** `HHMC_MAIL_PROVIDER=graph`, `HHMC_MAIL_CLIENT_ID`, `HHMC_MAIL_FROM`
   (default hiredhands@studentagencies.com), the tenant from `MICROSOFT_TENANT_ID`, and the secret
   `HHMC_MAIL_CLIENT_SECRET` from Secrets Manager `sai/console/hhmc-mail-client-secret`
