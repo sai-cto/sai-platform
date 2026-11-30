@@ -3,6 +3,7 @@
  * line), what was refunded, a dispute if the bank opened one; and, for managers only, "Charge
  * remaining balance" on the saved card and "Refund".
  */
+import Link from 'next/link';
 import { randomUUID } from 'node:crypto';
 import type { payments } from '@/core/db/schema/tenant';
 import { can } from '@/core/rbac/permissions';
@@ -12,7 +13,7 @@ import { Badge } from '@/ui/badge';
 import { ConfirmButton } from '@/ui/confirm-button';
 import { formatDateTime, formatMoney } from '@/ui/format';
 import { Field, inputClass } from '@/ui/layout';
-import { chargeBalanceAction, invoiceLinkAction, refundPaymentAction, sendInvoiceAction } from '../actions';
+import { chargeBalanceAction, invoiceLinkAction, refundPaymentAction } from '../actions';
 import { CORE, P } from '../permissions';
 import type { hhmcInvoices } from '../schema';
 import { balanceChargePreview } from '../services/card-payments';
@@ -106,9 +107,9 @@ export async function ChargeBalance({ ctx, invoice, payments: rows }: { ctx: Bus
           {can(ctx, P.invoicesWrite) ? (
             <div className="mt-2 flex flex-wrap gap-2">
               {can(ctx, CORE.notificationsWrite) ? (
-                <ConfirmButton action={sendInvoiceAction.bind(null, slug, mode, invoice.id)} variant="primary" confirmTitle="Send the payment link?" confirmBody="The customer gets the invoice by email again, with a link to pay by card themselves." confirmLabel="Send payment link">
-                  Send payment link
-                </ConfirmButton>
+                <Link href={`/console/${slug}/${mode}/app/email/invoice/${invoice.id}`} className="inline-flex h-11 items-center rounded-md bg-zinc-900 px-3 text-sm font-medium text-white hover:bg-zinc-700 sm:h-7 sm:px-2.5 sm:text-xs">
+                  Email payment link…
+                </Link>
               ) : null}
               <CopyLinkButton action={invoiceLinkAction.bind(null, slug, mode, invoice.id)} label="Copy payment link" />
             </div>

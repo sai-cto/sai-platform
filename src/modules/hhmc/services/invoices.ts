@@ -227,49 +227,69 @@ export async function updateInvoiceOptions(
   });
 }
 
-/** Sends the invoice with its payment link; the past-due reminder is queued (ref §9.2). */
+/**
+ * "Mark as sent": issues the invoice (a draft is priced again and becomes Sent, or Paid when
+ * nothing is left to pay) and queues the past-due reminder (ref §9.2). The customer is emailed
+ * only when automatic customer emails are switched on (Settings; off by default): otherwise a
+ * manager emails it from the preview ("Email invoice to customer", services/email/compose.ts).
+ */
 export async function sendInvoice(ctx: BusinessContext, invoiceId: string, now: Date = new Date()) {
   return withScope(ctx, P.invoicesWrite, async (s) => {
+    const automatic = (await loadSettings(ctx)).automaticCustomerEmails;
     // Everything this needs, before the email goes out (ARCHITECTURE rule 7).
-    authorize(ctx, CORE.notificationsWrite);
+    if (automatic) authorize(ctx, CORE.notificationsWrite);
     authorize(ctx, P.jobsWrite);
     await takeLock(s, `hhmc-invoice-pay:${invoiceId}`);
     const loaded = await loadInvoice(s, invoiceId);
     if (loaded.status !== 'draft' && loaded.status !== 'sent' && loaded.status !== 'partially_paid')
       throw new ValidationError('This invoice cannot be sent.');
-    // A draft is priced again from its lines right before it goes out.
-    const invoice = loaded.status === 'draft' ? ((await repriceDraftInvoice(s, invoiceId)) ?? loaded) : loaded;
-    const job = await loadJob(s, invoice.jobId);
-    const customer = await loadCustomer(s, invoice.customerId);
-    if (!customer.email) throw new ValidationError('The customer has no email address.');
-    const balance = balanceOf(invoice);
-    const first = invoice.status === 'draft';
-    const status: InvoiceStatus = first ? (balance <= 0 ? 'paid' : 'sent') : invoice.status;
-    const updated = await updateRecord(s, invoiceEntity, invoiceId, {
-      status,
-      sentAt: invoice.sentAt ?? now,
-      paidAt: status === 'paid' ? now : undefined,
-    });
-    const email = await renderEmail(s, 'invoice_email', {
-      businessName: ctx.business.name,
-      firstName: customer.firstName,
-      customerName: personName(customer),
-      invoiceNumber: invoice.invoiceNumber,
-      invoiceTotal: money(baseTotalCents(invoice)),
-      balanceDue: money(Math.max(balance, 0)),
-      balanceDueByCard: money(cardBalanceOf(invoice)),
-      dueDate: invoice.dueDate,
-      link: balance > 0 ? invoiceLink(s, invoice, now) : '',
-    });
-    await sendNotification(s, { recipient: customer.email, subject: email.subject, body: email.body, subjectType: invoiceEntity.key, subjectId: invoiceId });
-    if (first && status === 'sent') {
-      // Never before the day after the due date (a Net 30 invoice is not past due on day 8).
-      const notBefore = localTime(addDays(invoice.dueDate, 1), '09:00', ctx.business.timeZone);
-      await enqueue(s, 'invoice_sent', { jobId: job.id, invoiceId, recipient: customer.email, optIn: job.automationOptIn, notBefore }, now);
+    const customer = await loadCustomer(s, loaded.customerId);
+    if (automatic && !customer.email) throw new ValidationError('The customer has no email address.');
+    if (!automatic && loaded.status !== 'draft') throw new ValidationError('This invoice is already sent. Use "Email invoice to customer" to email it.');
+    const updated = await issueInvoiceWithoutEmail(s, invoiceId, now);
+    if (automatic && customer.email) {
+      const balance = balanceOf(updated);
+      const email = await renderEmail(s, 'invoice_email', {
+        businessName: ctx.business.name,
+        firstName: customer.firstName,
+        customerName: personName(customer),
+        invoiceNumber: updated.invoiceNumber,
+        invoiceTotal: money(baseTotalCents(updated)),
+        balanceDue: money(Math.max(balance, 0)),
+        balanceDueByCard: money(cardBalanceOf(updated)),
+        dueDate: updated.dueDate,
+        link: balance > 0 ? invoiceLink(s, updated, now) : '',
+      });
+      await sendNotification(s, { recipient: customer.email, subject: email.subject, body: email.body, subjectType: invoiceEntity.key, subjectId: invoiceId });
     }
-    if (status === 'paid') await afterPaidInFull(s, updated, now);
     return updated;
   });
+}
+
+/**
+ * Issues a draft invoice (priced again from its lines): Sent, or Paid when nothing is left to
+ * pay. Queues the past-due reminder. An invoice already sent is returned as it is.
+ */
+export async function issueInvoiceWithoutEmail(s: Scope, invoiceId: string, now: Date) {
+  const loaded = await loadInvoice(s, invoiceId);
+  if (loaded.status !== 'draft') return loaded;
+  const invoice = (await repriceDraftInvoice(s, invoiceId)) ?? loaded;
+  const job = await loadJob(s, invoice.jobId);
+  const customer = await loadCustomer(s, invoice.customerId);
+  const balance = balanceOf(invoice);
+  const status: InvoiceStatus = balance <= 0 ? 'paid' : 'sent';
+  const updated = await updateRecord(s, invoiceEntity, invoiceId, {
+    status,
+    sentAt: invoice.sentAt ?? now,
+    paidAt: status === 'paid' ? now : undefined,
+  });
+  if (status === 'sent') {
+    // Never before the day after the due date (a Net 30 invoice is not past due on day 8).
+    const notBefore = localTime(addDays(invoice.dueDate, 1), '09:00', s.ctx.business.timeZone);
+    await enqueue(s, 'invoice_sent', { jobId: job.id, invoiceId, recipient: customer.email, optIn: job.automationOptIn, notBefore }, now);
+  }
+  if (status === 'paid') await afterPaidInFull(s, updated, now);
+  return updated;
 }
 
 async function afterPaidInFull(s: Scope, invoice: typeof hhmcInvoices.$inferSelect, now: Date) {

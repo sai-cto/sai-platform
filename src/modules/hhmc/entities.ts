@@ -23,6 +23,7 @@ import {
   hhmcLeads,
   hhmcNotes,
   hhmcPaymentMethods,
+  hhmcCustomerEmails,
   hhmcQuoteLines,
   hhmcQuotes,
   hhmcTemplates,
@@ -408,6 +409,28 @@ export const paymentMethodEntity: EntityDef<typeof hhmcPaymentMethods> = {
   ownPage: 'payment-methods',
 };
 
+/**
+ * Estimate and invoice emails a manager sent from the preview (Job page › Emails). Written only
+ * by the send itself; the history is never edited by hand.
+ */
+export const customerEmailEntity: EntityDef<typeof hhmcCustomerEmails> = {
+  key: 'hhmc.customer_email',
+  label: 'customer email',
+  labelPlural: 'Customer emails',
+  table: hhmcCustomerEmails,
+  ...jobs,
+  titleOf: (row) => `${text(row.kind)} email: ${text(row.subject)}`,
+  listColumns: [
+    { key: 'sentAt', label: 'Sent', format: 'datetime' },
+    { key: 'kind', label: 'Type' },
+    { key: 'subject', label: 'Subject' },
+    { key: 'status', label: 'Status' },
+    { key: 'sentByName', label: 'By' },
+  ],
+  searchColumns: ['subject', 'status'],
+  immutableFields: ['kind', 'jobId', 'customerId', 'estimateId', 'invoiceId', 'fromAddress', 'toAddresses', 'ccAddresses', 'requestedTo', 'requestedCc', 'subject', 'body', 'link', 'attachments', 'provider', 'testMode', 'sentByName', 'attemptKey', 'resendOfId'],
+};
+
 /** Parents before children: a sandbox reset fills them in this order. */
 export const entities: EntityDef[] = [
   catalogItemEntity,
@@ -426,4 +449,5 @@ export const entities: EntityDef[] = [
   queueEntity,
   importRefEntity,
   paymentMethodEntity,
+  customerEmailEntity,
 ] as EntityDef[];

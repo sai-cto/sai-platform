@@ -9,7 +9,8 @@
 #   - North American phone numbers in the fictional 555-0100 … 555-0199 range (e.g. 607-555-0101).
 #     Other 555 numbers (555-1212, toll-free 800-555-xxxx) can be real, so they fail too.
 #   - HHMC's own public business contacts, printed on its website and in its emails:
-#     hiredhands@studentagencies.com and (607) 524-3150. Nothing else of the business's.
+#     hiredhands@studentagencies.com, hhmc@studentagencies.com (the mailbox customer emails are
+#     sent from) and (607) 524-3150. Nothing else of the business's.
 # Anything else is treated as possibly real and fails the scan, including +1 E.164 numbers and,
 # in data files (.csv / .tsv / .json), bare 10-digit numbers. Spreadsheets, documents and other
 # binary files that grep cannot read (.xlsx .xls .numbers .docx .pdf …) may not be committed at
@@ -40,7 +41,7 @@ PHONE='(\+1[-. ]?)?\(?\b[2-9][0-9]{2}\)?[-. ]?[0-9]{3}[-. ][0-9]{4}\b|(\([2-9][0
 SAFE_PHONE='^(\+1[-. ]?)?\(?[2-9][0-9]{2}\)?[-. ]?555[-. ]?01[0-9]{2}$'
 BARE='(^|[^0-9])1?[2-9][0-9]{2}[2-9][0-9]{6}([^0-9]|$)'
 # HHMC's public business contacts (see the rule above).
-BUSINESS_EMAIL='^hiredhands@studentagencies\.com$'
+BUSINESS_EMAIL='^(hiredhands|hhmc)@studentagencies\.com$'
 BUSINESS_DIGITS='6075243150'
 PII=""
 while IFS= read -r line; do

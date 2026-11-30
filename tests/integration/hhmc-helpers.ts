@@ -58,3 +58,12 @@ export async function bookedJob(ctx: BusinessContext, moveDate?: string, extraDa
   await bookJob(ctx, job.id);
   return { job, estimate };
 }
+
+/**
+ * Switches HHMC's automatic customer emails on (they are off by default: only a manager's Send
+ * emails a customer). For the tests of the automations themselves; switch them off afterwards.
+ */
+export async function setAutomaticEmails(on: boolean) {
+  const { updateModuleSettings } = await import('@/core/modules/config');
+  await updateModuleSettings(await ctxFor(USERS.tech, 'hhmc'), { automaticCustomerEmails: on });
+}

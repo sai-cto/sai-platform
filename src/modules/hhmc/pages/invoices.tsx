@@ -111,9 +111,14 @@ export async function InvoicePage({ ctx, params, basePath }: PortalPageProps) {
             <Link href={`${basePath}/invoices/${invoice.id}/print`} className={buttonClass({ variant: 'secondary' })}>
               Print / PDF
             </Link>
-            {canWrite && can(ctx, CORE.notificationsWrite) && (draft || invoice.status === 'sent' || invoice.status === 'partially_paid') ? (
-              <ConfirmButton action={sendInvoiceAction.bind(null, slug, mode, invoice.id)} variant={draft ? 'primary' : 'secondary'} confirmTitle={draft ? 'Send this invoice?' : 'Send it again?'} confirmBody={`The customer gets the invoice with a link to pay ${formatMoney(Math.max(balance, 0))}.${draft ? ' A past-due reminder is queued for 8 days later.' : ''}`} confirmLabel="Send">
-                {draft ? 'Send invoice' : 'Resend'}
+            {canWrite && can(ctx, CORE.notificationsWrite) && invoice.status !== 'void' ? (
+              <Link href={`${basePath}/email/invoice/${invoice.id}`} className={buttonClass({ variant: 'primary' })} data-testid="email-invoice">
+                Email invoice to customer
+              </Link>
+            ) : null}
+            {canWrite && draft ? (
+              <ConfirmButton action={sendInvoiceAction.bind(null, slug, mode, invoice.id)} confirmTitle="Mark this invoice as sent?" confirmBody={`It becomes open for payment (${formatMoney(Math.max(balance, 0))}) and its payment link works. No email is sent: use "Email invoice to customer" for that.`} confirmLabel="Mark as sent">
+                Mark as sent (no email)
               </ConfirmButton>
             ) : null}
             {canWrite && (invoice.status === 'sent' || invoice.status === 'partially_paid') ? (

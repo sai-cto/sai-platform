@@ -6,6 +6,7 @@
  * The numbers (deposit %, tax %, card fee %, long-distance miles, Cornellian $/hr, branding)
  * are module settings in Business settings (an area of this Settings since the managers' feedback round 1).
  */
+import { MERGE_FIELDS, TEMPLATE_KEYS } from '../services/email/compose';
 import Link from 'next/link';
 import type { PortalPageProps } from '@/core/modules/contract';
 import { can } from '@/core/rbac/permissions';
@@ -154,7 +155,40 @@ export async function SettingsPage({ ctx, searchParams, basePath }: PortalPagePr
 
       {area === 'emails' ? (
         <div className="space-y-5">
-          <p className="text-sm text-zinc-600">Every automatic email in one place: when something happens, wait, then send. No tags. Marketing emails respect a work request&apos;s &quot;follow-up emails&quot; switch; receipts and notices always go.</p>
+          <Card title="Estimate and invoice emails" description="The emails a manager sends with “Email estimate to customer” and “Email invoice to customer”. The text below fills the preview; the manager can still change it before pressing Send. Merge fields are written like {{firstName}}.">
+            <ul className="divide-y divide-zinc-100">
+              {(['estimate', 'invoice'] as const).map((kind) => {
+                const t = templateFor(TEMPLATE_KEYS[kind]);
+                return (
+                  <li key={kind} className="py-2" data-testid={`template-${kind}`}>
+                    {t && canWrite ? (
+                      <Disclosure summary={kind === 'estimate' ? 'Estimate email' : 'Invoice email'}>
+                        <ActionForm action={templateAction.bind(null, slug, mode, t.id)} submitLabel="Save email" resetOnSuccess={false}>
+                          <Field label="Subject" htmlFor={`tpl-s-${t.id}`}><input id={`tpl-s-${t.id}`} name="subject" defaultValue={t.subject} className={inputClass} /></Field>
+                          <Field label="Text" htmlFor={`tpl-b-${t.id}`}><textarea id={`tpl-b-${t.id}`} name="body" rows={10} defaultValue={t.body} className={areaClass} /></Field>
+                          <p className="text-xs text-zinc-600">
+                            {'Merge fields: '}
+                            {MERGE_FIELDS.filter((f) => f.kinds.includes(kind)).map((f, i) => (
+                              <span key={f.key}>{i ? ' · ' : ''}<code className="rounded bg-zinc-100 px-1">{`{{${f.key}}}`}</code>{` ${f.label}`}</span>
+                            ))}
+                          </p>
+                        </ActionForm>
+                      </Disclosure>
+                    ) : (
+                      <p className="text-sm">{t ? `${t.name}: “${t.subject}”` : `No ${kind} email template yet: a short default is used.`}</p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 text-xs text-zinc-600">{`Sent from hhmc@studentagencies.com. Live: ${settings.liveCustomerEmails ? 'customers can be emailed' : 'switched off, nothing is sent to customers'}. Test mode: only the test inbox.`}</p>
+          </Card>
+          <p className="text-sm text-zinc-600">
+            {settings.automaticCustomerEmails
+              ? 'Automatic customer emails are ON. '
+              : 'Automatic customer emails are OFF (Settings › "Automatic customer emails"): nothing below is sent to a customer; only a manager pressing Send emails them. '}
+            Every automatic email in one place: when something happens, wait, then send. No tags. Marketing emails respect a work request&apos;s &quot;follow-up emails&quot; switch; receipts and notices always go.
+          </p>
           {isTech && can(ctx, P.automationsRun) ? (
             <Card title="Send due emails now" description="There is no scheduler yet: queued emails go out when this is pressed (or when `npm run hhmc:automations` runs). Each is checked again before it is sent.">
               <ConfirmButton action={runDueEmailsAction.bind(null, slug, mode)} variant="primary" size="md">Run due emails</ConfirmButton>
@@ -244,7 +278,7 @@ export async function SettingsPage({ ctx, searchParams, basePath }: PortalPagePr
           <Card title="Terms, valuation and other email wording" flush>
             <ul className="divide-y divide-zinc-100">
               {data.templates
-                .filter((t) => t.kind === 'terms' || !data.rules.some((r) => r.templateKey === t.key))
+                .filter((t) => t.kind === 'terms' || (!data.rules.some((r) => r.templateKey === t.key) && !Object.values(TEMPLATE_KEYS).includes(t.key)))
                 .map((t) => (
                   <li key={t.id}>
                     {canWrite ? (

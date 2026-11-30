@@ -32,7 +32,6 @@ import {
   removeJobDayAction,
   removeQuoteLineAction,
   reopenJobAction,
-  resendEstimateAction,
   sendEstimateAction,
   updateJobAction,
   voidEstimateAction,
@@ -60,6 +59,11 @@ import { lookupMileageAction, setMileageAction } from '../actions';
 import { SourceRecords } from './source-records';
 import { cardOnFileLabel } from '../services/saved-cards';
 import { ChargeBalance, PaymentList } from './payments-panel';
+import { EmailHistory } from './emails';
+import { estimateEmailBlocker, invoiceEmailBlocker } from '../services/email/compose';
+
+const emailButtonClass = 'inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50 sm:h-8';
+const emailLinkClass = 'inline-flex min-h-11 items-center text-xs font-medium text-zinc-900 underline sm:min-h-0';
 
 export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   const data = await jobPage(ctx, params.id);
@@ -73,6 +77,8 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   const canBook = can(ctx, P.jobsBook) && canWrite;
   const canEstimate = can(ctx, P.estimatesWrite);
   const canInvoice = can(ctx, P.invoicesWrite);
+  const canEmail = canEstimate && can(ctx, CORE.notificationsWrite);
+  const canEmailInvoice = canInvoice && can(ctx, CORE.notificationsWrite);
   const signedEstimate = estimates.some((e) => e.status === 'signed');
   const editable = canWrite && quoteEditable(job.stage) && !signedEstimate;
   const openInvoice = (invoices ?? []).find((i) => i.status !== 'void');
@@ -110,17 +116,22 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               <ConfirmButton
                 action={sendEstimateAction.bind(null, slug, mode, job.id)}
                 variant="primary"
-                confirmTitle={liveEstimate ? `Send version ${liveEstimate.version + 1}?` : 'Send the estimate?'}
+                confirmTitle={liveEstimate ? `Make version ${liveEstimate.version + 1}?` : 'Make the estimate?'}
                 confirmBody={
                   <>
-                    The customer gets a &quot;Please Sign&quot; email with their link, for {formatMoney(baseTotalCents(quote.totals))}{quote.options.convenienceFeeOn ? ` (${formatMoney(quote.totals.totalCents)} by card)` : ''}.
-                    {liveEstimate ? ` Version ${liveEstimate.version} will be voided.` : ''} Follow-up emails are queued{job.automationOptIn ? '' : ' (opt-in is off: none will be sent)'}.
+                    Freezes the quote as the customer&apos;s estimate, for {formatMoney(baseTotalCents(quote.totals))}{quote.options.convenienceFeeOn ? ` (${formatMoney(quote.totals.totalCents)} by card)` : ''}.
+                    {liveEstimate ? ` Version ${liveEstimate.version} will be voided.` : ''} No email is sent: then press &quot;Email estimate to customer&quot; to preview and send it.
                   </>
                 }
-                confirmLabel="Send estimate"
+                confirmLabel={liveEstimate ? 'Make new version' : 'Make estimate'}
               >
-                {liveEstimate ? 'Send new version' : 'Send estimate'}
+                {liveEstimate ? 'Make new version' : 'Make estimate'}
               </ConfirmButton>
+            ) : null}
+            {canEmail && liveEstimate && !estimateEmailBlocker(liveEstimate) ? (
+              <Link href={`${basePath}/email/estimate/${liveEstimate.id}`} className={emailButtonClass} data-testid="email-estimate">
+                Email estimate to customer
+              </Link>
             ) : null}
             {canBook && job.stage === 'estimate_sent' && signed && !depositOk ? (
               <span className="text-xs text-amber-800">{`Confirmed once the deposit (${formatMoney(signed.depositCents)}) is paid: only then does the move go on the calendar.`}</span>
@@ -356,7 +367,9 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                       {canEstimate && (waiting || e.status === 'signed') ? (
                         <div className="flex flex-wrap gap-2">
                           <CopyLinkButton action={estimateLinkAction.bind(null, slug, mode, e.id)} />
-                          {waiting ? <ConfirmButton action={resendEstimateAction.bind(null, slug, mode, e.id)}>Resend</ConfirmButton> : null}
+                          {canEmail && !estimateEmailBlocker(e) ? (
+                            <Link href={`${basePath}/email/estimate/${e.id}`} className={emailLinkClass}>Email estimate to customer</Link>
+                          ) : null}
                           {waiting ? (
                             <ConfirmButton action={voidEstimateAction.bind(null, slug, mode, e.id)} variant="danger" confirmTitle="Void this estimate?" confirmBody="The customer's link stops working and its follow-up emails are cancelled." confirmLabel="Void">
                               Void
@@ -448,6 +461,9 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                       <span className="tabular-nums">{formatMoney(baseTotalCents(i))}</span>
                       <span className="text-xs text-zinc-500">{`Balance ${formatMoney(Math.max(balanceOf(i), 0))} · due ${formatDay(i.dueDate)}`}</span>
                       {i.status === 'draft' && balanceOf(i) > 0 ? <span className="text-xs text-zinc-500">Send the invoice, then the saved card can be charged.</span> : null}
+                      {canEmailInvoice && !invoiceEmailBlocker(i) ? (
+                        <Link href={`${basePath}/email/invoice/${i.id}`} className={emailLinkClass} data-testid="email-invoice">Email invoice to customer</Link>
+                      ) : null}
                       <div className="w-full"><ChargeBalance ctx={ctx} invoice={i} payments={data.payments} /></div>
                     </li>
                   ))}
@@ -466,6 +482,8 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               ) : null}
             </Card>
           ) : null}
+          <EmailHistory ctx={ctx} basePath={basePath} jobId={job.id} />
+
           {canWrite && ['qualified', 'estimate_sent', 'booked'].includes(job.stage) ? (
             <Card title="Close this work request" flush>
             {canWrite && ['qualified', 'estimate_sent'].includes(job.stage) ? (
@@ -536,6 +554,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
           ) : null}
 
           <Card title="Emails">
+            <p className="mb-2 text-xs text-zinc-500">{settings.automaticCustomerEmails ? 'Automatic customer emails are ON (Settings).' : 'Automatic customer emails are off: customers are emailed only when a manager presses Send.'}</p>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Automatic emails</h3>
             {queue.length === 0 ? (
               <p className="text-sm text-zinc-500">No automatic emails.</p>

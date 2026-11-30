@@ -22,13 +22,17 @@ APP_URL="${APP_URL:-}"
 secret_arn() { aws secretsmanager describe-secret --secret-id "sai/console/$1" --query ARN --output text 2>/dev/null || true; }
 MAPS_SERVER=$(secret_arn google-maps-server-key); MAPS_BROWSER=$(secret_arn google-maps-browser-key)
 # Stripe (TEST keys): card payments switch on only when all three exist (docs/aws.md).
+# HHMC customer emails through Microsoft 365 (docs/hhmc-emails.md): on once the client secret exists
+# and .env.aws names the app (HHMC_MAIL_CLIENT_ID).
+HHMC_MAIL_SECRET=$(secret_arn hhmc-mail-client-secret)
 STRIPE_SECRET=$(secret_arn stripe-secret-key); STRIPE_PUBLIC=$(secret_arn stripe-publishable-key); STRIPE_WEBHOOK=$(secret_arn stripe-webhook-secret)
 
-CONTAINER=$(STRIPE_SECRET="$STRIPE_SECRET" STRIPE_PUBLIC="$STRIPE_PUBLIC" STRIPE_WEBHOOK="$STRIPE_WEBHOOK" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
+CONTAINER=$(HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" STRIPE_SECRET="$STRIPE_SECRET" STRIPE_PUBLIC="$STRIPE_PUBLIC" STRIPE_WEBHOOK="$STRIPE_WEBHOOK" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
   DB_SECRET="$(out DatabaseOwnerSecretArn)" LINK_SECRET="$(out LinkSigningSecretArn)" CRON_SECRET_ARN="$(out CronSecretArn)" \
   MS_SECRET="$(out MicrosoftClientSecretArn)" LOG_GROUP="$(out LogGroupName)" node -e '
 const e = process.env;
 const stripe = Boolean(e.STRIPE_SECRET && e.STRIPE_PUBLIC && e.STRIPE_WEBHOOK);
+const hhmcMail = Boolean(e.HHMC_MAIL_SECRET && e.HHMC_MAIL_CLIENT_ID);
 const env = {
   NODE_ENV: "production", AWS_REGION: e.AWS_REGION,
   PILOT_MODE: e.PILOT_MODE, PILOT_ACCOUNTS: e.PILOT_ACCOUNTS,
@@ -41,6 +45,7 @@ const env = {
   FILE_STORAGE_BUCKET: e.BUCKET, PORT: "3000",
   ...(e.APP_URL ? { APP_URL: e.APP_URL } : {}),
   ...(stripe ? { PAYMENT_PROVIDER: "stripe" } : {}),
+  ...(hhmcMail ? { HHMC_MAIL_PROVIDER: "graph", HHMC_MAIL_CLIENT_ID: e.HHMC_MAIL_CLIENT_ID, HHMC_MAIL_FROM: e.HHMC_MAIL_FROM || "hhmc@studentagencies.com", HHMC_TEST_EMAIL_TO: e.HHMC_TEST_EMAIL_TO } : {}),
 };
 const secrets = [
   ["DB_PASSWORD", e.DB_SECRET + ":password::"],
@@ -49,6 +54,7 @@ const secrets = [
   ["MICROSOFT_CLIENT_SECRET", e.MS_SECRET],
   ...(e.MAPS_SERVER ? [["GOOGLE_MAPS_API_KEY", e.MAPS_SERVER]] : []),
   ...(e.MAPS_BROWSER ? [["GOOGLE_MAPS_EMBED_KEY", e.MAPS_BROWSER]] : []),
+  ...(hhmcMail ? [["HHMC_MAIL_CLIENT_SECRET", e.HHMC_MAIL_SECRET]] : []),
   ...(stripe ? [["STRIPE_SECRET_KEY", e.STRIPE_SECRET], ["STRIPE_PUBLISHABLE_KEY", e.STRIPE_PUBLIC], ["STRIPE_WEBHOOK_SECRET", e.STRIPE_WEBHOOK]] : []),
 ];
 process.stdout.write(JSON.stringify({

@@ -45,9 +45,9 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(page.getByTestId('quote-card-total')).toHaveText('$709.80');
   await expect(page.getByText('$136.50 + $5.46 = $141.96')).toBeVisible();
 
-  // Send the estimate, then copy the customer's link.
-  await page.getByRole('button', { name: 'Send estimate' }).click();
-  await confirm(page, 'Send estimate');
+  // Make the estimate (no email goes out), then copy the customer's link.
+  await page.getByRole('button', { name: 'Make estimate' }).click();
+  await confirm(page, 'Make estimate');
   await expect(page.getByText('Estimate sent', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Copy link' }).click();
   const link = await page.getByLabel('Customer link').inputValue();
@@ -107,16 +107,14 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   // 2 Men 1 h $195 + truck $195 = $390 − $136.50 deposit = $253.50; by card + 4% = $263.64.
   await expect(page.getByTestId('balance-due')).toHaveText('$253.50');
   await expect(page.getByTestId('balance-due-card')).toHaveText('$263.64');
-  await page.getByRole('button', { name: 'Send invoice' }).click();
-  await confirm(page, 'Send');
+  // Customers are emailed only from the preview: here the invoice is marked as sent without one.
+  await page.getByRole('button', { name: 'Mark as sent (no email)' }).click();
+  await confirm(page, 'Mark as sent');
   await expect(page.getByText('Sent', { exact: true }).first()).toBeVisible();
 
-  // The customer pays from the invoice email's link.
-  const invoiceNumber = (await page.getByRole('heading', { level: 1 }).innerText()).replace('Invoice ', '');
-  const body = await asOwner(async (sql) =>
-    (await sql`select body from notifications where subject like ${`Invoice ${invoiceNumber}%`} and environment = 'live' order by created_at desc limit 1`)[0].body as string,
-  );
-  const invoicePath = new URL(body.match(/https?:\/\/\S+\/l\/\S+/)![0]).pathname;
+  // The customer pays from the invoice's payment link.
+  await page.getByRole('button', { name: 'Copy payment link' }).click();
+  const invoicePath = new URL(await page.getByLabel('Customer link').inputValue()).pathname;
   await customer.goto(invoicePath);
   await expect(customer.getByRole('button', { name: 'Pay $263.64 by card' })).toBeVisible();
 

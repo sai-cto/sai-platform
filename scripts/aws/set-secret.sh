@@ -5,9 +5,11 @@
 # Then restart the console so it picks the value up: scripts/aws/console-service.sh <current image tag>
 set -eu
 . "$(dirname "$0")/lib.sh"
-NAME="${1:?usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|stripe-secret-key|stripe-publishable-key|stripe-webhook-secret}"
+NAME="${1:?usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|stripe-secret-key|stripe-publishable-key|stripe-webhook-secret|hhmc-mail-client-secret}"
 case "$NAME" in
   microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key) ;;
+  # The client secret of the "SAI HHMC Mail" Entra app (sends as hhmc@studentagencies.com only).
+  hhmc-mail-client-secret) ;;
   # Stripe TEST keys only (sk_test_..., pk_test_..., whsec_...): the app refuses live keys.
   stripe-secret-key|stripe-publishable-key|stripe-webhook-secret) ;;
   *) echo "Unknown secret: $NAME"; exit 1 ;;
@@ -21,7 +23,7 @@ case "$NAME:$VALUE" in
 esac
 FILE=$(mktemp); trap 'rm -f "$FILE"' EXIT; chmod 600 "$FILE"
 printf '%s' "$VALUE" > "$FILE"; unset VALUE
-# The Google Maps and Stripe keys are optional, so their secrets are created the first time a value is set.
+# The Google Maps, Stripe and HHMC mail keys are optional, so their secrets are created the first time a value is set.
 aws secretsmanager describe-secret --secret-id "sai/console/$NAME" >/dev/null 2>&1 || \
   aws secretsmanager create-secret --name "sai/console/$NAME" --tags Key=project,Value=sai-console \
     --description "SAI Console: $NAME" --query Name --output text >/dev/null

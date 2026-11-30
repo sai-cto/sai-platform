@@ -204,6 +204,12 @@ export type ModuleManifest = {
    * succeeded or failed, a refund, a dispute). Must be safe to run twice. Returns a short note.
    */
   paymentEvents?: (ctx: BusinessContext, event: ProviderEvent) => Promise<string>;
+  /**
+   * Files the staff app makes on request (for example a PDF opened from a preview before it is
+   * sent), served at /console/<business>/<mode>/app-file/<name>. Runs with the signed-in staff
+   * member's context: it checks its own permissions. Returns null for a name it does not serve.
+   */
+  staffFiles?: (ctx: BusinessContext, name: string) => Promise<LinkFile | null>;
   /** Customer links this module hands out. Served at /l/<token>/… from portals.customer. */
   linkPurposes?: LinkPurposeDef[];
   publicIntakes?: PublicIntakeDef[];
