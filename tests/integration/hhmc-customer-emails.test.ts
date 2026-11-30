@@ -157,7 +157,7 @@ describe('the estimate preview', () => {
     const { email } = await sendCustomerEmail(ctx, await input(ctx, 'estimate', estimate.id, { to: 'Customer.Two@Example.com', cc: 'office@example.com', subject: 'Edited subject', body: 'Edited body' }));
     expect(mail.sent).toHaveLength(1);
     const m = mail.sent[0];
-    expect(m.from).toBe('hhmc@studentagencies.com');
+    expect(m.from).toBe('hiredhands@studentagencies.com');
     expect(m.to).toEqual(['customer.two@example.com']);
     expect(m.cc).toEqual(['office@example.com']);
     expect(m.subject).toBe('Edited subject');

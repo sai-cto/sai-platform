@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { graphMailChannel, TRACKING_PROPERTY } from '@/modules/hhmc/services/email/graph';
 
-const config = { tenantId: 'tenant', clientId: 'client', clientSecret: 'not-a-real-secret', from: 'hhmc@studentagencies.com' };
+const config = { tenantId: 'tenant', clientId: 'client', clientSecret: 'not-a-real-secret', from: 'hiredhands@studentagencies.com' };
 const message = { from: config.from, to: ['test.inbox@example.com'], cc: [], subject: '[TEST] Hi', html: '<p>Hi</p>', attachments: [{ filename: 'a.pdf', contentType: 'application/pdf', bytes: new Uint8Array([37, 80, 68, 70]) }], trackingId: '11111111-2222-3333-4444-555555555555' };
 
 function mockFetch(handler: (url: string, init: RequestInit) => Response) {
@@ -22,7 +22,7 @@ describe('Graph mail channel', () => {
     );
     const result = await graphMailChannel(config, f).send(message);
     expect(result).toEqual({ ok: true, messageId: '<abc@mail.example>' });
-    const send = calls.find((c) => c.url.endsWith('/users/hhmc%40studentagencies.com/sendMail'))!;
+    const send = calls.find((c) => c.url.endsWith('/users/hiredhands%40studentagencies.com/sendMail'))!;
     const body = JSON.parse(String(send.init.body));
     expect(body.saveToSentItems).toBe(true);
     expect(body.message.toRecipients).toEqual([{ emailAddress: { address: 'test.inbox@example.com' } }]);

@@ -1,5 +1,5 @@
 /**
- * Microsoft 365 through Microsoft Graph: sends as hhmc@studentagencies.com with an app
+ * Microsoft 365 through Microsoft Graph: sends as hiredhands@studentagencies.com with an app
  * registration that Exchange limits to that one mailbox (RBAC for Applications, docs/hhmc-emails.md).
  *
  * - sendMail saves a copy in the mailbox's Sent folder; replies go to the mailbox.
@@ -23,7 +23,7 @@ export function graphMailConfigFromEnv(): GraphMailConfig | null {
   const tenantId = (process.env.HHMC_MAIL_TENANT_ID || process.env.MICROSOFT_TENANT_ID || '').trim();
   const clientId = process.env.HHMC_MAIL_CLIENT_ID?.trim() ?? '';
   const clientSecret = process.env.HHMC_MAIL_CLIENT_SECRET?.trim() ?? '';
-  const from = process.env.HHMC_MAIL_FROM?.trim() || 'hhmc@studentagencies.com';
+  const from = process.env.HHMC_MAIL_FROM?.trim() || 'hiredhands@studentagencies.com';
   return tenantId && clientId && clientSecret ? { tenantId, clientId, clientSecret, from } : null;
 }
 
@@ -113,7 +113,7 @@ export function graphMailChannel(config: GraphMailConfig, fetchImpl: Fetch = fet
         return {
           ok: false,
           error: timedOut
-            ? 'Microsoft 365 did not answer in time. The email may or may not have gone out: check the Sent folder of hhmc@ before sending again.'
+            ? 'Microsoft 365 did not answer in time. The email may or may not have gone out: check the Sent folder of hiredhands@ before sending again.'
             : `Could not reach Microsoft 365: ${e.message}. Nothing was sent.`,
         };
       }

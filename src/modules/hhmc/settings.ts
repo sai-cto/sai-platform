@@ -86,7 +86,7 @@ export const settingsFields: SettingField[] = [
   { key: 'serviceTaxOnByDefault', label: 'New quotes include service tax', type: 'boolean', help: 'Off until a manager confirms HHMC charges service tax (DECISIONS H4).' },
   { key: 'cardFeeOnByDefault', label: 'New quotes add the card fee to card payments', type: 'boolean', help: 'The fee is only ever added when the customer pays by card. Cash and check never pay it.' },
   { key: 'autoSendDueEmails', label: 'Send due automatic emails on a schedule', type: 'boolean', help: 'The hosting scheduler runs every 15 minutes. Off: due emails go out only when the tech team presses "Run due emails".' },
-  { key: 'liveCustomerEmails', label: 'Email customers from Live', type: 'boolean', help: 'On: managers can send estimate and invoice emails to real customers from hhmc@studentagencies.com (after a preview and a confirm). Off: Send is refused in Live. Test mode always sends, and only to the test inbox.' },
+  { key: 'liveCustomerEmails', label: 'Email customers from Live', type: 'boolean', help: 'On: managers can send estimate and invoice emails to real customers from hiredhands@studentagencies.com (after a preview and a confirm). Off: Send is refused in Live. Test mode always sends, and only to the test inbox.' },
   { key: 'automaticCustomerEmails', label: 'Automatic customer emails (drip, reminders, receipts)', type: 'boolean', help: 'Off (recommended): no email ever goes to a customer by itself; only a manager pressing Send emails them. On: the automation rules queue emails again (estimate drip, booking, receipts, past due …).' },
   { key: 'roundingMinutes', label: 'Bill time in steps of (minutes)', type: 'number' },
   { key: 'estimateExpiryDays', label: 'Estimates expire after (days)', type: 'number' },

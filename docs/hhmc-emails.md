@@ -25,10 +25,10 @@ never overwrites their changes.
   subject, type and status: Sent, Bounced (Microsoft 365 reported it undeliverable), Failed: not
   sent (with the provider's error), or Not confirmed (the send was cut off: check the Sent folder).
   **View email** shows exactly what went out, with the stored PDFs; **Resend** reopens the preview.
-- **Sending:** Microsoft 365 (Microsoft Graph `sendMail`) as **hhmc@studentagencies.com**, so each
+- **Sending:** Microsoft 365 (Microsoft Graph `sendMail`) as **hiredhands@studentagencies.com**, so each
   email is in that mailbox's Sent folder and replies go to it. The "SAI HHMC Mail" Entra app has the
   Graph application permissions Mail.Send and Mail.Read, and Exchange limits it to that one mailbox
-  (RBAC for Applications: a management scope for hhmc@ only). Mail.Read is used only to find the Sent
+  (RBAC for Applications: a management scope for hiredhands@ only). Mail.Read is used only to find the Sent
   copy and bounce notices. Graph does not report delivery, so an accepted email stays "Sent" unless
   it bounces. Bounces are checked every 15 minutes (scheduled task `hhmc.email-status`) and with
   **Check status**. Code: `src/modules/hhmc/services/email/`.
@@ -38,7 +38,7 @@ never overwrites their changes.
   "Email customers from Live" is on (off by default) and, if the server sets
   `EMAIL_ALLOWED_RECIPIENTS`, only to those addresses. The demo and pilot sites never send.
 - **Server settings:** `HHMC_MAIL_PROVIDER=graph`, `HHMC_MAIL_CLIENT_ID`, `HHMC_MAIL_FROM`
-  (default hhmc@studentagencies.com), the tenant from `MICROSOFT_TENANT_ID`, and the secret
+  (default hiredhands@studentagencies.com), the tenant from `MICROSOFT_TENANT_ID`, and the secret
   `HHMC_MAIL_CLIENT_SECRET` from Secrets Manager `sai/console/hhmc-mail-client-secret`
   (`scripts/aws/hhmc-mail-setup.sh`). Without them, Send explains that email is not set up.
   `HHMC_MAIL_PROVIDER=fake` records emails in memory (tests, e2e).

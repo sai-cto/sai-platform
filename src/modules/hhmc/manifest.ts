@@ -173,7 +173,7 @@ export const hhmcModule = defineModule({
         return `sent ${r.sent}, cancelled ${r.cancelled}, deferred ${r.deferred}, failed ${r.failed}`;
       },
     },
-    // Bounces of the emails managers sent (reported to hhmc@'s inbox). Reads only; sends nothing.
+    // Bounces of the emails managers sent (reported to the hiredhands@ inbox). Reads only; sends nothing.
     {
       key: 'hhmc.email-status',
       run: async (s, now) => {

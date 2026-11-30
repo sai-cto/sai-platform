@@ -45,7 +45,7 @@ const env = {
   FILE_STORAGE_BUCKET: e.BUCKET, PORT: "3000",
   ...(e.APP_URL ? { APP_URL: e.APP_URL } : {}),
   ...(stripe ? { PAYMENT_PROVIDER: "stripe" } : {}),
-  ...(hhmcMail ? { HHMC_MAIL_PROVIDER: "graph", HHMC_MAIL_CLIENT_ID: e.HHMC_MAIL_CLIENT_ID, HHMC_MAIL_FROM: e.HHMC_MAIL_FROM || "hhmc@studentagencies.com", HHMC_TEST_EMAIL_TO: e.HHMC_TEST_EMAIL_TO } : {}),
+  ...(hhmcMail ? { HHMC_MAIL_PROVIDER: "graph", HHMC_MAIL_CLIENT_ID: e.HHMC_MAIL_CLIENT_ID, HHMC_MAIL_FROM: e.HHMC_MAIL_FROM || "hiredhands@studentagencies.com", HHMC_TEST_EMAIL_TO: e.HHMC_TEST_EMAIL_TO } : {}),
 };
 const secrets = [
   ["DB_PASSWORD", e.DB_SECRET + ":password::"],

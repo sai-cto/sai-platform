@@ -486,7 +486,7 @@ export async function seedDemoData(s: Scope): Promise<void> {
         jobId: job.id,
         customerId: job.customerId,
         estimateId: e.id,
-        fromAddress: 'hhmc@studentagencies.com',
+        fromAddress: 'hiredhands@studentagencies.com',
         toAddresses: [to],
         requestedTo: [to],
         subject: `Your Hired Hands estimate ${e.estimateNumber}`,

@@ -8,7 +8,7 @@ set -eu
 NAME="${1:?usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|stripe-secret-key|stripe-publishable-key|stripe-webhook-secret|hhmc-mail-client-secret}"
 case "$NAME" in
   microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key) ;;
-  # The client secret of the "SAI HHMC Mail" Entra app (sends as hhmc@studentagencies.com only).
+  # The client secret of the "SAI HHMC Mail" Entra app (sends as hiredhands@studentagencies.com only).
   hhmc-mail-client-secret) ;;
   # Stripe TEST keys only (sk_test_..., pk_test_..., whsec_...): the app refuses live keys.
   stripe-secret-key|stripe-publishable-key|stripe-webhook-secret) ;;

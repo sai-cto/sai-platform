@@ -2,7 +2,7 @@
  * How HHMC's customer emails leave the building. One channel per server, chosen from the
  * environment (HHMC_MAIL_PROVIDER):
  *
- *   graph – Microsoft 365, as hhmc@studentagencies.com (graph.ts). Sent emails land in that
+ *   graph – Microsoft 365, as hiredhands@studentagencies.com (graph.ts). Sent emails land in that
  *           mailbox's Sent folder and replies come back to it.
  *   fake  – records every email in memory and sends nothing (automated tests, e2e, local).
  *   unset – no channel: the Send button explains that email is not set up here.
@@ -88,7 +88,7 @@ export function setMailChannel(next: MailChannel | null): void {
 
 /** The address every HHMC customer email is sent from. */
 export function mailFrom(): string {
-  return process.env.HHMC_MAIL_FROM?.trim() || 'hhmc@studentagencies.com';
+  return process.env.HHMC_MAIL_FROM?.trim() || 'hiredhands@studentagencies.com';
 }
 
 /**
