@@ -10,7 +10,7 @@
  * Settings: HHMC_MAIL_CLIENT_ID, HHMC_MAIL_CLIENT_SECRET (Secrets Manager), MICROSOFT_TENANT_ID,
  * HHMC_MAIL_FROM. The secret and the access token are never logged.
  */
-import type { MailChannel, MailMessage, StatusReport } from './channel';
+import type { CalendarEvent, MailChannel, MailMessage, StatusReport } from './channel';
 
 export type GraphMailConfig = { tenantId: string; clientId: string; clientSecret: string; from: string };
 
@@ -81,8 +81,52 @@ export function graphMailChannel(config: GraphMailConfig, fetchImpl: Fetch = fet
     return body.value?.[0]?.internetMessageId ?? null;
   }
 
+  function eventBody(event: CalendarEvent) {
+    return {
+      subject: event.subject,
+      body: { contentType: 'HTML', content: event.html },
+      start: { dateTime: event.start, timeZone: event.timeZone },
+      end: { dateTime: event.end, timeZone: event.timeZone },
+      location: { displayName: event.location },
+      attendees: event.attendees.map((address) => ({ emailAddress: { address }, type: 'required' })),
+      allowNewTimeProposals: false,
+      responseRequested: true,
+      isReminderOn: true,
+      reminderMinutesBeforeStart: 24 * 60,
+      showAs: 'busy',
+    };
+  }
+
+  async function calendarCall(path: string, init: RequestInit): Promise<{ ok: true; body: { id?: string } } | { ok: false; error: string }> {
+    try {
+      const response = await graph(path, init);
+      if (!response.ok) return { ok: false, error: await graphError(response) };
+      const text = await response.text();
+      return { ok: true, body: text ? (JSON.parse(text) as { id?: string }) : {} };
+    } catch (error) {
+      return { ok: false, error: `Could not reach Microsoft 365: ${(error as Error).message}` };
+    }
+  }
+
   return {
     name: 'graph',
+
+    calendar: {
+      async create(event) {
+        // transactionId: a retried create returns the same event instead of a second invite.
+        const r = await calendarCall('/events', { method: 'POST', body: JSON.stringify({ ...eventBody(event), transactionId: event.trackingId }) });
+        if (!r.ok) return r;
+        return r.body.id ? { ok: true, eventId: r.body.id } : { ok: false, error: 'Microsoft 365 did not return the event.' };
+      },
+      async update(eventId, event) {
+        const r = await calendarCall(`/events/${encodeURIComponent(eventId)}`, { method: 'PATCH', body: JSON.stringify(eventBody(event)) });
+        return r.ok ? { ok: true, eventId } : r;
+      },
+      async cancel(eventId, comment) {
+        const r = await calendarCall(`/events/${encodeURIComponent(eventId)}/cancel`, { method: 'POST', body: JSON.stringify({ comment }) });
+        return r.ok ? { ok: true } : r;
+      },
+    },
 
     async send(message: MailMessage) {
       const payload = JSON.stringify({

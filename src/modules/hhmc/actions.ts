@@ -19,7 +19,8 @@ import { act, text } from '@/server/actions';
 import { parseMode, requireLinkContext, requireStaffPortalContext } from '@/server/session';
 import type { ActionResult } from '@/ui/action-form';
 import { processDueAutomations, updateRule } from './services/automations';
-import { refreshEmailStatuses, sendCustomerEmail } from './services/email/compose';
+import { isEmailKind, refreshEmailStatuses, sendCustomerEmail } from './services/email/compose';
+import { sendCalendarChange } from './services/email/booking-invites';
 import {
   addJobDay,
   addTruck,
@@ -699,7 +700,7 @@ export async function sendCustomerEmailAction(
 ): Promise<ActionResult & { href?: string }> {
   let href: string | undefined;
   const result = await run(slug, mode, async (ctx) => {
-    if (kind !== 'estimate' && kind !== 'invoice') throw new NotFoundError();
+    if (!isEmailKind(kind)) throw new NotFoundError();
     const { email, alreadySent } = await sendCustomerEmail(ctx, {
       kind,
       recordId,
@@ -713,7 +714,8 @@ export async function sendCustomerEmailAction(
     });
     href = `${portalPath(ctx)}/emails/${email.id}`;
     if (alreadySent) return 'Already sent.';
-    return email.testMode ? `Sent to the test inbox (${email.toAddresses.join(', ')}).` : `Sent to ${email.toAddresses.join(', ')}.`;
+    const sent = email.testMode ? `Sent to the test inbox (${email.toAddresses.join(', ')}).` : `Sent to ${email.toAddresses.join(', ')}.`;
+    return email.error ? `${sent} ${email.error}` : sent;
   });
   return { ...result, href: result.ok ? href : undefined };
 }
@@ -723,5 +725,14 @@ export async function refreshEmailStatusesAction(slug: string, mode: string, job
     const r = await refreshEmailStatuses(ctx, { jobId: jobId ?? undefined, customerId: customerId ?? undefined });
     if (r.checked === 0) return 'Nothing to check.';
     return `Checked ${r.checked}: ${r.bounced} bounced${r.confirmed ? `, ${r.confirmed} confirmed as sent` : ''}.`;
+  });
+}
+
+/** "Send updated calendar invite" / "Send calendar cancellation" (job page). */
+export async function sendCalendarChangeAction(slug: string, mode: string, jobId: string, action: 'update' | 'cancel', attemptKey: string) {
+  return run(slug, mode, async (ctx) => {
+    const row = await sendCalendarChange(ctx, jobId, action === 'cancel' ? 'cancel' : 'update', attemptKey);
+    if (row.status === 'failed') throw new ValidationError(`Not sent: ${row.error ?? 'Microsoft 365 refused it.'}`);
+    return `${action === 'cancel' ? 'Cancellation' : 'Update'} sent to ${row.toAddresses.join(', ')}.${row.error ? ` Some days failed: ${row.error}` : ''}`;
   });
 }

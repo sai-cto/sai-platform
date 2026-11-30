@@ -61,6 +61,9 @@ import { cardOnFileLabel } from '../services/saved-cards';
 import { ChargeBalance, PaymentList } from './payments-panel';
 import { EmailHistory } from './emails';
 import { estimateEmailBlocker, invoiceEmailBlocker } from '../services/email/compose';
+import { inviteState } from '../services/email/booking-invites';
+import { sendCalendarChangeAction } from '../actions';
+import { randomUUID } from 'node:crypto';
 
 const emailButtonClass = 'inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50 sm:h-8';
 const emailLinkClass = 'inline-flex min-h-11 items-center text-xs font-medium text-zinc-900 underline sm:min-h-0';
@@ -79,6 +82,8 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   const canInvoice = can(ctx, P.invoicesWrite);
   const canEmail = canEstimate && can(ctx, CORE.notificationsWrite);
   const canEmailInvoice = canInvoice && can(ctx, CORE.notificationsWrite);
+  const canEmailBooking = canWrite && can(ctx, CORE.notificationsWrite);
+  const invites = inviteState(job, days);
   const signedEstimate = estimates.some((e) => e.status === 'signed');
   const editable = canWrite && quoteEditable(job.stage) && !signedEstimate;
   const openInvoice = (invoices ?? []).find((i) => i.status !== 'void');
@@ -131,6 +136,11 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             {canEmail && liveEstimate && !estimateEmailBlocker(liveEstimate) ? (
               <Link href={`${basePath}/email/estimate/${liveEstimate.id}`} className={emailButtonClass} data-testid="email-estimate">
                 Email estimate to customer
+              </Link>
+            ) : null}
+            {canEmailBooking && (job.stage === 'booked' || job.stage === 'completed') && days.length > 0 ? (
+              <Link href={`${basePath}/email/booking/${job.id}`} className={emailButtonClass} data-testid="email-booking">
+                {invites.active.length ? 'Resend booking confirmation' : 'Email booking confirmation + calendar invite'}
               </Link>
             ) : null}
             {canBook && job.stage === 'estimate_sent' && signed && !depositOk ? (
@@ -388,6 +398,35 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
           </Card>
 
           <Card title="Job days" description="Each day of the move. Booking puts them on the schedule, one appointment per truck." flush>
+            {invites.active.length ? (
+              <div className="border-b border-zinc-100 px-4 py-3 text-sm" data-testid="calendar-invites">
+                <p>
+                  <span aria-hidden>📅 </span>
+                  {`Calendar invite${invites.active.length === 1 ? '' : 's'} sent to ${[...new Set(invites.active.flatMap((i) => i.attendees))].join(', ')} for ${invites.active.length} day${invites.active.length === 1 ? '' : 's'}${invites.active.some((i) => i.testMode) ? ' (Test mode)' : ''}.`}
+                </p>
+                {invites.changes.length ? (
+                  <Note title="The days changed since the invite was sent">
+                    <ul className="list-disc pl-5 text-sm">{invites.changes.map((c) => <li key={c}>{c}</li>)}</ul>
+                    {canEmailBooking ? (
+                      <div className="mt-2">
+                        <ConfirmButton action={sendCalendarChangeAction.bind(null, slug, mode, job.id, 'update', randomUUID())} variant="primary" confirmTitle="Send the updated calendar invite?" confirmBody="The customer's calendar is updated to the days above (an update email from the hiredhands@ calendar)." confirmLabel="Send update">
+                          Send updated calendar invite
+                        </ConfirmButton>
+                      </div>
+                    ) : null}
+                  </Note>
+                ) : null}
+                {invites.shouldCancel ? (
+                  <Note tone="red" title="This move is no longer booked, but the customer still has the calendar invite">
+                    {canEmailBooking ? (
+                      <ConfirmButton action={sendCalendarChangeAction.bind(null, slug, mode, job.id, 'cancel', randomUUID())} variant="danger" confirmTitle="Send the calendar cancellation?" confirmBody="The move is removed from the customer's calendar (a cancellation from the hiredhands@ calendar)." confirmLabel="Send cancellation">
+                        Send calendar cancellation
+                      </ConfirmButton>
+                    ) : null}
+                  </Note>
+                ) : null}
+              </div>
+            ) : null}
             {days.length === 0 ? (
               <EmptyState title="No days yet." />
             ) : (

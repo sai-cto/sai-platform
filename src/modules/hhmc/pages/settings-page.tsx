@@ -155,14 +155,14 @@ export async function SettingsPage({ ctx, searchParams, basePath }: PortalPagePr
 
       {area === 'emails' ? (
         <div className="space-y-5">
-          <Card title="Estimate and invoice emails" description="The emails a manager sends with “Email estimate to customer” and “Email invoice to customer”. The text below fills the preview; the manager can still change it before pressing Send. Merge fields are written like {{firstName}}.">
+          <Card title="Estimate, invoice and booking emails" description="The emails a manager sends with “Email estimate to customer”, “Email invoice to customer” and “Email booking confirmation + calendar invite”. The text below fills the preview; the manager can still change it before pressing Send. Merge fields are written like {{firstName}}.">
             <ul className="divide-y divide-zinc-100">
-              {(['estimate', 'invoice'] as const).map((kind) => {
+              {(['estimate', 'invoice', 'booking'] as const).map((kind) => {
                 const t = templateFor(TEMPLATE_KEYS[kind]);
                 return (
                   <li key={kind} className="py-2" data-testid={`template-${kind}`}>
                     {t && canWrite ? (
-                      <Disclosure summary={kind === 'estimate' ? 'Estimate email' : 'Invoice email'}>
+                      <Disclosure summary={kind === 'estimate' ? 'Estimate email' : kind === 'invoice' ? 'Invoice email' : 'Booking confirmation (sent with the calendar invites)'}>
                         <ActionForm action={templateAction.bind(null, slug, mode, t.id)} submitLabel="Save email" resetOnSuccess={false}>
                           <Field label="Subject" htmlFor={`tpl-s-${t.id}`}><input id={`tpl-s-${t.id}`} name="subject" defaultValue={t.subject} className={inputClass} /></Field>
                           <Field label="Text" htmlFor={`tpl-b-${t.id}`}><textarea id={`tpl-b-${t.id}`} name="body" rows={10} defaultValue={t.body} className={areaClass} /></Field>

@@ -23,9 +23,11 @@ type Props = {
   from: string;
   kindLabel: string;
   resendOfId: string | null;
+  /** Booking: the calendar invites that go out with the email (one per move day). */
+  invites?: { label: string; location: string }[];
 };
 
-export function EmailComposer({ action, initial, attachments, link, linkLabel, testRedirect, blocked, from, kindLabel, resendOfId }: Props) {
+export function EmailComposer({ action, initial, attachments, link, linkLabel, testRedirect, blocked, from, kindLabel, resendOfId, invites = [] }: Props) {
   const router = useRouter();
   const [to, setTo] = useState(initial.to);
   const [cc, setCc] = useState(initial.cc);
@@ -106,6 +108,20 @@ export function EmailComposer({ action, initial, attachments, link, linkLabel, t
           ))}
         </ul>
       </div>
+      {invites.length ? (
+        <div>
+          <span className={label}>Calendar invites (from {from}, to the same people as the email)</span>
+          <ul className="space-y-1 text-sm" data-testid="email-invites">
+            {invites.map((i) => (
+              <li key={i.label}>
+                <span aria-hidden>📅</span> {i.label}
+                <span className="block pl-6 text-xs text-zinc-500">{i.location}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-zinc-500">Already invited? The invite is updated, not sent twice.</p>
+        </div>
+      ) : null}
       <div>
         <span className={label}>{linkLabel}</span>
         {link ? (
@@ -135,7 +151,7 @@ export function EmailComposer({ action, initial, attachments, link, linkLabel, t
                 ) : (
                   <p>To <strong>{to || '—'}</strong>{cc ? <> · CC <strong>{cc}</strong></> : null}</p>
                 )}
-                <p>{`From ${from}, with ${attachments.length} attachment${attachments.length === 1 ? '' : 's'}.`}</p>
+                <p>{`From ${from}, with ${attachments.length} attachment${attachments.length === 1 ? '' : 's'}${invites.length ? ` and ${invites.length} calendar invite${invites.length === 1 ? '' : 's'}` : ''}.`}</p>
                 <p className="text-zinc-500">{subject}</p>
               </div>
             </AlertDialog.Description>

@@ -31,7 +31,7 @@ import {
   type SendInput,
 } from '@/modules/hhmc/services/email/compose';
 import { USERS, ctxFor } from './helpers';
-import { bookedJob, newJob, signedJob } from './hhmc-helpers';
+import { bookedJob, dayFromNow, newJob, signedJob } from './hhmc-helpers';
 
 const tech = () => ctxFor(USERS.tech, 'hhmc');
 let mail = fakeMailChannel();
@@ -65,7 +65,7 @@ afterEach(() => {
 
 const manager = (env: 'live' | 'sandbox' = 'live') => ctxFor(USERS.hhmcAdmin, 'hhmc', env);
 
-async function input(ctx: BusinessContext, kind: 'estimate' | 'invoice', id: string, patch: Partial<SendInput> = {}): Promise<SendInput> {
+async function input(ctx: BusinessContext, kind: 'estimate' | 'invoice' | 'booking', id: string, patch: Partial<SendInput> = {}): Promise<SendInput> {
   const d = await emailDraft(ctx, kind, id);
   return { kind, recordId: id, to: d.to, cc: d.cc, subject: d.subject, body: d.body, attemptKey: randomUUID(), confirmed: true, ...patch };
 }
@@ -342,5 +342,95 @@ describe('invoice email', () => {
     await expect(sendCustomerEmail(ctx, await input(ctx, 'invoice', invoice.id))).rejects.toThrow(/Not sent/);
     const [after] = await withScope(ctx, P.invoicesRead, (s) => s.db.select().from(hhmcInvoices).where(eq(hhmcInvoices.id, invoice.id)));
     expect(after.status).toBe('draft');
+  });
+});
+
+describe('booking confirmation with calendar invites', () => {
+  const jobOf = async (ctx: BusinessContext, id: string) => {
+    const { hhmcJobs } = await import('@/modules/hhmc/schema');
+    const [job] = await withScope(ctx, P.jobsRead, (s) => s.db.select().from(hhmcJobs).where(eq(hhmcJobs.id, id)));
+    return job;
+  };
+
+  it('confirming a move sends nothing by itself', async () => {
+    const ctx = await manager();
+    const { job } = await bookedJob(ctx);
+    expect(mail.sent).toHaveLength(0);
+    expect(mail.calendarCalls).toHaveLength(0);
+    expect((await jobOf(ctx, job.id)).calendarInvites).toEqual([]);
+  });
+
+  it('the preview lists one invite per move day and attaches the signed estimate', async () => {
+    const ctx = await manager();
+    const { job } = await bookedJob(ctx, undefined, [dayFromNow(501)]);
+    const d = await emailDraft(ctx, 'booking', job.id);
+    expect(d.invites).toHaveLength(2);
+    expect(d.invites[0].label).toMatch(/AM|PM/);
+    expect(d.attachments.map((a) => a.which)).toEqual(['estimate']);
+    expect(d.subject).not.toBe('');
+    await expect(emailDraft(ctx, 'booking', (await newJob(ctx)).id)).rejects.toThrow(/Confirm the move first/);
+  });
+
+  it('Send emails the confirmation and invites the customer from the mailbox calendar; Resend does not invite twice', async () => {
+    const ctx = await manager();
+    const { job } = await bookedJob(ctx);
+    const { email } = await sendCustomerEmail(ctx, await input(ctx, 'booking', job.id, { to: 'mover@example.com' }));
+    expect(email.kind).toBe('booking');
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.calendarCalls.map((c) => c.action)).toEqual(['create']);
+    const event = mail.calendarCalls[0].event!;
+    expect(event.attendees).toEqual(['mover@example.com']);
+    expect(event.timeZone).toBe('America/New_York');
+    expect(event.start).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/);
+    const invites = (await jobOf(ctx, job.id)).calendarInvites;
+    expect(invites).toHaveLength(1);
+    expect(invites[0]).toMatchObject({ eventId: 'fake-event-1', attendees: ['mover@example.com'], cancelled: false });
+
+    await sendCustomerEmail(ctx, await input(ctx, 'booking', job.id, { to: 'mover@example.com' }));
+    expect(mail.sent).toHaveLength(2);
+    expect(mail.calendarCalls).toHaveLength(1); // nothing changed: no second invite
+  });
+
+  it('after a reschedule the manager sends the update; after a release, the cancellation', async () => {
+    const ctx = await manager();
+    const { job } = await bookedJob(ctx);
+    await sendCustomerEmail(ctx, await input(ctx, 'booking', job.id, { to: 'mover@example.com' }));
+    const { rescheduleJob, releaseBooking } = await import('@/modules/hhmc/services/booking');
+    const { inviteState, sendCalendarChange } = await import('@/modules/hhmc/services/email/booking-invites');
+    await rescheduleJob(ctx, job.id, { date: dayFromNow(560), allowNoTruck: true });
+    const moved = await jobOf(ctx, job.id);
+    const days = await withScope(ctx, P.jobsRead, (s) => jobDaysOf(s, job.id));
+    expect(inviteState(moved, days).changes[0]).toMatch(/^Moved:/);
+    expect(mail.calendarCalls).toHaveLength(1); // nothing sent by the reschedule itself
+
+    const update = await sendCalendarChange(ctx, job.id, 'update', randomUUID());
+    expect(update).toMatchObject({ kind: 'calendar', status: 'sent', toAddresses: ['mover@example.com'] });
+    expect(mail.calendarCalls.map((c) => c.action)).toEqual(['create', 'update']);
+    expect(inviteState(await jobOf(ctx, job.id), days).changes).toEqual([]);
+    await expect(sendCalendarChange(ctx, job.id, 'update', randomUUID())).rejects.toThrow(/already matches/);
+
+    await releaseBooking(ctx, job.id);
+    expect(inviteState(await jobOf(ctx, job.id), days).shouldCancel).toBe(true);
+    await sendCalendarChange(ctx, job.id, 'cancel', randomUUID());
+    expect(mail.calendarCalls.map((c) => c.action)).toEqual(['create', 'update', 'cancel']);
+    expect((await jobOf(ctx, job.id)).calendarInvites[0].cancelled).toBe(true);
+  });
+
+  it('Test mode invites only the test inbox', async () => {
+    const ctx = await manager('sandbox');
+    const { job } = await bookedJob(ctx);
+    await sendCustomerEmail(ctx, await input(ctx, 'booking', job.id, { to: 'real.customer@example.com' }));
+    expect(mail.calendarCalls[0].event!.attendees).toEqual([TEST_INBOX]);
+    expect(mail.calendarCalls[0].event!.subject).toMatch(/^\[TEST\]/);
+  });
+
+  it('a failed invite is reported on the sent email, never hidden', async () => {
+    const ctx = await manager();
+    const { job } = await bookedJob(ctx);
+    mail.calendarFailWith = 'Microsoft 365 answered 403 (ErrorAccessDenied)';
+    const { email } = await sendCustomerEmail(ctx, await input(ctx, 'booking', job.id));
+    expect(email.status).toBe('sent');
+    expect(email.error).toMatch(/calendar invite was not.*ErrorAccessDenied/);
+    expect((await jobOf(ctx, job.id)).calendarInvites).toEqual([]);
   });
 });
