@@ -148,6 +148,13 @@
       "when": 1796054370957,
       "tag": "0020_hhmc_customer_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796065189024,
+      "tag": "0021_hhmc_booking_invites",
+      "breakpoints": true
     }
   ]
 }

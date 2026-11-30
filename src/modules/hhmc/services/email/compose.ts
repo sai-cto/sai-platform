@@ -30,31 +30,40 @@ import { authorize, can } from '@/core/rbac/permissions';
 import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { formatDateTime, formatDay, formatMoney } from '@/ui/format';
-import { customerEmailEntity, estimateEntity, invoiceEntity } from '../../entities';
+import { customerEmailEntity, estimateEntity, invoiceEntity, jobEntity } from '../../entities';
 import { CORE, P } from '../../permissions';
 import { renderTemplate, SERVICE_TYPE_LABELS, TERMS_LABELS } from '../../rules';
-import { hhmcCustomerEmails, hhmcEstimates, hhmcInvoices, type CustomerEmailAttachment, type CustomerEmailKind } from '../../schema';
+import { hhmcCustomerEmails, hhmcEstimates, hhmcInvoices, type CalendarInvite, type CustomerEmailAttachment, type CustomerEmailKind } from '../../schema';
 import { brandOf, loadSettings } from '../../settings';
 import { estimateLink, invoiceLink, loadCustomer, loadEstimate, loadInvoice, loadJob, loadTemplate, personName } from '../common';
 import { balanceOf, cardBalanceOf, invoiceLines, issueInvoiceWithoutEmail } from '../invoices';
 import { baseTotalCents, computeDeposit, lineTotalCents } from '../pricing';
 import { termsPdfForEstimate } from '../terms-pdf';
 import { mailChannel, mailFrom, testInbox, type MailAttachment } from './channel';
+import { plannedInvites, saveInvites, syncInvites, type PlannedInvite } from './booking-invites';
+import { jobDaysOf } from '../booking';
 import { estimatePdf, invoicePdf, type PdfBrand, type PdfLine } from './pdf-documents';
 
-export type EmailKind = CustomerEmailKind;
-export const TEMPLATE_KEYS: Record<EmailKind, string> = { estimate: 'estimate_email', invoice: 'invoice_email' };
+/** What a manager previews and sends ("calendar" rows are written by booking-invites.ts). */
+export type EmailKind = Exclude<CustomerEmailKind, 'calendar'>;
+export const EMAIL_KINDS: EmailKind[] = ['estimate', 'invoice', 'booking'];
+export const isEmailKind = (k: unknown): k is EmailKind => EMAIL_KINDS.includes(k as EmailKind);
+/** The booking confirmation starts from HHMC's own "You're Booked!" template. */
+export const TEMPLATE_KEYS: Record<EmailKind, string> = { estimate: 'estimate_email', invoice: 'invoice_email', booking: 'booked' };
 
 /** Merge fields the estimate and invoice templates may use (Settings › Templates lists them). */
 export const MERGE_FIELDS: { key: string; label: string; kinds: EmailKind[] }[] = [
-  { key: 'firstName', label: "Customer's first name", kinds: ['estimate', 'invoice'] },
-  { key: 'customerName', label: "Customer's full name", kinds: ['estimate', 'invoice'] },
-  { key: 'businessName', label: 'Business name', kinds: ['estimate', 'invoice'] },
-  { key: 'jobNumber', label: 'Work request number', kinds: ['estimate', 'invoice'] },
-  { key: 'moveDate', label: 'Move date', kinds: ['estimate', 'invoice'] },
-  { key: 'originAddress', label: 'Moving from', kinds: ['estimate', 'invoice'] },
-  { key: 'destinationAddress', label: 'Moving to', kinds: ['estimate', 'invoice'] },
-  { key: 'link', label: "Customer's link (estimate: review, sign, pay the deposit; invoice: pay)", kinds: ['estimate', 'invoice'] },
+  { key: 'firstName', label: "Customer's first name", kinds: ['estimate', 'invoice', 'booking'] },
+  { key: 'customerName', label: "Customer's full name", kinds: ['estimate', 'invoice', 'booking'] },
+  { key: 'businessName', label: 'Business name', kinds: ['estimate', 'invoice', 'booking'] },
+  { key: 'jobNumber', label: 'Work request number', kinds: ['estimate', 'invoice', 'booking'] },
+  { key: 'moveDate', label: 'Move date', kinds: ['estimate', 'invoice', 'booking'] },
+  { key: 'originAddress', label: 'Moving from', kinds: ['estimate', 'invoice', 'booking'] },
+  { key: 'destinationAddress', label: 'Moving to', kinds: ['estimate', 'invoice', 'booking'] },
+  { key: 'link', label: "Customer's link (estimate and booking: their signed estimate and deposit; invoice: pay)", kinds: ['estimate', 'invoice', 'booking'] },
+  { key: 'arrivalWindow', label: 'Arrival window', kinds: ['booking'] },
+  { key: 'moveDays', label: 'Move days and times (one per line)', kinds: ['booking'] },
+  { key: 'estimateNumber', label: 'Estimate number', kinds: ['booking'] },
   { key: 'estimateTitle', label: 'Estimate title', kinds: ['estimate'] },
   { key: 'estimateNumber', label: 'Estimate number', kinds: ['estimate'] },
   { key: 'estimateTotal', label: 'Estimate total', kinds: ['estimate'] },
@@ -125,6 +134,8 @@ type Built = {
   link: string | null;
   attachments: { name: string; which: 'estimate' | 'invoice' | 'terms'; make: () => Promise<MailAttachment & { fileId: string | null }> }[];
   title: string;
+  /** Booking: the calendar invites (one per job day). */
+  invites: PlannedInvite[];
 };
 
 function pdfBrand(ctx: BusinessContext, settings: Awaited<ReturnType<typeof loadSettings>>): PdfBrand {
@@ -140,6 +151,39 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
   if (!isUuid(recordId)) throw new NotFoundError();
   const settings = await loadSettings(s.ctx);
   const brand = pdfBrand(s.ctx, settings);
+  if (kind === 'booking') {
+    const job = await loadJob(s, recordId);
+    if (job.stage !== 'booked' && job.stage !== 'completed') throw new ValidationError('Confirm the move first: the booking confirmation is for a confirmed move.');
+    const days = await jobDaysOf(s, job.id);
+    if (days.length === 0) throw new ValidationError('Add the move days first.');
+    const [signed] = await s.db
+      .select()
+      .from(hhmcEstimates)
+      .where(and(s.where(hhmcEstimates), eq(hhmcEstimates.jobId, job.id), eq(hhmcEstimates.status, 'signed')))
+      .limit(1);
+    const est = signed ? await build(s, 'estimate', signed.id, now) : null;
+    const invites = plannedInvites(job, days);
+    const customer = await loadCustomer(s, job.customerId);
+    return {
+      kind,
+      jobId: job.id,
+      customerId: customer.id,
+      estimateId: signed?.id ?? null,
+      invoiceId: null,
+      customerEmail: customer.email,
+      values: {
+        ...common(s.ctx, customer, job),
+        ...(est ? { estimateNumber: est.values.estimateNumber, estimateTotal: est.values.estimateTotal } : {}),
+        arrivalWindow: job.arrivalWindow ?? '',
+        moveDays: invites.map((i) => i.label).join('\n'),
+        link: est?.link ?? '',
+      },
+      link: est?.link ?? null,
+      attachments: est ? est.attachments.filter((a) => a.which === 'estimate') : [],
+      title: job.jobNumber,
+      invites,
+    };
+  }
   if (kind === 'estimate') {
     const e = await loadEstimate(s, recordId);
     if (e.status === 'void') throw new ValidationError('This estimate is void: send the one in force instead.');
@@ -225,7 +269,7 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
         },
       });
     }
-    return { kind, jobId: job.id, customerId: customer.id, estimateId: e.id, invoiceId: null, customerEmail: customer.email, values, link, attachments, title: `${e.estimateNumber} v${e.version}` };
+    return { kind, jobId: job.id, customerId: customer.id, estimateId: e.id, invoiceId: null, customerEmail: customer.email, values, link, attachments, title: `${e.estimateNumber} v${e.version}`, invites: [] };
   }
 
   const invoice = await loadInvoice(s, recordId);
@@ -255,6 +299,7 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
     values,
     link,
     title: invoice.invoiceNumber,
+    invites: [],
     attachments: [
       {
         name: filename,
@@ -329,8 +374,12 @@ function common(ctx: BusinessContext, customer: Awaited<ReturnType<typeof loadCu
 }
 
 function permissionFor(kind: EmailKind) {
-  return kind === 'estimate' ? P.estimatesWrite : P.invoicesWrite;
+  return kind === 'estimate' ? P.estimatesWrite : kind === 'invoice' ? P.invoicesWrite : P.jobsWrite;
 }
+
+/** The record an email is about: the estimate, the invoice, or (booking) the work request. */
+const recordOf = (e: { kind: string; estimateId: string | null; invoiceId: string | null; jobId: string }) =>
+  e.kind === 'booking' ? e.jobId : e.kind === 'invoice' ? e.invoiceId : e.estimateId;
 
 export type EmailDraft = {
   kind: EmailKind;
@@ -346,17 +395,19 @@ export type EmailDraft = {
   rule: SendingRule;
   /** The email this preview repeats (Resend). */
   resendOfId: string | null;
+  /** Booking: the calendar invites that go out with it. */
+  invites: { label: string; location: string }[];
 };
 
 /** What the preview shows. With `resendOf`, To, CC, subject and body come from that email. */
 export async function emailDraft(ctx: BusinessContext, kind: EmailKind, recordId: string, options: { resendOf?: string } = {}): Promise<EmailDraft> {
-  if (kind !== 'estimate' && kind !== 'invoice') throw new NotFoundError();
+  if (!isEmailKind(kind)) throw new NotFoundError();
   const draft = await withScope(ctx, permissionFor(kind), async (s) => {
     const b = await build(s, kind, recordId, new Date());
     const template = await loadTemplate(s, TEMPLATE_KEYS[kind]);
     let to = b.customerEmail ?? '';
     let cc = '';
-    let subject = renderTemplate(template?.subject || (kind === 'estimate' ? 'Your estimate from {{businessName}}' : 'Your invoice from {{businessName}}'), b.values);
+    let subject = renderTemplate(template?.subject || DEFAULT_SUBJECT[kind], b.values);
     let body = renderTemplate(template?.body || DEFAULT_BODY[kind], b.values);
     let resendOfId: string | null = null;
     if (options.resendOf && isUuid(options.resendOf)) {
@@ -365,7 +416,7 @@ export async function emailDraft(ctx: BusinessContext, kind: EmailKind, recordId
         .from(hhmcCustomerEmails)
         .where(and(s.where(hhmcCustomerEmails), eq(hhmcCustomerEmails.id, options.resendOf)))
         .limit(1);
-      if (previous && (previous.estimateId ?? previous.invoiceId) === recordId) {
+      if (previous && previous.kind === kind && recordOf(previous) === recordId) {
         to = previous.requestedTo.join(', ');
         cc = previous.requestedCc.join(', ');
         subject = previous.subject;
@@ -385,6 +436,7 @@ export async function emailDraft(ctx: BusinessContext, kind: EmailKind, recordId
       link: b.link,
       attachments: b.attachments.map((a) => ({ name: a.name, which: a.which })),
       resendOfId,
+      invites: b.invites.map((i) => ({ label: i.label, location: i.location })),
     };
   });
   return { ...draft, rule: await sendingRule(ctx) };
@@ -392,7 +444,7 @@ export async function emailDraft(ctx: BusinessContext, kind: EmailKind, recordId
 
 /** A preview attachment, opened from the preview before sending (nothing is stored). */
 export async function draftAttachment(ctx: BusinessContext, kind: EmailKind, recordId: string, which: string): Promise<LinkFile> {
-  if (kind !== 'estimate' && kind !== 'invoice') throw new NotFoundError();
+  if (!isEmailKind(kind)) throw new NotFoundError();
   return withScope(ctx, permissionFor(kind), async (s) => {
     const b = await build(s, kind, recordId, new Date());
     const a = b.attachments.find((x) => x.which === which);
@@ -404,7 +456,15 @@ export async function draftAttachment(ctx: BusinessContext, kind: EmailKind, rec
   });
 }
 
+const DEFAULT_SUBJECT: Record<EmailKind, string> = {
+  estimate: 'Your estimate from {{businessName}}',
+  invoice: 'Your invoice from {{businessName}}',
+  booking: "You're booked! Your move on {{moveDate}}",
+};
+
 const DEFAULT_BODY: Record<EmailKind, string> = {
+  booking:
+    "Hi {{firstName}},\n\nYou're booked! Your move with Hired Hands is confirmed:\n{{moveDays}}\n\nOur crew will arrive in your arrival window ({{arrivalWindow}}). A calendar invitation for each day comes in a separate email: accept it to add the move to your calendar.\n\nYour signed estimate is attached. Any questions? Just reply to this email.\n\nBest,\nThe Hired Hands Team",
   estimate:
     'Hi {{firstName}},\n\nThank you for choosing Hired Hands! Your estimate {{estimateNumber}} for your move on {{moveDate}} is attached ({{estimateTotal}}).\n\nReview it, sign it and pay the deposit to hold your date here:\n{{link}}\n\nThe Terms & Conditions are attached too. Any questions? Just reply to this email.\n\nBest,\nThe Hired Hands Team',
   invoice:
@@ -447,7 +507,7 @@ export type SendOutcome = { email: typeof hhmcCustomerEmails.$inferSelect; alrea
  * sent (the failed attempt stays in the history with the provider's error).
  */
 export async function sendCustomerEmail(ctx: BusinessContext, input: SendInput, now: Date = new Date()): Promise<SendOutcome> {
-  if (input.kind !== 'estimate' && input.kind !== 'invoice') throw new NotFoundError();
+  if (!isEmailKind(input.kind)) throw new NotFoundError();
   authorize(ctx, CORE.notificationsWrite);
   authorize(ctx, permissionFor(input.kind));
   if (ctx.link) throw new ForbiddenError(CORE.notificationsWrite, 'Only staff send emails.');
@@ -490,7 +550,7 @@ export async function sendCustomerEmail(ctx: BusinessContext, input: SendInput, 
       .from(hhmcCustomerEmails)
       .where(and(s.where(hhmcCustomerEmails, 'include'), eq(hhmcCustomerEmails.attemptKey, attemptKey)))
       .limit(1);
-    if (existing) return { existing, row: null, mail: null };
+    if (existing) return { existing, row: null, mail: null, job: null, days: [] };
     const b = await build(s, input.kind, input.recordId, now);
     const mailAttachments: MailAttachment[] = [];
     const stored: CustomerEmailAttachment[] = [];
@@ -502,8 +562,8 @@ export async function sendCustomerEmail(ctx: BusinessContext, input: SendInput, 
           filename: made.filename,
           contentType: made.contentType,
           bytes: made.bytes,
-          subjectType: input.kind === 'estimate' ? estimateEntity.key : invoiceEntity.key,
-          subjectId: (b.estimateId ?? b.invoiceId)!,
+          subjectType: b.invoiceId ? invoiceEntity.key : b.estimateId ? estimateEntity.key : jobEntity.key,
+          subjectId: (b.invoiceId ?? b.estimateId ?? b.jobId)!,
         });
         fileId = file.id;
       }
@@ -541,7 +601,9 @@ export async function sendCustomerEmail(ctx: BusinessContext, input: SendInput, 
       resendOfId,
       attemptKey,
     });
-    return { existing: null, row, mail: { attachments: mailAttachments } };
+    const job = input.kind === 'booking' ? await loadJob(s, b.jobId) : null;
+    const days = job ? await jobDaysOf(s, job.id) : [];
+    return { existing: null, row, mail: { attachments: mailAttachments }, job, days };
   });
   if (prepared.existing) {
     if (prepared.existing.status === 'failed') throw new ValidationError(`Not sent: ${prepared.existing.error ?? 'the mail provider refused it'}`);
@@ -560,10 +622,23 @@ export async function sendCustomerEmail(ctx: BusinessContext, input: SendInput, 
     trackingId: row.id,
   });
 
+  // 2b. Booking: the calendar invites, one per move day (Exchange sends them from the mailbox).
+  let inviteError: string | null = null;
+  let invites: CalendarInvite[] | null = null;
+  if (result.ok && input.kind === 'booking' && prepared.job) {
+    if (!channel.calendar) inviteError = 'Calendar invites are not set up on this server: only the email was sent.';
+    else {
+      const r = await syncInvites(ctx, channel.calendar, prepared.job, prepared.days, to, test, row.id, test ? banner : null);
+      invites = r.invites;
+      if (r.errors.length) inviteError = `The email was sent, but ${r.errors.length === prepared.days.length ? 'the calendar invite was not' : 'some calendar invites were not'}: ${r.errors.join(' · ')}`;
+    }
+  }
+
   // 3. Record the outcome. A sent invoice that was still a draft is now issued.
   const email = await withScope(ctx, permissionFor(input.kind), async (s) => {
+    if (invites) await saveInvites(s, row.jobId, invites);
     const updated = await updateRecord(s, customerEmailEntity, row.id, result.ok
-      ? { status: 'sent', sentAt: now, providerMessageId: result.messageId, error: null }
+      ? { status: 'sent', sentAt: now, providerMessageId: result.messageId, error: inviteError ? inviteError.slice(0, 1000) : null }
       : { status: 'failed', error: result.error.slice(0, 1000) });
     if (result.ok && input.kind === 'invoice' && row.invoiceId) {
       const invoice = await loadInvoice(s, row.invoiceId);

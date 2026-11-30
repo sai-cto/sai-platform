@@ -30,23 +30,78 @@ export type SendResult = { ok: true; messageId: string | null } | { ok: false; e
 /** What the provider says later about emails it accepted. */
 export type StatusReport = { status: 'sent' | 'delivered' | 'bounced'; messageId?: string | null; detail?: string | null };
 
+/** One event on the sending mailbox's calendar, with the customer invited (Exchange sends the invite). */
+export type CalendarEvent = {
+  subject: string;
+  html: string;
+  /** Local wall-clock times "2026-12-12T08:00:00" in `timeZone`. */
+  start: string;
+  end: string;
+  timeZone: string;
+  location: string;
+  attendees: string[];
+  /** Makes a retried create idempotent (Graph transactionId). */
+  trackingId: string;
+};
+
+export type CalendarResult = { ok: true; eventId: string } | { ok: false; error: string };
+
+export interface CalendarChannel {
+  create(event: CalendarEvent): Promise<CalendarResult>;
+  /** Changes the event; Exchange sends the attendees the update. */
+  update(eventId: string, event: CalendarEvent): Promise<CalendarResult>;
+  /** Cancels the event; Exchange sends the attendees the cancellation. */
+  cancel(eventId: string, comment: string): Promise<{ ok: true } | { ok: false; error: string }>;
+}
+
 export interface MailChannel {
   /** Stored with each email: "graph", "fake" … */
   name: string;
   send(message: MailMessage): Promise<SendResult>;
   /** Looks up bounces (and the Message-ID when it was not known yet). Missing = no reports. */
   check?(emails: { trackingId: string; messageId: string | null; sentAt: Date }[]): Promise<Map<string, StatusReport>>;
+  /** Calendar invites from the same mailbox. Missing = this channel cannot send invites. */
+  calendar?: CalendarChannel;
 }
 
 /** Records emails instead of sending them. `failWith` makes every send fail (failure tests). */
 export function fakeMailChannel(options: { failWith?: string } = {}) {
   const sent: MailMessage[] = [];
   const reports = new Map<string, StatusReport>();
-  const channel: MailChannel & { sent: MailMessage[]; reports: Map<string, StatusReport>; failWith: string | undefined } = {
+  type CalendarCall = { action: 'create' | 'update' | 'cancel'; eventId: string; event?: CalendarEvent; comment?: string };
+  const calendarCalls: CalendarCall[] = [];
+  let nextEvent = 0;
+  const channel: MailChannel & {
+    sent: MailMessage[];
+    reports: Map<string, StatusReport>;
+    failWith: string | undefined;
+    calendarCalls: CalendarCall[];
+    calendarFailWith: string | undefined;
+  } = {
     name: 'fake',
     sent,
     reports,
     failWith: options.failWith,
+    calendarCalls,
+    calendarFailWith: undefined,
+    calendar: {
+      async create(event) {
+        if (channel.calendarFailWith) return { ok: false, error: channel.calendarFailWith };
+        const eventId = `fake-event-${(nextEvent += 1)}`;
+        calendarCalls.push({ action: 'create', eventId, event });
+        return { ok: true, eventId };
+      },
+      async update(eventId, event) {
+        if (channel.calendarFailWith) return { ok: false, error: channel.calendarFailWith };
+        calendarCalls.push({ action: 'update', eventId, event });
+        return { ok: true, eventId };
+      },
+      async cancel(eventId, comment) {
+        if (channel.calendarFailWith) return { ok: false, error: channel.calendarFailWith };
+        calendarCalls.push({ action: 'cancel', eventId, comment });
+        return { ok: true };
+      },
+    },
     async send(message) {
       if (channel.failWith) return { ok: false, error: channel.failWith };
       sent.push(message);

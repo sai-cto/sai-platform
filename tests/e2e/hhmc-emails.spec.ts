@@ -82,3 +82,25 @@ test('in Live, sending to customers is off until a manager switches it on', asyn
   await expect(page.getByTestId('send-blocked')).toContainText('switched off');
   await expect(page.getByTestId('send-email')).toBeDisabled();
 });
+
+test('a confirmed move: the booking confirmation lists its calendar invites and sends them with the email (Test mode)', async ({ page }) => {
+  const jobId = await asOwner(async (sql) =>
+    (
+      await sql`select j.id from hhmc_jobs j join businesses b on b.id = j.business_id
+        where b.slug = 'hhmc' and j.environment = 'sandbox' and j.stage = 'booked' and j.archived_at is null
+        and exists (select 1 from hhmc_job_days d where d.job_id = j.id) order by j.created_at limit 1`
+    )[0].id as string,
+  );
+  await loginAs(page, SEED.hhmcAdmin);
+  await page.goto(`${TEST_APP}/jobs/${jobId}`);
+  await page.getByTestId('email-booking').click();
+  await expect(page).toHaveURL(new RegExp(`/email/booking/${jobId}$`));
+  await expect(page.getByTestId('email-invites').getByRole('listitem').first()).toContainText(/AM|PM/);
+  await page.getByTestId('send-email').click();
+  await expect(page.getByRole('alertdialog')).toContainText('calendar invite');
+  await page.getByTestId('confirm-send').click();
+  await expect(page).toHaveURL(/\/emails\/[0-9a-f-]{36}$/);
+  await page.goto(`${TEST_APP}/jobs/${jobId}`);
+  await expect(page.getByTestId('calendar-invites')).toContainText('test.inbox@example.com');
+  await expect(page.getByTestId('email-booking')).toHaveText('Resend booking confirmation');
+});
