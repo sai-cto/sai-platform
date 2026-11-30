@@ -43,7 +43,7 @@ describe('Graph mail channel', () => {
 
   it('matches a bounce in the inbox to the email it is about', async () => {
     const { f } = mockFetch((url) =>
-      url.includes('SentItems')
+      !url.includes("/Inbox/")
         ? Response.json({ value: [] })
         : Response.json({ value: [{ subject: 'Undeliverable: [TEST] Hi', body: { content: `Delivery has failed to these recipients.\nX-SAI-Email-Id: ${message.trackingId}` } }] }),
     );

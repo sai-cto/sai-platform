@@ -28,7 +28,10 @@ never overwrites their changes.
 - **Sending:** Microsoft 365 (Microsoft Graph `sendMail`) as **hiredhands@studentagencies.com**, so each
   email is in that mailbox's Sent folder and replies go to it. The "SAI HHMC Mail" Entra app has the
   Graph application permissions Mail.Send and Mail.Read, and Exchange limits it to that one mailbox
-  (RBAC for Applications: a management scope for hiredhands@ only). Mail.Read is used only to find the Sent
+  (RBAC for Applications: management scope "SAI HHMC Mail - hiredhands mailbox only", roles
+  "Application Mail.Send" and "Application Mail.Read"; the app has NO Entra API permissions, which
+  would reach every mailbox). App (client) id `f8bf5b47-00e3-4517-846f-ba82b10a0def`, set up
+  2026-11-30; `Test-ServicePrincipalAuthorization` shows it in scope for hiredhands@ only. Mail.Read is used only to find the Sent
   copy and bounce notices. Graph does not report delivery, so an accepted email stays "Sent" unless
   it bounces. Bounces are checked every 15 minutes (scheduled task `hhmc.email-status`) and with
   **Check status**. Code: `src/modules/hhmc/services/email/`.

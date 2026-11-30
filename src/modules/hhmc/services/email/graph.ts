@@ -16,7 +16,7 @@ export type GraphMailConfig = { tenantId: string; clientId: string; clientSecret
 
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 /** A named MAPI property in the PS_PUBLIC_STRINGS set, holding our id for the email. */
-export const TRACKING_PROPERTY = 'String {00020329-0000-0000-C000-000000000046} Name SaiEmailId';
+export const TRACKING_PROPERTY = 'String {00020329-0000-0000-c000-000000000046} Name SaiEmailId';
 const MAX_REQUEST_BYTES = 3_900_000; // Graph refuses a sendMail request over 4 MB.
 
 export function graphMailConfigFromEnv(): GraphMailConfig | null {
@@ -75,7 +75,7 @@ export function graphMailChannel(config: GraphMailConfig, fetchImpl: Fetch = fet
 
   async function findSent(trackingId: string): Promise<string | null> {
     const filter = `singleValueExtendedProperties/Any(ep: ep/id eq '${TRACKING_PROPERTY}' and ep/value eq '${trackingId.replace(/'/g, "''")}')`;
-    const response = await graph(`/mailFolders/SentItems/messages?$filter=${encodeURIComponent(filter)}&$select=internetMessageId&$top=1`);
+    const response = await graph(`/messages?$filter=${encodeURIComponent(filter)}&$select=internetMessageId&$top=1`);
     if (!response.ok) return null;
     const body = (await response.json()) as { value?: { internetMessageId?: string }[] };
     return body.value?.[0]?.internetMessageId ?? null;
@@ -119,8 +119,8 @@ export function graphMailChannel(config: GraphMailConfig, fetchImpl: Fetch = fet
       }
       // The Sent copy (and its Message-ID) usually appears within a few seconds.
       let messageId: string | null = null;
-      for (let attempt = 0; attempt < 3 && !messageId; attempt++) {
-        await new Promise((r) => setTimeout(r, 1500));
+      for (let attempt = 0; attempt < 5 && !messageId; attempt++) {
+        await new Promise((r) => setTimeout(r, 2000));
         messageId = await findSent(message.trackingId).catch(() => null);
       }
       return { ok: true, messageId };
