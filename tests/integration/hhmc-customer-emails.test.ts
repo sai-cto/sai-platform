@@ -27,6 +27,7 @@ import {
   loadCustomerEmail,
   refreshEmailStatuses,
   sendCustomerEmail,
+  sendingRule,
   type SendInput,
 } from '@/modules/hhmc/services/email/compose';
 import { USERS, ctxFor } from './helpers';
@@ -294,12 +295,22 @@ describe('Test mode and Live', () => {
     expect(mail.sent.map((m) => m.to)).toEqual([['ok@example.com']]);
   });
 
-  it('the pilot and demo sites never send', async () => {
-    const ctx = await manager();
-    const { estimate } = await signedJob(ctx);
+  it('the pilot site never sends from Live; its Test mode sends only to the test inbox', async () => {
     process.env.PILOT_MODE = 'true';
-    await expect(sendCustomerEmail(ctx, await input(ctx, 'estimate', estimate.id))).rejects.toThrow(/pilot/);
+    const live = await manager();
+    const { estimate } = await signedJob(live);
+    await expect(sendCustomerEmail(live, await input(live, 'estimate', estimate.id))).rejects.toThrow(/pilot/);
     expect(mail.sent).toHaveLength(0);
+    const test = await manager('sandbox');
+    const { estimate: e2 } = await signedJob(test);
+    await sendCustomerEmail(test, await input(test, 'estimate', e2.id, { to: 'real.customer@example.com' }));
+    expect(mail.sent.map((m) => m.to)).toEqual([[TEST_INBOX]]);
+  });
+
+  it('the demo site never sends', async () => {
+    process.env.DEMO_MODE = 'true';
+    const ctx = await manager('sandbox');
+    expect((await sendingRule(ctx)).mode).toBe('blocked');
   });
 });
 
