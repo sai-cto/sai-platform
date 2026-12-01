@@ -7,8 +7,10 @@
  * - Every event carries a text label and a symbol as well as its colour (never colour alone).
  * - The legend's items show or hide a kind: plain links, the state is in the URL
  *   (?view=month&date=2026-11-01&hide=estimate,invoice).
- * - Each day still shows crew and truck capacity against what is booked, and can be marked
- *   sold out (ref §3.12, §3.13). A booked job day reads "time · customer · M:crew / T:trucks".
+ * - Each day shows the trucks booked against the trucks available (managers' feedback round 2:
+ *   the crew count was not useful and is gone; the truck count is set in Settings or by the
+ *   trucks list) and can be marked sold out, from the month view too (ref §3.12, §3.13).
+ *   A booked job day reads "time · customer · N trucks".
  */
 import Link from 'next/link';
 import type { PortalPageProps } from '@/core/modules/contract';
@@ -80,13 +82,10 @@ const KIND_LOOK: Record<CalendarKind, { chip: string; sub: string; symbol: strin
   booked: { chip: 'border-emerald-600 bg-emerald-50 text-emerald-950 hover:bg-emerald-100', sub: 'text-emerald-800', symbol: '■', short: 'Move' },
 };
 
-function Capacity({ day, crew, trucks }: { day: ScheduleDay; crew: number; trucks: number }) {
-  const overCrew = day.crewBooked > crew;
+function Capacity({ day, trucks }: { day: ScheduleDay; trucks: number }) {
   const overTrucks = day.trucksBooked > trucks;
   return (
-    <span className="text-[11px] text-zinc-600 tabular-nums">
-      <span className={cn(overCrew && 'font-semibold text-red-700')}>{`Crew ${day.crewBooked}/${crew}`}</span>
-      {' · '}
+    <span className="text-xs text-zinc-700 tabular-nums">
       <span className={cn(overTrucks && 'font-semibold text-red-700')}>{`Trucks ${day.trucksBooked}/${trucks}`}</span>
     </span>
   );
@@ -94,7 +93,7 @@ function Capacity({ day, crew, trucks }: { day: ScheduleDay; crew: number; truck
 
 /** The two lines of an event: what and who, then the detail for its kind. */
 function eventText(e: CalendarEvent, tz: string): { main: string; detail: string } {
-  return { main: `${formatTime(e.startsAt, tz)} · ${e.customerName}`, detail: `M:${e.crewSize} / T:${e.trucks} · ${e.jobNumber}` };
+  return { main: `${formatTime(e.startsAt, tz)} · ${e.customerName}`, detail: `${e.trucks} truck${e.trucks === 1 ? '' : 's'} · ${e.jobNumber}` };
 }
 
 export async function SchedulePage({ ctx, searchParams, basePath }: PortalPageProps) {
@@ -143,13 +142,13 @@ export async function SchedulePage({ ctx, searchParams, basePath }: PortalPagePr
       </Link>
     );
   };
-  const capacity = (s: ScheduleDay | null) => (s && schedule ? <Capacity day={s} crew={schedule.crewCapacity} trucks={schedule.truckCapacity} /> : null);
+  const capacity = (s: ScheduleDay | null) => (s && schedule ? <Capacity day={s} trucks={schedule.truckCapacity} /> : null);
 
   return (
     <>
       <PageHeader
         title="Calendar"
-        description={`Booked moves, estimates, work requests and invoices due.${schedule ? ` Capacity: ${schedule.crewCapacity} movers and ${schedule.truckCapacity} trucks a day.` : ''}`}
+        description={`Booked moves, estimates, work requests and invoices due.${schedule ? ` ${schedule.truckCapacity} trucks a day (Settings).` : ''}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <nav aria-label="Calendar view" className="flex rounded-md border border-zinc-300 bg-white p-0.5">
@@ -198,6 +197,16 @@ export async function SchedulePage({ ctx, searchParams, basePath }: PortalPagePr
         </ul>
       </nav>
 
+      {view === 'month' && canBlock && schedule ? (
+        <div className="mb-3 rounded-lg border border-red-200 bg-red-50/60 p-3" data-testid="month-sold-out">
+          <ActionForm action={soldOutAction.bind(null, ctx.business.slug, ctx.environment)} submitLabel="Mark sold out" submitVariant="danger" className="grid items-end gap-2 space-y-0 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+            <Field label="Date to close to bookings" htmlFor="so-month-date">
+              <input id="so-month-date" name="date" type="date" required min={today} defaultValue={thisMonth === today.slice(0, 7) ? today : `${thisMonth}-01`} className={inputClass} />
+            </Field>
+            <Field label="Reason (optional)" htmlFor="so-month-reason"><input id="so-month-reason" name="reason" placeholder="Sold out" className={inputClass} /></Field>
+          </ActionForm>
+        </div>
+      ) : null}
       {view === 'month' ? (
         <>
           <div className="hidden overflow-hidden rounded-lg border border-zinc-200 bg-white md:block">
@@ -211,6 +220,9 @@ export async function SchedulePage({ ctx, searchParams, basePath }: PortalPagePr
                     <Link href={link('day', d.date)} aria-label={formatWeekday(d.date)} className={cn('text-xs', d.date === today ? 'rounded-full bg-zinc-900 px-1.5 text-white' : 'text-zinc-700 hover:underline')}>{Number(d.date.slice(8))}</Link>
                     {d.schedule?.soldOut ? <Badge tone="red">Sold out</Badge> : null}
                   </div>
+                  {canBlock && d.schedule?.soldOut ? (
+                    <ConfirmButton action={unSoldOutAction.bind(null, ctx.business.slug, ctx.environment, d.schedule.soldOut.id)} variant="ghost">Open again</ConfirmButton>
+                  ) : null}
                   {d.events.map(event)}
                   {d.schedule?.entries.length ? capacity(d.schedule) : null}
                 </div>
@@ -269,7 +281,7 @@ export async function SchedulePage({ ctx, searchParams, basePath }: PortalPagePr
           {days.length === 0 ? <EmptyState title="Nothing in this range." /> : null}
         </div>
       )}
-      {canBlock && view !== 'day' ? <p className="mt-3 text-xs text-zinc-600">To mark a date sold out, open it in the Day view.</p> : null}
+      {canBlock && view === 'week' ? <p className="mt-3 text-sm text-zinc-600">To mark a date sold out, use the Month view or open the day.</p> : null}
     </>
   );
 }
