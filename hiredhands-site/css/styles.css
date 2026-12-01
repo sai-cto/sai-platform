@@ -1376,3 +1376,39 @@ address {
   font-size: 0.75rem;
   color: var(--gray-600);
 }
+
+/* Customer reviews on the home page (managers' feedback round 2). Real reviews only, copied
+   word for word; never write or edit one. */
+.reviews-banner {
+  background: linear-gradient(180deg, #fff7ee 0%, var(--gray-0) 100%);
+}
+
+.review figure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  height: 100%;
+}
+
+.review-stars {
+  margin: 0;
+  color: var(--orange-ink);
+  font-size: var(--text-lg);
+  letter-spacing: 0.1em;
+}
+
+.review blockquote {
+  flex: 1;
+  margin: 0;
+}
+
+.review figcaption {
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.reviews-banner .btn-group {
+  margin-top: var(--space-4);
+  justify-content: center;
+}

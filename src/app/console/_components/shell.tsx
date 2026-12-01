@@ -195,7 +195,7 @@ function SidebarContent({
         </div>
       </nav>
         {moreBelow ? (
-          <div aria-hidden="true" data-testid="sidebar-more" className="pointer-events-none absolute inset-x-0 bottom-0 flex h-10 items-end justify-center bg-gradient-to-t from-zinc-50 to-transparent pb-1 text-xs text-zinc-500">
+          <div aria-hidden="true" data-testid="sidebar-more" className="pointer-events-none absolute inset-x-0 bottom-0 flex h-10 items-end justify-end bg-gradient-to-t from-zinc-50 via-zinc-50/80 to-transparent pr-3 pb-1 text-xs text-zinc-500">
             More ↓
           </div>
         ) : null}
