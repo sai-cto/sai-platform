@@ -8,19 +8,10 @@ import { createRecord } from '@/core/records/records';
 import { catalogItemEntity, templateEntity } from '../entities';
 import { P } from '../permissions';
 import { hhmcCatalogItems, type CatalogCategory } from '../schema';
-import { parseMoney, type SectionKey } from './pricing';
+import { parseMoney } from './pricing';
 
-/** Cost categories (the managers' dropdowns) and the estimate section each lands in. */
-export const CATEGORY_SECTIONS: Record<CatalogCategory, SectionKey> = {
-  'Move Charges': 'transportation_labor',
-  Equipment: 'transportation_labor',
-  'Packing Materials': 'packing_materials',
-  'Packing Labor': 'packing_labor',
-  Crating: 'crating',
-  'Additional Services': 'additional_services',
-  'Storage Charges': 'storage',
-  Valuation: 'valuation',
-};
+import { CATEGORY_SECTIONS } from '../charge-groups';
+export { CATEGORY_SECTIONS };
 export const CATEGORIES = Object.keys(CATEGORY_SECTIONS) as CatalogCategory[];
 export const UNITS = ['hour', 'day', 'mile', 'each', 'lb', 'month', 'flat'] as const;
 

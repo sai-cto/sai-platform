@@ -31,13 +31,14 @@ import { optionalText, parse } from './input';
 import { formatRoute, routeStops, routeThrough, type Route } from './maps';
 import { loadJob, trucksOf } from './common';
 import { parseQty, type SectionKey } from './pricing';
-import { editableQuote, quoteLines } from './quote';
+import { editableQuote, quoteLines, syncMileageLines } from './quote';
 import { refreshServiceType } from './jobs';
+import { sectionOfItem } from '../charge-groups';
 
 import { quoteEditable, TRUCK_SIZES, truckSizeOf, type TruckSize } from '../rules';
 export { TRUCK_SIZES, type TruckSize };
 
-export type CatalogRow = { id: string; name: string; section: SectionKey; unit: string; rateCents: number; isActive: boolean };
+export type CatalogRow = { id: string; name: string; section: SectionKey; category?: string | null; unit: string; rateCents: number; isActive: boolean };
 
 export type BuilderInput = {
   crewSize: number;
@@ -100,7 +101,7 @@ function find(catalog: CatalogRow[], name: string): CatalogRow {
 
 function line(item: CatalogRow, qtyHundredths: number, extra: Partial<BuiltLine> = {}): BuiltLine {
   return {
-    section: item.section,
+    section: sectionOfItem(item),
     catalogItemId: item.id,
     name: item.name,
     unit: item.unit,
@@ -233,7 +234,7 @@ export type BuilderForm = z.input<typeof builderForm>;
 
 async function activeCatalog(s: Scope): Promise<CatalogRow[]> {
   return s.db
-    .select({ id: hhmcCatalogItems.id, name: hhmcCatalogItems.name, section: hhmcCatalogItems.section, unit: hhmcCatalogItems.unit, rateCents: hhmcCatalogItems.rateCents, isActive: hhmcCatalogItems.isActive })
+    .select({ id: hhmcCatalogItems.id, name: hhmcCatalogItems.name, section: hhmcCatalogItems.section, category: hhmcCatalogItems.category, unit: hhmcCatalogItems.unit, rateCents: hhmcCatalogItems.rateCents, isActive: hhmcCatalogItems.isActive })
     .from(hhmcCatalogItems)
     .where(and(s.where(hhmcCatalogItems), eq(hhmcCatalogItems.isActive, true)))
     .orderBy(asc(hhmcCatalogItems.sortOrder));
@@ -363,6 +364,8 @@ export async function refreshMileage(ctx: BusinessContext, jobId: string, option
       routeStates: route.states ?? [],
       routeChecked: route.states !== null && route.states !== undefined,
     });
+    // The per-mile lines follow the route (only while the price is open).
+    if (await mileageChangeable(s, now)) await syncMileageLines(s, jobId, now.distanceTenths, route.distanceTenths);
     // The route may cross another state (Interstate) or be longer than a local move.
     await refreshServiceType(s, jobId);
     return { status: 'updated', route } as MileageResult;
@@ -408,6 +411,7 @@ export async function setMileageByHand(ctx: BusinessContext, jobId: string, inpu
     const before = formatRoute(job.distanceTenths, job.driveMinutes);
     const source = job.distanceSource === 'maps' ? ' (Google Maps)' : job.distanceSource === 'manual' ? ' (typed in)' : '';
     await updateRecord(s, jobEntity, jobId, { distanceTenths, driveMinutes, distanceSource: 'manual' });
+    await syncMileageLines(s, jobId, job.distanceTenths, distanceTenths);
     await createRecord(s, noteEntity, {
       jobId,
       kind: 'note',

@@ -13,7 +13,7 @@ import type { SectionKey } from './services/pricing';
 type Item = { name: string; category: CatalogCategory; section: SectionKey; unit: string; rateCents: number; isDefaultForLocal?: boolean };
 
 const MOVE: Pick<Item, 'category' | 'section'> = { category: 'Move Charges', section: 'transportation_labor' };
-const EQUIP: Pick<Item, 'category' | 'section'> = { category: 'Equipment', section: 'transportation_labor' };
+const EQUIP: Pick<Item, 'category' | 'section'> = { category: 'Equipment', section: 'equipment' };
 const PACK: Pick<Item, 'category' | 'section'> = { category: 'Packing Materials', section: 'packing_materials' };
 
 // prettier-ignore

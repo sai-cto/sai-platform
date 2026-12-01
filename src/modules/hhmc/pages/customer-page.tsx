@@ -73,7 +73,7 @@ function Prices({ e }: { e: typeof hhmcEstimates.$inferSelect }) {
   return (
     <dl className="space-y-1 text-sm tabular-nums">
       {SECTIONS.filter((sec) => s.lines.some((l) => l.section === sec.key)).map((sec) => (
-        <div key={sec.key} className="flex justify-between"><dt>{sec.label}</dt><dd>{formatMoney(s.sections[sec.key])}</dd></div>
+        <div key={sec.key} className="flex justify-between"><dt>{sec.label}</dt><dd>{formatMoney(s.sections[sec.key] ?? 0)}</dd></div>
       ))}
       <div className="flex justify-between border-t border-zinc-200 pt-1"><dt>Subtotal</dt><dd>{formatMoney(e.subtotalCents)}</dd></div>
       {s.serviceTaxOn ? <div className="flex justify-between"><dt>{`Service tax ${pct(s.serviceTaxBp)}`}</dt><dd>{formatMoney(e.serviceTaxCents)}</dd></div> : null}

@@ -6,6 +6,7 @@
 import type { Scope } from '../../src/core/db/scope';
 import { hhmcAutomationRules, hhmcCatalogItems, hhmcDiscounts, hhmcTemplates } from '../../src/modules/hhmc/schema';
 import type { NPricing } from './settings-pricing';
+import { sectionOfItem } from '../../src/modules/hhmc/charge-groups';
 
 const money = (c: number) => `$${(c / 100).toFixed(2)}`;
 
@@ -20,7 +21,7 @@ export async function pricingReport(s: Scope, p: NPricing): Promise<{ markdown: 
   const rows: string[] = [];
   for (const want of p.catalog) {
     const have = catalog.find((c) => c.name === want.name && c.isActive);
-    const ok = have && have.rateCents === want.rateCents && have.unit === want.unit && have.section === want.section;
+    const ok = have && have.rateCents === want.rateCents && have.unit === want.unit && sectionOfItem(have) === want.section;
     rows.push(`| ${want.name} | ${money(want.rateCents)} / ${want.unit} | ${have ? `${money(have.rateCents)} / ${have.unit}` : 'missing'} | ${ok ? 'match' : '**differs**'} |`);
     if (!ok) gaps.push(`Line item "${want.name}": Movegistics ${money(want.rateCents)}/${want.unit}, SAI ${have ? `${money(have.rateCents)}/${have.unit}` : 'missing'}.`);
   }
