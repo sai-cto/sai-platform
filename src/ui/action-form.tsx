@@ -51,6 +51,9 @@ export function ActionForm({
     if (!state?.ok) return;
     if (resetOnSuccess) formRef.current?.reset();
     onSuccessRef.current?.();
+    // Lets a surrounding dialog close itself (DialogButton) without passing a callback down
+    // from a server component.
+    formRef.current?.dispatchEvent(new CustomEvent('action-form:success', { bubbles: true }));
   }, [state, resetOnSuccess]);
 
   // The form is submitted from this handler rather than through the form's "action"

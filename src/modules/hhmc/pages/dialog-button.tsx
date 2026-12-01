@@ -1,12 +1,12 @@
 'use client';
 
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Button, type ButtonProps } from '@/ui/button';
 
 /**
  * A button that opens a dialog holding a form (managers' feedback round 2: "Edit" inside the
  * Quote section, and "Make estimate" with who is sending it). The form inside shows its own
- * "Saved" message; Close or Esc shuts the dialog.
+ * "Saved" message; saving closes the dialog, and so do Close and Esc.
  */
 export function DialogButton({
   label,
@@ -27,6 +27,14 @@ export function DialogButton({
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  // A form inside that saved successfully closes the dialog; its message shows on the page.
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    const close = () => element.close();
+    element.addEventListener('action-form:success', close);
+    return () => element.removeEventListener('action-form:success', close);
+  }, []);
   const titleId = `${testId ?? label.replace(/\W+/g, '-').toLowerCase()}-title`;
   return (
     <>

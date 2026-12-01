@@ -36,8 +36,8 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(page.getByText('Request', { exact: true }).first()).toBeVisible();
 
   // Quote: the default 16' truck is there; add 2 Men × 2.5 h. The total updates while typing.
-  await page.getByLabel('Item', { exact: true }).selectOption({ label: '2 Men · $195.00/hour' });
-  await page.getByLabel('Qty (hour)').fill('2.5');
+  await page.locator('#ql-item').selectOption({ label: '2 Men · $195.00/hour' });
+  await page.locator('#ql-qty').fill('2.5');
   await expect(page.getByTestId('quote-total')).toHaveText('$682.50');
   await expect(page.getByTestId('quote-card-total')).toHaveText('$709.80');
   await page.getByRole('button', { name: 'Add line' }).click();
@@ -46,8 +46,12 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(page.getByText('$136.50 + $5.46 = $141.96')).toBeVisible();
 
   // Make the estimate (no email goes out), then copy the customer's link.
-  await page.getByRole('button', { name: 'Make estimate' }).click();
-  await confirm(page, 'Make estimate');
+  // "Make estimate" asks who is sending it (default: the signed-in manager).
+  await page.getByTestId('make-estimate').click();
+  const makeDialog = page.getByRole('dialog', { name: 'Make the estimate?' });
+  await expect(makeDialog.getByLabel('Sent by')).toBeVisible();
+  await makeDialog.getByRole('button', { name: 'Make estimate', exact: true }).click();
+  await expect(makeDialog).toBeHidden();
   await expect(page.getByText('Estimate sent', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Copy link' }).click();
   const link = await page.getByLabel('Customer link').inputValue();

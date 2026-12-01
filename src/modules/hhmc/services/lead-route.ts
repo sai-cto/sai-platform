@@ -36,6 +36,12 @@ export async function refreshLeadRoute(ctx: BusinessContext, leadId: string, opt
     if (options.force) throw new ValidationError(message);
     return null;
   };
+  // After an address change the stored miles belong to the old addresses: clear them whenever
+  // the new route cannot be found, whatever the reason.
+  const failAfterChange = async (message: string) => {
+    if (options.addressesChanged && lead.distanceTenths !== null) await withScope(ctx, P.leadsWrite, (s) => updateRecord(s, leadEntity, leadId, { distanceTenths: null, driveMinutes: null }));
+    return fail(message);
+  };
   if (lead.status === 'converted') return fail('This lead is now a work request: its route is on the work request.');
   if (!options.force && lead.distanceTenths !== null && !options.addressesChanged) return null;
   if (stops.length < 2) {
@@ -44,11 +50,10 @@ export async function refreshLeadRoute(ctx: BusinessContext, leadId: string, opt
     return fail('Enter both addresses on the lead first.');
   }
   const route = await routeThrough(stops, { states: false });
-  if (route === 'not_configured') return fail('Automatic mileage is not set up yet (no Google Maps key).');
-  if (!route) return fail('Google Maps could not find a driving route between those addresses. Check them.');
+  if (route === 'not_configured') return failAfterChange('Automatic mileage is not set up yet (no Google Maps key).');
+  if (!route) return failAfterChange('Google Maps could not find a driving route between those addresses. Check them.');
   if ('unmatched' in route) {
-    if (options.addressesChanged && lead.distanceTenths !== null) await withScope(ctx, P.leadsWrite, (s) => updateRecord(s, leadEntity, leadId, { distanceTenths: null, driveMinutes: null }));
-    return fail(unmatchedMessage(route).replace(' Or a manager can enter the miles by hand.', '').replace(', or a manager can enter the miles by hand.', '.'));
+    return failAfterChange(unmatchedMessage(route).replace(' Or a manager can enter the miles by hand.', '').replace(', or a manager can enter the miles by hand.', '.'));
   }
   return withScope(ctx, P.leadsWrite, async (s) => {
     const now = await loadLead(s, leadId);
