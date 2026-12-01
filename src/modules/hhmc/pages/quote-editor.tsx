@@ -7,6 +7,7 @@
  */
 import { useState } from 'react';
 import { ActionForm, type ActionResult } from '@/ui/action-form';
+import { cn } from '@/ui/cn';
 import { ConfirmButton } from '@/ui/confirm-button';
 import { Field, inputClass } from '@/ui/layout';
 import {
@@ -136,8 +137,9 @@ export function QuoteEditor({
               setDiscount('');
             }}
           >
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
-              <Field label="Charge type" htmlFor="ql-group">
+            {/* Three rows so nothing is cut off: what to add, (your own line: its name and section), then how much. */}
+            <div className="grid gap-3 sm:grid-cols-12">
+              <Field label="Charge type" htmlFor="ql-group" className="sm:col-span-5">
                 <select
                   id="ql-group"
                   value={group}
@@ -154,7 +156,7 @@ export function QuoteEditor({
                   ))}
                 </select>
               </Field>
-              <Field label="Item" htmlFor="ql-item" className="lg:col-span-2">
+              <Field label="Item" htmlFor="ql-item" className="sm:col-span-7">
                 <select id="ql-item" name="catalogItemId" value={itemId} onChange={(e) => setItemId(e.target.value)} className={inputClass}>
                   <option value="">Type my own…</option>
                   {groupItems.map((c) => (
@@ -166,24 +168,24 @@ export function QuoteEditor({
                 <input type="hidden" name="section" value={item.section} />
               ) : (
                 <>
-                  <Field label="Name" htmlFor="ql-name"><input id="ql-name" name="name" className={inputClass} /></Field>
-                  <Field label="Section" htmlFor="ql-section">
+                  <Field label="Name" htmlFor="ql-name" className="sm:col-span-7"><input id="ql-name" name="name" placeholder="What the customer sees on the estimate" className={inputClass} /></Field>
+                  <Field label="Section" htmlFor="ql-section" className="sm:col-span-5">
                     <select id="ql-section" name="section" value={section} onChange={(e) => setSection(e.target.value as SectionKey)} className={inputClass}>
                       {SECTIONS.map((sec) => <option key={sec.key} value={sec.key}>{sec.label}</option>)}
                     </select>
                   </Field>
                 </>
               )}
-              <Field label={`Qty${item ? ` (${item.unit})` : ''}`} htmlFor="ql-qty"><input id="ql-qty" name="qty" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="2.5" className={inputClass} /></Field>
-              <Field label="Rate ($)" htmlFor="ql-rate"><input id="ql-rate" name="rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder={item ? (item.rateCents / 100).toFixed(2) : '195'} className={inputClass} /></Field>
-              <Field label="Discount" htmlFor="ql-dtype">
-                <div className="flex gap-1">
-                  <select id="ql-dtype" name="discountType" value={discountType} onChange={(e) => setDiscountType(e.target.value)} className={inputClass} aria-label="Discount type">
+              <Field label={`Qty${item ? ` (${item.unit})` : ''}`} htmlFor="ql-qty" className="sm:col-span-3"><input id="ql-qty" name="qty" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="2.5" className={inputClass} /></Field>
+              <Field label="Rate ($)" htmlFor="ql-rate" className="sm:col-span-3"><input id="ql-rate" name="rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder={item ? (item.rateCents / 100).toFixed(2) : '195'} className={inputClass} /></Field>
+              <Field label="Discount" htmlFor="ql-dtype" className="sm:col-span-6">
+                <div className="flex gap-2">
+                  <select id="ql-dtype" name="discountType" value={discountType} onChange={(e) => setDiscountType(e.target.value)} className={cn(inputClass, 'w-28 shrink-0')} aria-label="Discount type">
                     <option value="">None</option>
                     <option value="percent">%</option>
                     <option value="amount">$</option>
                   </select>
-                  {discountType ? <input name="discount" aria-label="Discount amount" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} className={inputClass} /> : null}
+                  {discountType ? <input name="discount" aria-label="Discount amount" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder={discountType === 'percent' ? '10' : '25.00'} className={inputClass} /> : null}
                 </div>
               </Field>
             </div>

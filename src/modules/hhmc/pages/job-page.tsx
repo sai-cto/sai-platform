@@ -71,6 +71,7 @@ const emailLinkClass = 'inline-flex min-h-11 items-center text-xs font-medium te
 export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   const data = await jobPage(ctx, params.id);
   const { job, customer, quote, estimates, liveEstimate, days, booked, invoices, notes, queue, emailLog, source } = data;
+  const liveQueue = queue.filter((q) => q.status !== 'cancelled');
   const depositPaid = data.depositPaid;
   const activity = await jobActivity(ctx, job.id, [...estimates.map((e) => e.id), ...(invoices ?? []).map((i) => i.id)]);
   const slug = ctx.business.slug;
@@ -594,22 +595,27 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
 
           <Card title="Emails">
             <p className="mb-2 text-xs text-zinc-500">{settings.automaticCustomerEmails ? 'Automatic customer emails are ON (Settings).' : 'Automatic customer emails are off: customers are emailed only when a manager presses Send.'}</p>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Automatic emails</h3>
-            {queue.length === 0 ? (
-              <p className="text-sm text-zinc-500">No automatic emails.</p>
-            ) : (
-              <ul className="space-y-1 text-sm">
-                {queue.map((q) => (
-                  <li key={q.id}>
-                    {q.ruleName}
-                    <span className="block text-xs text-zinc-500">{q.status === 'queued' ? `Due ${formatDateTime(q.dueAt)}` : q.status === 'sent' ? `Sent ${formatDateTime(q.sentAt)}` : `${q.status}: ${q.cancelledReason ?? ''}`}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {/* Automatic emails are off by default: then the list (old, cancelled test entries) is hidden. */}
+            {settings.automaticCustomerEmails ? (
+              <>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Automatic emails</h3>
+                {liveQueue.length === 0 ? (
+                  <p className="text-sm text-zinc-500">No automatic emails.</p>
+                ) : (
+                  <ul className="space-y-1 text-sm">
+                    {liveQueue.map((q) => (
+                      <li key={q.id}>
+                        {q.ruleName}
+                        <span className="block text-xs text-zinc-500">{q.status === 'queued' ? `Due ${formatDateTime(q.dueAt)}` : q.status === 'sent' ? `Sent ${formatDateTime(q.sentAt)}` : `${q.status}: ${q.cancelledReason ?? ''}`}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : null}
             {emailLog ? (
               <>
-                <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-zinc-500">Emails sent</h3>
+                <h3 className={`${settings.automaticCustomerEmails ? 'mt-3 ' : ''}text-xs font-semibold uppercase tracking-wide text-zinc-500`}>Emails sent</h3>
                 {emailLog.length === 0 ? (
                   <p className="text-sm text-zinc-500">None yet.</p>
                 ) : (

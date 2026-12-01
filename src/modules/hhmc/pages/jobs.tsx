@@ -1,5 +1,6 @@
 /** Work requests (jobs): the list and a new one. The Job page itself is job-page.tsx. */
 import Link from 'next/link';
+import { cn } from '@/ui/cn';
 import { listCustomers } from '@/core/customers/customers';
 import type { PortalPageProps } from '@/core/modules/contract';
 import { can } from '@/core/rbac/permissions';
@@ -20,7 +21,8 @@ import { contactPage } from '../services/directory';
 import { JOBS_PAGE_SIZE, listJobs } from '../services/jobs';
 import { Check, Select, StageBadge, formatDay, hrefWith } from './parts';
 
-export const areaClass = `${inputClass} h-auto py-1.5`;
+/** Text boxes grow to their `rows` (the shared input style fixes the height of one-line boxes). */
+export const areaClass = cn(inputClass, 'h-auto py-1.5 sm:h-auto');
 
 export async function JobsPage({ ctx, searchParams, basePath }: PortalPageProps) {
   const choices = ['open', 'all', ...STAGES] as const;
