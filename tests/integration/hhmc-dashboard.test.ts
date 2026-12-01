@@ -252,7 +252,9 @@ describe('dashboard: every number opens the records behind it', () => {
     }));
     expect(r.leads.leads).toBe(r.summary.leads!.count);
     expect(r.leads.converted).toBe(r.summary.leads!.converted);
-    expect(r.funnel).toEqual(r.summary.estimates);
+    // The dashboard also counts the work requests the sent versions belong to; the widget does not.
+    const { sent, viewed, signed } = r.summary.estimates;
+    expect(r.funnel).toEqual({ sent, viewed, signed });
     expect(r.invoices.openCents).toBe(r.summary.open!.cents);
     expect(r.invoices.pastDueCents).toBe(r.summary.pastDue!.cents);
     expect(r.invoices.pastDueCount).toBe(r.summary.pastDue!.count);

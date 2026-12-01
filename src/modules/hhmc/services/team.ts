@@ -3,7 +3,7 @@
  * feedback round 2, #12: "choose who is sending an estimate or converting a lead"). The choice is
  * a label on the record; the activity log still records who actually pressed the button.
  */
-import { activeMemberNames } from '@/core/people/memberships';
+import { activeMemberNames } from '@/core/people/member-names';
 import { ValidationError } from '@/core/errors';
 import type { BusinessContext } from '@/core/tenancy/context';
 
