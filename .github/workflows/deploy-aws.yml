@@ -51,10 +51,45 @@ jobs:
           aws ecs update-express-gateway-service --service-arn "$ARN" \
             --primary-container file://next.json --query 'service.status.statusCode' --output text
           rm -f container.json next.json
+      # A normal rollout here takes 9–10 minutes (new tasks pass the load balancer's health checks,
+      # then the old ones drain). AWS's built-in `aws ecs wait services-stable` gives up after
+      # exactly 10 minutes, so it failed deploys that were fine. This waits up to 30 minutes, stops
+      # at once if ECS marks the rollout failed, and checks the new image is the one running.
       - name: Wait until the new version is serving
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/sai-console:${{ github.sha }}
         run: |
           ARN="arn:aws:ecs:$AWS_REGION:$AWS_ACCOUNT_ID:service/default/sai-console"
-          aws ecs wait services-stable --cluster default --services sai-console
+          deadline=$((SECONDS + 1800))
+          while :; do
+            svc=$(aws ecs describe-services --cluster default --services sai-console \
+              --query 'services[0]' --output json)
+            state=$(jq -r '.deployments[] | select(.status=="PRIMARY") | .rolloutState' <<<"$svc")
+            count=$(jq '.deployments | length' <<<"$svc")
+            running=$(jq '.runningCount' <<<"$svc")
+            desired=$(jq '.desiredCount' <<<"$svc")
+            echo "$(date -u +%H:%M:%S) rollout=$state deployments=$count running=$running/$desired"
+            if [ "$state" = FAILED ]; then
+              jq -r '.deployments[] | select(.status=="PRIMARY") | .rolloutStateReason' <<<"$svc"
+              jq -r '.events[:5][] | .message' <<<"$svc"
+              exit 1
+            fi
+            if [ "$state" = COMPLETED ] && [ "$count" = 1 ] && [ "$running" = "$desired" ]; then break; fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "Still rolling out after 30 minutes. Latest ECS events:"
+              jq -r '.events[:5][] | .message' <<<"$svc"
+              exit 1
+            fi
+            sleep 20
+          done
+          TASKDEF=$(jq -r '.deployments[] | select(.status=="PRIMARY") | .taskDefinition' <<<"$svc")
+          IMAGES=$(aws ecs describe-task-definition --task-definition "$TASKDEF" \
+            --query 'taskDefinition.containerDefinitions[].image' --output text | tr '\t' '\n')
+          echo "Serving $TASKDEF:"; echo "$IMAGES"
+          if ! grep -qxF "$IMAGE" <<<"$IMAGES"; then
+            echo "Expected $IMAGE (a newer deploy may have replaced it)"
+            exit 1
+          fi
           URL=$(aws ecs describe-express-gateway-service --service-arn "$ARN" \
             --query 'service.activeConfigurations[0].ingressPaths[0].endpoint' --output text)
           curl -fsS --retry 10 --retry-delay 15 --retry-all-errors "https://${URL#https://}/api/health"
