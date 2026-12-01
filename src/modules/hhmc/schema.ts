@@ -171,6 +171,11 @@ export const hhmcJobs = tenantTable(
     coordinators: text('coordinators').array().$type<string[]>().notNull().default(sql`'{}'::text[]`),
     rating: text('rating').$type<Rating>(),
     automationOptIn: boolean('automation_opt_in').notNull().default(true),
+    /**
+     * The calendar invites sent for this move (one event per job day, on the hiredhands@
+     * calendar, the customer invited). Written only by services/email/booking-invites.ts.
+     */
+    calendarInvites: jsonb('calendar_invites').$type<CalendarInvite[]>().notNull().default(sql`'[]'::jsonb`),
     /** Copied from the lead (or set by staff) so revenue can be counted by source. */
     source: text('source').$type<LeadSource>().notNull().default('Other'),
     sourceDetail: text('source_detail'),
@@ -614,7 +619,9 @@ export const hhmcPaymentMethods = tenantTable(
 
 // ---------------------------------------------------------------- customer emails (sent by a manager)
 
-export type CustomerEmailKind = 'estimate' | 'invoice';
+export type CustomerEmailKind = 'estimate' | 'invoice' | 'booking' | 'calendar';
+/** One move day's event on the hiredhands@ calendar, as last sent to the customer. */
+export type CalendarInvite = { jobDayId: string; eventId: string; start: string; end: string; location: string; attendees: string[]; testMode: boolean; cancelled: boolean };
 /**
  * sending: handed to the mail provider, no answer yet (if it stays here, the send was cut off:
  * it is shown as "not confirmed", never as sent). sent: the provider accepted it. bounced: the
@@ -670,6 +677,6 @@ export const hhmcCustomerEmails = tenantTable(
     uniqueIndex('hhmc_customer_emails_attempt').on(t.businessId, t.environment, t.attemptKey),
     index('hhmc_customer_emails_job_idx').on(t.businessId, t.jobId),
     index('hhmc_customer_emails_customer_idx').on(t.businessId, t.customerId),
-    check('hhmc_customer_emails_kind', sql`${t.kind} in ('estimate', 'invoice')`),
+    check('hhmc_customer_emails_kind', sql`${t.kind} in ('estimate', 'invoice', 'booking', 'calendar')`),
   ],
 );

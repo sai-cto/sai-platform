@@ -184,10 +184,10 @@ export const hhmcModule = defineModule({
   ],
 
   // The estimate and invoice PDFs opened from the email preview, before anything is sent:
-  // email-preview/<estimate|invoice>/<id>/<estimate|invoice|terms>.pdf
+  // email-preview/<estimate|invoice|booking>/<id>/<estimate|invoice|terms>.pdf
   staffFiles: async (ctx, name) => {
-    const m = /^email-preview\/(estimate|invoice)\/([0-9a-f-]{36})\/(estimate|invoice|terms)\.pdf$/.exec(name);
-    return m ? draftAttachment(ctx, m[1] as 'estimate' | 'invoice', m[2], m[3]) : null;
+    const m = /^email-preview\/(estimate|invoice|booking)\/([0-9a-f-]{36})\/(estimate|invoice|terms)\.pdf$/.exec(name);
+    return m ? draftAttachment(ctx, m[1] as 'estimate' | 'invoice' | 'booking', m[2], m[3]) : null;
   },
 
   settings: { schema: settingsSchema, defaults: settingsDefaults, fields: settingsFields },

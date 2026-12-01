@@ -116,6 +116,13 @@ Push to `main`. GitHub Actions builds the image, pushes it to ECR and updates th
 uploads `hiredhands-site/` to S3 and clears CloudFront's cache. GitHub signs in to AWS with a
 short-lived OIDC token; the role `sai-github-deploy` only accepts `main` of `sai-cto/sai-platform`.
 
+A deploy of the console takes about 12–13 minutes: about 2 to build and push the image, and about
+10 for ECS to start the new version, check it is healthy and drain the old one. The workflow
+waits up to 30 minutes, fails at once if ECS reports the rollout failed, checks the running image
+is the one just pushed, then calls `/api/health` over HTTPS. (Until December 2026 it used AWS's
+`aws ecs wait services-stable`, which gives up after exactly 10 minutes, so a normal rollout
+sometimes went red.)
+
 To change the infrastructure, edit `infra/aws/console.yaml` and run `scripts/aws/stack.sh`.
 
 ## Backups and restores

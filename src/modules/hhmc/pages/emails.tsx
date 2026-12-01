@@ -15,7 +15,7 @@ import { Card, EmptyState, PageHeader, Table, Td, Th } from '@/ui/layout';
 import { refreshEmailStatusesAction, sendCustomerEmailAction } from '../actions';
 import { CORE, P } from '../permissions';
 import type { hhmcCustomerEmails, CustomerEmailStatus } from '../schema';
-import { customerEmailsFor, emailDraft, loadCustomerEmail, type EmailKind } from '../services/email/compose';
+import { customerEmailsFor, emailDraft, isEmailKind, loadCustomerEmail, type EmailKind } from '../services/email/compose';
 import { mailFrom } from '../services/email/channel';
 import { EmailComposer } from './email-composer';
 
@@ -35,9 +35,14 @@ export function EmailStatusBadge({ status }: { status: CustomerEmailStatus }) {
 }
 
 const kindOf = (value: string | undefined): EmailKind => {
-  if (value === 'estimate' || value === 'invoice') return value;
+  if (isEmailKind(value)) return value;
   throw new NotFoundError();
 };
+const KIND_LABEL: Record<string, string> = { estimate: 'estimate', invoice: 'invoice', booking: 'booking confirmation', calendar: 'calendar invite' };
+const permissionOf = (kind: string) => (kind === 'estimate' ? P.estimatesWrite : kind === 'invoice' ? P.invoicesWrite : P.jobsWrite);
+/** The record a sent email is about (what Resend reopens). */
+const recordOf = (e: { kind: string; estimateId: string | null; invoiceId: string | null; jobId: string }) =>
+  e.kind === 'booking' ? e.jobId : e.kind === 'invoice' ? e.invoiceId : e.kind === 'estimate' ? e.estimateId : null;
 
 /** email/:kind/:id — the preview, with Send. ?resend=<email id> starts from that email. */
 export async function EmailPreviewPage({ ctx, params, searchParams, basePath }: PortalPageProps) {
@@ -45,12 +50,12 @@ export async function EmailPreviewPage({ ctx, params, searchParams, basePath }: 
   const draft = await emailDraft(ctx, kind, params.id, { resendOf: searchParams.resend });
   const slug = ctx.business.slug;
   const mode = ctx.environment;
-  const canSend = can(ctx, CORE.notificationsWrite) && can(ctx, kind === 'estimate' ? P.estimatesWrite : P.invoicesWrite);
+  const canSend = can(ctx, CORE.notificationsWrite) && can(ctx, permissionOf(kind));
   const fileBase = `/console/${slug}/${mode}/app-file/email-preview/${kind}/${params.id}`;
   return (
     <>
       <PageHeader
-        title={`${draft.resendOfId ? 'Resend' : 'Email'} ${kind} ${draft.title} to customer`}
+        title={`${draft.resendOfId ? 'Resend' : 'Email'} ${KIND_LABEL[kind]} ${draft.title} to customer`}
         description={<Link href={`${basePath}/jobs/${draft.jobId}`} className="hover:underline">← Back to the work request</Link>}
       />
       <Card>
@@ -59,11 +64,12 @@ export async function EmailPreviewPage({ ctx, params, searchParams, basePath }: 
           initial={{ to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body }}
           attachments={draft.attachments.map((a) => ({ name: a.name, href: `${fileBase}/${a.which}.pdf` }))}
           link={draft.link}
-          linkLabel={kind === 'estimate' ? "Customer's link (review, sign and pay the deposit)" : "Customer's link (pay the invoice by card)"}
+          linkLabel={kind === 'invoice' ? "Customer's link (pay the invoice by card)" : kind === 'booking' ? "Customer's link (their signed estimate and deposit)" : "Customer's link (review, sign and pay the deposit)"}
+          invites={draft.invites}
           testRedirect={draft.rule.mode === 'test' ? draft.rule.redirectTo : null}
           blocked={!canSend ? 'You do not have permission to send customer emails.' : draft.rule.mode === 'blocked' ? draft.rule.reason : null}
           from={mailFrom()}
-          kindLabel={kind}
+          kindLabel={KIND_LABEL[kind]}
           resendOfId={draft.resendOfId}
         />
       </Card>
@@ -76,8 +82,8 @@ export async function EmailViewPage({ ctx, params, basePath }: PortalPageProps) 
   const { email, customer, storedFileIds } = await loadCustomerEmail(ctx, params.id);
   const slug = ctx.business.slug;
   const mode = ctx.environment;
-  const recordId = email.estimateId ?? email.invoiceId;
-  const canResend = can(ctx, CORE.notificationsWrite) && can(ctx, email.kind === 'estimate' ? P.estimatesWrite : P.invoicesWrite);
+  const recordId = recordOf(email);
+  const canResend = can(ctx, CORE.notificationsWrite) && can(ctx, permissionOf(email.kind));
   return (
     <>
       <PageHeader
@@ -101,6 +107,9 @@ export async function EmailViewPage({ ctx, params, basePath }: PortalPageProps) 
         }
       />
       <Card>
+        {email.error && email.status === 'sent' ? (
+          <p role="alert" className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">{email.error}</p>
+        ) : null}
         {email.status === 'failed' || email.status === 'bounced' ? (
           <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="email-error">
             {email.status === 'failed' ? 'This email was NOT sent. ' : 'This email bounced: the customer did not get it. '}
@@ -132,7 +141,7 @@ export async function EmailViewPage({ ctx, params, basePath }: PortalPageProps) 
             </>
           ) : null}
           <dt className="text-zinc-500">Type</dt>
-          <dd className="capitalize">{email.kind}</dd>
+          <dd className="capitalize">{KIND_LABEL[email.kind] ?? email.kind}</dd>
           <dt className="text-zinc-500">Subject</dt>
           <dd>{email.subject}</dd>
           <dt className="text-zinc-500">Attachments</dt>
@@ -200,17 +209,17 @@ export async function EmailHistory({ ctx, basePath, jobId, customerId }: { ctx: 
                   {r.ccAddresses.length ? <span className="block text-xs text-zinc-500">{`CC ${r.ccAddresses.join(', ')}`}</span> : null}
                 </Td>
                 <Td className="max-w-64">{r.subject}</Td>
-                <Td className="capitalize">{r.kind}</Td>
+                <Td className="capitalize">{KIND_LABEL[r.kind] ?? r.kind}</Td>
                 <Td>
                   <EmailStatusBadge status={r.status} />
-                  {r.error && (r.status === 'failed' || r.status === 'bounced') ? <span className="mt-1 block max-w-56 text-xs text-red-700">{r.error}</span> : null}
+                  {r.error ? <span className="mt-1 block max-w-56 text-xs text-red-700">{r.error}</span> : null}
                 </Td>
                 <Td className="whitespace-nowrap">
                   <Link href={`${basePath}/emails/${r.id}`} className="inline-flex min-h-11 items-center underline sm:min-h-0">View email</Link>
-                  {(r.estimateId ?? r.invoiceId) ? (
+                  {recordOf(r) ? (
                     <>
                       {' · '}
-                      <Link href={`${basePath}/email/${r.kind}/${r.estimateId ?? r.invoiceId}?resend=${r.id}`} className="inline-flex min-h-11 items-center underline sm:min-h-0">Resend</Link>
+                      <Link href={`${basePath}/email/${r.kind}/${recordOf(r)}?resend=${r.id}`} className="inline-flex min-h-11 items-center underline sm:min-h-0">Resend</Link>
                     </>
                   ) : null}
                 </Td>

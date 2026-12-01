@@ -50,4 +50,16 @@ describe('Graph mail channel', () => {
     const reports = await graphMailChannel(config, f).check!([{ trackingId: message.trackingId, messageId: null, sentAt: new Date() }]);
     expect(reports.get(message.trackingId)?.status).toBe('bounced');
   });
+
+  it('creates the move day as an event on the mailbox calendar with the customer invited, and cancels it', async () => {
+    const { f, calls } = mockFetch((url) => (url.endsWith('/events') ? Response.json({ id: 'evt-1' }, { status: 201 }) : new Response(null, { status: 202 })));
+    const channel = graphMailChannel(config, f);
+    const event = { subject: 'Your move', html: '<p>Hi</p>', start: '2026-12-12T08:00:00', end: '2026-12-12T12:00:00', timeZone: 'America/New_York', location: '1 Test St', attendees: ['test.inbox@example.com'], trackingId: 'track-1' };
+    expect(await channel.calendar!.create(event)).toEqual({ ok: true, eventId: 'evt-1' });
+    const create = calls.find((c) => c.url.endsWith('/users/hiredhands%40studentagencies.com/events'))!;
+    const body = JSON.parse(String(create.init.body));
+    expect(body).toMatchObject({ start: { dateTime: '2026-12-12T08:00:00', timeZone: 'America/New_York' }, transactionId: 'track-1', attendees: [{ emailAddress: { address: 'test.inbox@example.com' }, type: 'required' }] });
+    expect(await channel.calendar!.cancel('evt-1', 'Cancelled')).toEqual({ ok: true });
+    expect(calls.some((c) => c.url.endsWith('/events/evt-1/cancel'))).toBe(true);
+  });
 });

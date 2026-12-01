@@ -15,6 +15,7 @@ never overwrites their changes.
 | --- | --- | --- | --- |
 | Work request › Estimates (and the page header) | **Email estimate to customer** | The estimate PDF, and the Terms & Conditions PDF | Review, sign and pay the deposit |
 | Work request › Invoices, and the Invoice page | **Email invoice to customer** | The invoice PDF | Pay by card (Stripe), while a balance is due |
+| Work request (a confirmed move) | **Email booking confirmation + calendar invite** | The signed estimate PDF | Their signed estimate and deposit |
 
 - The preview has To (the customer's email, editable), an optional CC, and the subject and body from
   the template (**Settings › Emails › Estimate and invoice emails**), all editable. Each attachment
@@ -35,6 +36,14 @@ never overwrites their changes.
   copy and bounce notices. Graph does not report delivery, so an accepted email stays "Sent" unless
   it bounces. Bounces are checked every 15 minutes (scheduled task `hhmc.email-status`) and with
   **Check status**. Code: `src/modules/hhmc/services/email/`.
+- **Calendar invites** (booking confirmation): one event per job day on the **hiredhands@ calendar**
+  with the customer invited, so Exchange sends the invitation from hiredhands@ (it works in Google
+  Calendar, Outlook and Apple Calendar) and the move shows on hiredhands@'s own calendar. Resending
+  the confirmation never invites twice. When the days change (reschedule, a day added or removed),
+  the Job days card says what changed and offers **Send updated calendar invite**; when the booking
+  is released or the job cancelled, **Send calendar cancellation**. Nothing is sent by the change
+  itself. Both are logged in the history as "calendar invite". Exchange role "Application
+  Calendars.ReadWrite", in the same hiredhands@-only scope. Code: `services/email/booking-invites.ts`.
 - **Test mode** sends ONLY to the test inbox (server setting `HHMC_TEST_EMAIL_TO`, the CTO's
   address; with none set, Test mode sends nothing), whatever is typed in To and CC, with "[TEST]" in the
   subject and a banner naming who it would have gone to. **Live** sends only when Settings ›
