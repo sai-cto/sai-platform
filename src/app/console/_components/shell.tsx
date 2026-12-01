@@ -68,7 +68,7 @@ function NavItem({
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-11 items-center gap-2.5 lg:h-8 rounded-md px-2 text-[13px] text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-zinc-900',
+        'flex h-11 items-center gap-2.5 lg:h-8 rounded-md px-2 text-sm text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-zinc-900',
         active && 'bg-zinc-200/80 font-medium text-zinc-900',
       )}
     >
@@ -129,7 +129,7 @@ function SidebarContent({
         <button
           type="button"
           onClick={onOpenPalette}
-          className="flex h-11 w-full items-center gap-2 rounded-md border border-zinc-200 bg-white px-2 text-left text-[13px] lg:h-8 text-zinc-500 hover:border-zinc-300 focus-visible:outline-2 focus-visible:outline-zinc-900"
+          className="flex h-11 w-full items-center gap-2 rounded-md border border-zinc-200 bg-white px-2 text-left text-sm lg:h-8 text-zinc-500 hover:border-zinc-300 focus-visible:outline-2 focus-visible:outline-zinc-900"
         >
           <Search className="size-3.5" aria-hidden="true" />
           <span className="flex-1">Search…</span>
@@ -149,7 +149,7 @@ function SidebarContent({
 
         {platform.length > 0 ? (
           <div data-testid="nav-platform">
-            <div className="px-2 pb-1 text-[11px] font-medium tracking-wide text-zinc-400 uppercase">
+            <div className="px-2 pb-1 text-xs font-medium tracking-wide text-zinc-400 uppercase">
               Platform
             </div>
             <div className="space-y-0.5">
@@ -161,7 +161,7 @@ function SidebarContent({
         ) : null}
 
         <div data-testid="nav-businesses">
-          <div className="px-2 pb-1 text-[11px] font-medium tracking-wide text-zinc-400 uppercase">
+          <div className="px-2 pb-1 text-xs font-medium tracking-wide text-zinc-400 uppercase">
             Businesses
           </div>
           <div className="space-y-0.5">
@@ -177,7 +177,7 @@ function SidebarContent({
                   aria-current={active ? 'page' : undefined}
                   title={b.name}
                   className={cn(
-                    'relative flex h-11 items-center gap-2.5 rounded-md px-2 text-[13px] lg:h-8 text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-zinc-900',
+                    'relative flex h-11 items-center gap-2.5 rounded-md px-2 text-sm lg:h-8 text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-zinc-900',
                     active && 'bg-zinc-200/80 font-medium text-zinc-900',
                   )}
                 >
@@ -195,7 +195,7 @@ function SidebarContent({
         </div>
       </nav>
         {moreBelow ? (
-          <div aria-hidden="true" data-testid="sidebar-more" className="pointer-events-none absolute inset-x-0 bottom-0 flex h-10 items-end justify-center bg-gradient-to-t from-zinc-50 to-transparent pb-1 text-[11px] text-zinc-500">
+          <div aria-hidden="true" data-testid="sidebar-more" className="pointer-events-none absolute inset-x-0 bottom-0 flex h-10 items-end justify-center bg-gradient-to-t from-zinc-50 to-transparent pb-1 text-xs text-zinc-500">
             More ↓
           </div>
         ) : null}
@@ -205,10 +205,10 @@ function SidebarContent({
         <InstallAppButton />
         <div className="flex items-center gap-2 px-1">
           <div className="min-w-0 flex-1">
-            <div data-testid="whoami" className="truncate text-[13px] font-medium text-zinc-900">
+            <div data-testid="whoami" className="truncate text-sm font-medium text-zinc-900">
               {user.name}
             </div>
-            <div data-testid="whoami-role" className="truncate text-[11px] text-zinc-500">
+            <div data-testid="whoami-role" className="truncate text-xs text-zinc-500">
               {user.roleLabel}
             </div>
           </div>
@@ -497,7 +497,7 @@ export function Shell({
                   <Command.Group
                     key={`hits:${group}`}
                     heading={group}
-                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-400 [&_[cmdk-group-heading]]:uppercase"
+                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-400 [&_[cmdk-group-heading]]:uppercase"
                   >
                     {hits
                       .filter((h) => h.group === group)
@@ -523,7 +523,7 @@ export function Shell({
                   <Command.Group
                     key={group}
                     heading={group}
-                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-400 [&_[cmdk-group-heading]]:uppercase"
+                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-400 [&_[cmdk-group-heading]]:uppercase"
                   >
                     {paletteItems
                       .filter((i) => i.group === group)

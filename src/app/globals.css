@@ -19,6 +19,14 @@
   --safe-left: env(safe-area-inset-left, 0px);
 }
 
+/* Managers' feedback round 2: larger text on screen (everything sized in rem grows with it).
+   Printed estimates and invoices keep their size. */
+@media screen {
+  html {
+    font-size: 106.25%;
+  }
+}
+
 body {
   @apply bg-neutral-50 text-neutral-900 antialiased;
   padding-top: var(--safe-top);

@@ -297,7 +297,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
           </Card>
 
           {canBook && job.stage === 'booked' ? (
-          <Card title="Reschedule" flush>
+          <Card title="Reschedule" tone="violet" flush>
               <Disclosure summary="Move every day to a new date" startOpen>
                 <ActionForm action={rescheduleJobAction.bind(null, slug, mode, job.id)} submitLabel="Reschedule">
                   <p className="text-sm text-zinc-600">{`Every day moves by the same number of days (now ${days.map((d) => formatDay(d.dayDate)).join(', ')}). Trucks are checked again for the new days.`}</p>
@@ -312,7 +312,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
           </Card>
           ) : null}
 
-          <Card title="Route and mileage" flush>
+          <Card title="Route and mileage" tone="sky" flush>
             <div className="flex flex-wrap items-start justify-between gap-3 p-4">
               <div className="min-w-0 space-y-1 text-sm">
                 <p className="text-2xl font-semibold tabular-nums" data-testid="route-miles">
@@ -376,7 +376,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             ) : null}
           </Card>
 
-          <Card title="Estimates" description="Frozen snapshots of the quote. Only one is ever in force." flush>
+          <Card title="Estimates" tone="violet" description="Frozen snapshots of the quote. Only one is ever in force." flush>
             {estimates.length === 0 ? (
               <EmptyState title="No estimate sent yet." />
             ) : (
@@ -435,7 +435,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             )}
           </Card>
 
-          <Card title="Job days" description="Each day of the move. Booking puts them on the schedule, one appointment per truck." flush>
+          <Card title="Job days" tone="violet" description="Each day of the move. Booking puts them on the schedule, one appointment per truck." flush>
             {invites.active.length ? (
               <div className="border-b border-zinc-100 px-4 py-3 text-sm" data-testid="calendar-invites">
                 <p>
@@ -526,7 +526,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
           </Card>
 
           {invoices !== null ? (
-            <Card title="Invoices" flush>
+            <Card title="Invoices" tone="emerald" flush>
               {invoices.length === 0 ? (
                 <EmptyState title="No invoice yet.">Created after the move, from the signed estimate and the actual hours.</EmptyState>
               ) : (
@@ -562,7 +562,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
           <EmailHistory ctx={ctx} basePath={basePath} jobId={job.id} />
 
           {canWrite && ['qualified', 'estimate_sent', 'booked'].includes(job.stage) ? (
-            <Card title="Close this work request" flush>
+            <Card title="Close this work request" tone="rose" flush>
             {canWrite && ['qualified', 'estimate_sent'].includes(job.stage) ? (
               <Disclosure summary="Mark lost">
                 <ActionForm action={markLostAction.bind(null, slug, mode, job.id)} submitLabel="Mark lost" submitVariant="danger">
@@ -625,7 +625,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
           </Card>
 
           {data.payments !== null ? (
-            <Card title="Payments" description={<Link className="hover:underline" href={`/console/${slug}/${mode}/data/core.payment`}>All payments</Link>}>
+            <Card title="Payments" tone="emerald" description={<Link className="hover:underline" href={`/console/${slug}/${mode}/data/core.payment`}>All payments</Link>}>
               <PaymentList ctx={ctx} rows={data.payments} />
             </Card>
           ) : null}
