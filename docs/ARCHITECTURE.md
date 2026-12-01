@@ -242,7 +242,13 @@ every sandbox page; it cannot be dismissed.
 
 Adding a console page: create the folder under `src/app/console/…`, get the context, call the
 core, add a link in `nav.ts` with the permission that guards it, and add the URL to
-`tests/e2e/isolation.spec.ts`.
+`tests/e2e/isolation.spec.ts`. A detail page needs a "←" link back (the installed app has no
+browser back button; `tests/e2e/navigation.spec.ts`).
+
+The console is also an installable app (`docs/pwa.md`): only the console layout links the
+manifest (`/app.webmanifest`) and registers the service worker (`public/sw.js`, scope
+`/console`), which keeps static build files only, never a page or data. Elements at the screen's
+edges add the `--safe-*` spacing from `globals.css` so nothing hides under an iPhone's notch.
 
 ## Core services and their adapters
 

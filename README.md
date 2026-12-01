@@ -55,6 +55,7 @@ Dev login only exists when `AUTH_DEV_LOGIN=true` and the app is not running in p
 | `npm run db:reset` | Wipe the local dev database and re-seed it |
 | `npm run db:backup` | Back up the local database to `backups/` (git-ignored). Do this before anything risky once real data is loaded; `npm run db:reset` does it by itself when the database holds imported Movegistics data |
 | `npm run db:restore -- backups/<file>.dump --yes` | Replace the local database with a backup, in one transaction (the current data is backed up first). Stop `npm run dev` first; run `npm run db:migrate` afterwards if the backup is older than the code |
+| `npm run pwa:icons` | Redraw the installed app's icons (`public/pwa/`) from the SAI monogram |
 | `npm run docs:permissions` | Regenerate `docs/PERMISSIONS.md` after changing permissions |
 | `npm run test:e2e:demo` | Browser tests of the hosted demo, locally (production build in demo mode) |
 | `npm run hhmc:import` | Hired Hands only, local only: import Movegistics' exports into the local live data and reconcile (see `docs/hhmc-analysis/PLAN.md`, Phase 5C) |
@@ -82,6 +83,7 @@ Dev login only exists when `AUTH_DEV_LOGIN=true` and the app is not running in p
 | [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) | You need to know who can do what |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | You wonder why something is the way it is |
 | [`docs/HANDOFF.md`](docs/HANDOFF.md) | You are taking over the project |
+| [`docs/pwa.md`](docs/pwa.md) | You are changing the installable app: the service worker, what it may store, the manifest, install, updates |
 | [`docs/DEPLOY-DEMO.md`](docs/DEPLOY-DEMO.md) | You want to put the HHMC site online (pilot with Microsoft sign-in, or fake-data demo) |
 | [`src/modules/hhmc/README.md`](src/modules/hhmc/README.md) | You are working on Hired Hands (rules with sources) |
 | [`src/modules/brss/README.md`](src/modules/brss/README.md) | You are working on the BRSS module (the first real one) |

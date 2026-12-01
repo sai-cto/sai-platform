@@ -92,6 +92,15 @@ secret value in a file in this repository.
 To change a secret: `scripts/aws/set-secret.sh <name>` (it reads the value from your keyboard,
 never from the command line), then redeploy.
 
+## The installable app
+
+The console installs as an app from the browser (`docs/pwa.md`). It needs nothing extra from
+AWS: the site is already HTTPS (ECS Express's load balancer and certificate), and the headers
+the app needs (`sw.js` never cached, the manifest's content type) come from `next.config.ts`
+and the manifest route, which the load balancer passes through unchanged. If a CDN (CloudFront)
+is ever put in front of the console, it must pass `Cache-Control` from the app through and not
+cache `/sw.js`, `/app.webmanifest`, `/offline.html` or any page.
+
 ## Signing in to AWS
 
 Nobody uses the root user day to day. Sign in at the AWS access portal

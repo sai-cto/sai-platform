@@ -25,7 +25,7 @@ export default async function ModeLayout({
       <div
         role="status"
         data-testid="sandbox-banner"
-        className="sticky top-12 z-20 flex items-center justify-center gap-2 border-y border-amber-500 px-3 py-1.5 text-center text-xs font-semibold text-amber-950 lg:top-0"
+        className="sticky top-[calc(3rem+var(--safe-top))] z-20 flex items-center justify-center gap-2 border-y border-amber-500 px-3 py-1.5 text-center text-xs font-semibold text-amber-950 lg:top-[var(--safe-top)]"
         style={{
           backgroundImage: 'repeating-linear-gradient(135deg, #fcd34d 0 12px, #fde68a 12px 24px)',
         }}

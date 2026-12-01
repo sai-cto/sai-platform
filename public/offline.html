@@ -1,0 +1,95 @@
+<!doctype html>
+<!--
+  Shown by the service worker (public/sw.js) when a console page cannot load because there is no
+  connection. A plain file with no data in it: everything it needs is inside this file.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>You're offline · SAI Console</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #fafafa;
+        color: #18181b;
+        padding:
+          calc(1.5rem + env(safe-area-inset-top, 0px))
+          calc(1rem + env(safe-area-inset-right, 0px))
+          calc(1.5rem + env(safe-area-inset-bottom, 0px))
+          calc(1rem + env(safe-area-inset-left, 0px));
+        -webkit-font-smoothing: antialiased;
+      }
+      main {
+        width: 100%;
+        max-width: 22rem;
+        background: #fff;
+        border: 1px solid #e4e4e7;
+        border-radius: 0.75rem;
+        padding: 1.75rem 1.5rem;
+        text-align: center;
+      }
+      .mark {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 3rem;
+        height: 3rem;
+        border-radius: 0.6rem;
+        background: #18181b;
+        color: #fff;
+        font-weight: 700;
+        font-size: 0.95rem;
+        letter-spacing: -0.01em;
+      }
+      h1 { margin: 1.1rem 0 0.35rem; font-size: 1.15rem; font-weight: 600; letter-spacing: -0.01em; }
+      p { margin: 0; font-size: 0.9rem; line-height: 1.45; color: #52525b; }
+      button {
+        margin-top: 1.25rem;
+        width: 100%;
+        min-height: 2.75rem;
+        border: 0;
+        border-radius: 0.375rem;
+        background: #18181b;
+        color: #fff;
+        font: inherit;
+        font-size: 0.9rem;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      button:hover { background: #3f3f46; }
+      button:focus-visible { outline: 2px solid #18181b; outline-offset: 2px; }
+      .small { margin-top: 0.75rem; font-size: 0.75rem; color: #71717a; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="mark" aria-hidden="true">SAI</span>
+      <h1>You're offline</h1>
+      <p>Reconnect to keep working.</p>
+      <button type="button" id="retry">Try again</button>
+      <p class="small">This page opens again by itself when the connection is back.</p>
+    </main>
+    <script>
+      // Nothing is lost by reloading here: this page holds no work. (Console pages never
+      // reload by themselves; see the update message in the console.)
+      document.getElementById('retry').addEventListener('click', function () {
+        location.reload();
+      });
+      window.addEventListener('online', function () {
+        location.reload();
+      });
+    </script>
+  </body>
+</html>
