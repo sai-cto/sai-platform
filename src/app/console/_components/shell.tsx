@@ -97,8 +97,27 @@ function SidebarContent({
   onOpenPalette: () => void;
   signOut: () => Promise<void>;
 }) {
+  // The nav scrolls inside the sidebar when the screen is short (managers' feedback: the sidebar
+  // was cut off at the bottom). macOS hides scrollbars, so a fade shows there is more below, and
+  // the page you are on is scrolled into view.
+  const navRef = useRef<HTMLElement>(null);
+  const [moreBelow, setMoreBelow] = useState(false);
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const update = () => setMoreBelow(nav.scrollTop + nav.clientHeight < nav.scrollHeight - 4);
+    nav.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+    update();
+    nav.addEventListener('scroll', update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(nav);
+    return () => {
+      nav.removeEventListener('scroll', update);
+      observer.disconnect();
+    };
+  }, [pathname]);
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-2 px-3">
         <span className="flex size-6 items-center justify-center rounded bg-zinc-900 text-[9px] font-bold tracking-tight text-white">
           SAI
@@ -120,7 +139,8 @@ function SidebarContent({
         </button>
       </div>
 
-      <nav aria-label="Main" className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 pb-3">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <nav ref={navRef} aria-label="Main" data-testid="sidebar-nav" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-2 pb-3 [scrollbar-color:var(--color-zinc-300)_transparent] [scrollbar-width:thin]">
         <div className="space-y-0.5">
           {top.map((link) => (
             <NavItem key={link.href} link={link} pathname={pathname} onNavigate={onNavigate} />
@@ -174,8 +194,14 @@ function SidebarContent({
           </div>
         </div>
       </nav>
+        {moreBelow ? (
+          <div aria-hidden="true" data-testid="sidebar-more" className="pointer-events-none absolute inset-x-0 bottom-0 flex h-10 items-end justify-center bg-gradient-to-t from-zinc-50 to-transparent pb-1 text-[11px] text-zinc-500">
+            More ↓
+          </div>
+        ) : null}
+      </div>
 
-      <div className="shrink-0 border-t border-zinc-200 p-2 pb-[calc(0.5rem+var(--safe-bottom))]">
+      <div data-testid="sidebar-footer" className="shrink-0 border-t border-zinc-200 p-2 pb-[calc(0.5rem+var(--safe-bottom))]">
         <InstallAppButton />
         <div className="flex items-center gap-2 px-1">
           <div className="min-w-0 flex-1">
