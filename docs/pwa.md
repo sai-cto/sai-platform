@@ -69,8 +69,13 @@ Pages are never served from a cache, so a refresh always gets the new version.
   install icon works too.
 - **iPhone and iPad:** "Install app" shows the steps: Share → Add to Home Screen → Add.
 - **Safari on a Mac:** "Install app" shows File → Add to Dock.
-- **Firefox:** cannot install web apps; the button does not show.
-- The button is hidden inside the installed app, and once the browser says it is installed.
+- **The button is always there, so anyone can install the app again.** Once Chrome or Edge
+  have installed it they stop offering their dialog; the button then shows a sheet: where to
+  open the installed app, and how to remove it and install it again. Inside the installed app
+  it reads **"Reinstall app"** and shows the remove-then-add steps for that device (handy when
+  the icon changes: iPhone keeps the old icon until the app is added again).
+- **Firefox:** the button explains that Firefox cannot install apps and points to Chrome, Edge
+  or Safari.
 
 ## Inside the installed app
 
