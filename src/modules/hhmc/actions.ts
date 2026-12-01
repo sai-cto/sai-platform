@@ -79,6 +79,7 @@ import {
 } from './services/quote';
 import { applyBuilder, lookupMileage, refreshMileage, setMileageByHand } from './services/builder';
 import { teamMemberOrSelf } from './services/team';
+import { leadRouteStops, leadStops, refreshLeadRoute } from './services/lead-route';
 import { createCatalogItem, updateCatalogItem, updateTemplate } from './services/settings';
 import { chargeBalance, finishPayByLink, payByLink, quoteCardByLink, refundJobPayment, type CardQuote } from './services/card-payments';
 import { revealSavedCard, type CardDetails } from './services/saved-cards';
@@ -125,13 +126,19 @@ function leadFields(form: FormData) {
 export async function createLeadAction(slug: string, mode: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
     const lead = await createLead(ctx, leadFields(form));
+    // Miles and map on the lead (#5); best effort, the lead is already saved.
+    await refreshLeadRoute(ctx, lead.id).catch(() => null);
     redirect(`${portalPath(ctx)}/leads/${lead.id}`);
   });
 }
 
 export async function updateLeadAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
-    await updateLead(ctx, id, leadFields(form));
+    const fields = leadFields(form);
+    const before = await leadRouteStops(ctx, id);
+    await updateLead(ctx, id, fields);
+    const changed = before.join('\n') !== leadStops({ originAddress: fields.originAddress ?? null, destinationAddress: fields.destinationAddress ?? null }).join('\n');
+    if (changed) await refreshLeadRoute(ctx, id, { addressesChanged: true }).catch(() => null);
     return 'Saved.';
   });
 }
@@ -145,6 +152,13 @@ export async function disqualifyLeadAction(slug: string, mode: string, id: strin
 
 export async function reopenLeadAction(slug: string, mode: string, id: string) {
   return run(slug, mode, (ctx) => reopenLead(ctx, id));
+}
+
+export async function lookupLeadRouteAction(slug: string, mode: string, id: string) {
+  return run(slug, mode, async (ctx) => {
+    const route = await refreshLeadRoute(ctx, id, { force: true });
+    return route ? `${(route.distanceTenths / 10).toFixed(1)} miles, about ${route.driveMinutes} minutes' drive.` : 'Done.';
+  });
 }
 
 export async function noContactAction(slug: string, mode: string, id: string) {

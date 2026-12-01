@@ -7,6 +7,7 @@ import { can } from '@/core/rbac/permissions';
 import { customerName } from '@/core/records/core-entities';
 import { ActionForm } from '@/ui/action-form';
 import { AddressInput } from '@/ui/address-input';
+import { StopsInput } from '@/ui/stops-input';
 import { buttonClass } from '@/ui/button';
 
 import { Card, EmptyState, Field, PageHeader, Table, Td, Th, inputClass } from '@/ui/layout';
@@ -188,7 +189,11 @@ export function JobFields({
           <>
             <Field label="From address" htmlFor="jf-from" className="sm:col-span-2"><AddressInput id="jf-from" name="originAddress" defaultValue={job?.originAddress ?? ''} /></Field>
             <Field label="To address" htmlFor="jf-to" className="sm:col-span-2"><AddressInput id="jf-to" name="destinationAddress" defaultValue={job?.destinationAddress ?? ''} /></Field>
-            <Field label="Extra stops" htmlFor="jf-stops" help="One per line, in driving order (at most 8). The mileage goes through every stop." className="sm:col-span-2"><textarea id="jf-stops" name="extraStops" rows={2} defaultValue={(job?.extraStops ?? []).join('\n')} className={areaClass} /></Field>
+            <fieldset className="sm:col-span-2 lg:col-span-4">
+              <legend className="mb-1 text-sm font-medium text-zinc-900">Extra stops</legend>
+              <p className="mb-2 text-sm text-zinc-600">In driving order (at most 8). The mileage goes through every stop.</p>
+              <StopsInput idPrefix="jf-stop" name="extraStops" defaultValue={job?.extraStops ?? []} />
+            </fieldset>
           </>
         ) : null}
         {details ? (

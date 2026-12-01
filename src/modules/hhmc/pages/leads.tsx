@@ -5,6 +5,9 @@ import type { PortalPageProps } from '@/core/modules/contract';
 import { can } from '@/core/rbac/permissions';
 import { ActionForm } from '@/ui/action-form';
 import { AddressInput } from '@/ui/address-input';
+import { teamNames } from '../services/team';
+import { leadStops } from '../services/lead-route';
+import { directionsLink, embedMapUrl, formatRoute, mapsConfigured } from '../services/maps';
 import { buttonClass } from '@/ui/button';
 import { ConfirmButton } from '@/ui/confirm-button';
 import { formatDate, formatDateTime, formatRelative } from '@/ui/format';
@@ -15,6 +18,7 @@ import {
   convertLeadAction,
   createLeadAction,
   disqualifyLeadAction,
+  lookupLeadRouteAction,
   noContactAction,
   reopenLeadAction,
   updateLeadAction,
@@ -195,6 +199,11 @@ export async function LeadPage({ ctx, params, basePath }: PortalPageProps) {
   const canConvert = canWrite && can(ctx, P.jobsWrite) && can(ctx, CORE.customersRead) && lead.status === 'new';
   const preview = canConvert ? await conversionPreview(ctx, lead.id) : null;
   const trucks = canConvert ? await listTrucks(ctx) : [];
+  const team = canConvert ? await teamNames(ctx) : [];
+  const stops = leadStops(lead);
+  const mapLink = directionsLink(stops);
+  const embed = embedMapUrl(stops);
+  const routeText = formatRoute(lead.distanceTenths, lead.driveMinutes);
 
   return (
     <>
@@ -248,6 +257,35 @@ export async function LeadPage({ ctx, params, basePath }: PortalPageProps) {
             ) : null}
           </Card>
 
+          <Card title="Route and map" tone="sky" flush>
+            <div className="flex flex-wrap items-start justify-between gap-3 p-4">
+              <div className="min-w-0 space-y-1 text-sm">
+                <p className="text-2xl font-semibold tabular-nums" data-testid="lead-route-miles">{routeText ?? 'Miles not looked up yet'}</p>
+                <p className="text-sm text-zinc-600">
+                  {stops.length < 2
+                    ? 'Add both addresses to see the miles and the map.'
+                    : routeText
+                      ? 'By road, from Google Maps.'
+                      : mapsConfigured()
+                        ? 'Press "Look up miles". If Google cannot match an address, it says which one and what it thinks was meant.'
+                        : 'Automatic miles are not set up yet.'}
+                </p>
+                <ol className="mt-2 space-y-0.5">
+                  {stops.map((stop, i) => (
+                    <li key={`${i}-${stop}`}><span className="mr-1.5 inline-block w-16 text-sm text-zinc-500">{i === 0 ? 'Pick-up' : 'Drop-off'}</span>{stop}</li>
+                  ))}
+                </ol>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {mapLink ? <a href={mapLink} target="_blank" rel="noopener noreferrer" className={buttonClass({ variant: 'secondary' })}>Open in Google Maps ↗</a> : null}
+                {canWrite && lead.status !== 'converted' && stops.length >= 2 && mapsConfigured() ? (
+                  <ConfirmButton action={lookupLeadRouteAction.bind(null, slug, mode, lead.id)} variant="secondary">{routeText ? 'Look up again' : 'Look up miles'}</ConfirmButton>
+                ) : null}
+              </div>
+            </div>
+            {embed ? <iframe title="Route map (lead)" src={embed} className="h-72 w-full border-t border-zinc-200" loading="lazy" referrerPolicy="strict-origin-when-cross-origin" /> : null}
+          </Card>
+
           {preview ? (
             <Card title="Convert to a job" description="Creates the job and its quote. Booking stays a separate step.">
               {preview.match ? (
@@ -271,6 +309,11 @@ export async function LeadPage({ ctx, params, basePath }: PortalPageProps) {
                   <Field label="Movers" htmlFor="cv-crew"><input id="cv-crew" name="crewSize" type="number" min={1} max={20} defaultValue={2} className={inputClass} /></Field>
                   <Field label="Trucks" htmlFor="cv-trucks"><input id="cv-trucks" name="trucks" type="number" min={0} max={10} defaultValue={1} className={inputClass} /></Field>
                   <TruckPicker trucks={trucks} idPrefix="cv-truck" />
+                  <Field label="Assigned to" htmlFor="cv-owner" help="Owner of the new work request. The log records who converted it.">
+                    <Select id="cv-owner" name="ownerName" defaultValue={lead.ownerName && team.includes(lead.ownerName) ? lead.ownerName : ctx.actor.name}>
+                      {team.map((n) => <option key={n} value={n}>{n === ctx.actor.name ? `${n} (you)` : n}</option>)}
+                    </Select>
+                  </Field>
                 </div>
                 {preview.duplicates.length && !preview.match ? <Check name="confirmNewCustomer" label="This is a different person: create a new customer" /> : null}
               </ActionForm>
