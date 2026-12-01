@@ -40,6 +40,7 @@ export function MoveDetails({
   basePath,
   localMaxMiles,
   extra,
+  showCustomer = true,
 }: {
   job: Job;
   customer: Customer | null;
@@ -52,6 +53,8 @@ export function MoveDetails({
   localMaxMiles: number;
   /** More facts at the end (the follow-up emails switch). */
   extra?: ReactNode;
+  /** The work request page shows the customer in its own section (managers' feedback round 2). */
+  showCustomer?: boolean;
 }) {
   const decision = decideServiceType({
     stops: routeStops(job),
@@ -67,7 +70,7 @@ export function MoveDetails({
   return (
     <section aria-label="Move details" className="border-b border-zinc-200">
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 p-4 md:grid-cols-4">
-        <Fact label="Customer">
+        {showCustomer ? <Fact label="Customer">
           {customer ? (
             <>
               <Link className="inline-flex min-h-11 items-center hover:underline sm:min-h-0" href={`${basePath}/contacts/${customer.id}`}>{customerName(customer)}</Link>
@@ -77,7 +80,7 @@ export function MoveDetails({
           ) : (
             'Hidden'
           )}
-        </Fact>
+        </Fact> : null}
         <Fact label={days.length ? 'Move dates' : 'Move date'}>
           {days.length ? days.map((d) => <span key={d} className="block">{formatDay(d)}</span>) : formatDay(job.moveDate)}
           {job.tentative ? <span className="block text-xs text-amber-700">Tentative</span> : null}

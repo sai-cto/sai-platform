@@ -11,7 +11,8 @@ import { ActionForm } from '@/ui/action-form';
 import { Badge } from '@/ui/badge';
 import { ConfirmButton } from '@/ui/confirm-button';
 import { cn } from '@/ui/cn';
-import { formatClock, formatDateTime, formatMoney } from '@/ui/format';
+import { formatClock, formatDateTime, formatMoney, formatPhone } from '@/ui/format';
+import { buttonClass } from '@/ui/button';
 import { Card, EmptyState, Field, PageHeader, Table, Td, Th, inputClass } from '@/ui/layout';
 import {
   actualTimeAction,
@@ -31,8 +32,9 @@ import {
   rescheduleJobAction,
   removeJobDayAction,
   removeQuoteLineAction,
+  updateQuoteLineAction,
   reopenJobAction,
-  sendEstimateAction,
+  makeEstimateAction,
   updateJobAction,
   voidEstimateAction,
 } from '../actions';
@@ -64,6 +66,8 @@ import { estimateEmailBlocker, invoiceEmailBlocker } from '../services/email/com
 import { inviteState } from '../services/email/booking-invites';
 import { sendCalendarChangeAction } from '../actions';
 import { randomUUID } from 'node:crypto';
+import { DialogButton } from './dialog-button';
+import { teamNames } from '../services/team';
 
 const emailButtonClass = 'inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50 sm:h-8';
 const emailLinkClass = 'inline-flex min-h-11 items-center text-xs font-medium text-zinc-900 underline sm:min-h-0';
@@ -101,6 +105,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   const mapsReady = mapsConfigured();
   const onFile = customer ? await cardOnFileLabel(ctx, customer.id) : null;
   const refundedCents = (data.payments ?? []).reduce((t, p) => t + p.refundedCents, 0);
+  const team = canEstimate ? await teamNames(ctx) : [];
   const longDistance = job.distanceTenths !== null && job.distanceTenths > Math.round(settings.longDistanceMiles * 10);
 
   return (
@@ -118,21 +123,45 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             <StageBadge stage={job.stage} />
             {refundedCents > 0 ? <Badge tone="amber">{`Refunded ${formatMoney(refundedCents)}`}</Badge> : null}
             {data.readyToBook && depositOk ? <Badge tone="green">Ready to confirm</Badge> : null}
+            {canInvoice && canWrite && (job.stage === 'booked' || job.stage === 'completed') && !openInvoice ? (
+              <a href="#create-invoice" className={buttonClass({ variant: 'primary' })} data-testid="header-create-invoice">
+                Create invoice ↓
+              </a>
+            ) : null}
+            {openInvoice ? (
+              <Link href={`${basePath}/invoices/${openInvoice.id}`} className={buttonClass({ variant: 'secondary' })} data-testid="header-open-invoice">
+                {`Invoice ${openInvoice.invoiceNumber}`}
+              </Link>
+            ) : null}
+            {canEstimate && (job.stage === 'qualified' || job.stage === 'estimate_sent') && !signed && quote.lines.length > 0 ? (
+              <Link href={`${basePath}/jobs/${job.id}/estimate-preview`} className={buttonClass({ variant: 'secondary' })} data-testid="preview-estimate">
+                Preview estimate PDF
+              </Link>
+            ) : null}
             {canEstimate && (job.stage === 'qualified' || job.stage === 'estimate_sent') && !signed ? (
-              <ConfirmButton
-                action={sendEstimateAction.bind(null, slug, mode, job.id)}
+              <DialogButton
+                label={liveEstimate ? 'Make new version' : 'Make estimate'}
+                title={liveEstimate ? `Make version ${liveEstimate.version + 1}?` : 'Make the estimate?'}
                 variant="primary"
-                confirmTitle={liveEstimate ? `Make version ${liveEstimate.version + 1}?` : 'Make the estimate?'}
-                confirmBody={
-                  <>
+                testId="make-estimate"
+              >
+                <ActionForm action={makeEstimateAction.bind(null, slug, mode, job.id)} submitLabel={liveEstimate ? 'Make new version' : 'Make estimate'}>
+                  <p className="text-sm text-zinc-700">
                     Freezes the quote as the customer&apos;s estimate, for {formatMoney(baseTotalCents(quote.totals))}{quote.options.convenienceFeeOn ? ` (${formatMoney(quote.totals.totalCents)} by card)` : ''}.
                     {liveEstimate ? ` Version ${liveEstimate.version} will be voided.` : ''} No email is sent: then press &quot;Email estimate to customer&quot; to preview and send it.
-                  </>
-                }
-                confirmLabel={liveEstimate ? 'Make new version' : 'Make estimate'}
-              >
-                {liveEstimate ? 'Make new version' : 'Make estimate'}
-              </ConfirmButton>
+                  </p>
+                  <Field label="Sent by" htmlFor="me-sender" help="The name on the estimate. The activity log still records who pressed the button.">
+                    <Select id="me-sender" name="sentByName" defaultValue={ctx.actor.name}>
+                      {team.map((n) => <option key={n} value={n}>{n === ctx.actor.name ? `${n} (you)` : n}</option>)}
+                    </Select>
+                  </Field>
+                  {quote.lines.length > 0 ? (
+                    <Link href={`${basePath}/jobs/${job.id}/estimate-preview`} className="inline-flex min-h-11 items-center text-sm font-medium text-sky-800 underline sm:min-h-0">
+                      Preview the PDF first
+                    </Link>
+                  ) : null}
+                </ActionForm>
+              </DialogButton>
             ) : null}
             {canEmail && liveEstimate && !estimateEmailBlocker(liveEstimate) ? (
               <Link href={`${basePath}/email/estimate/${liveEstimate.id}`} className={emailButtonClass} data-testid="email-estimate">
@@ -183,8 +212,43 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
 
       <div className="grid gap-5 xl:grid-cols-3">
         <div className="min-w-0 space-y-5 xl:col-span-2">
-          <Card title="Quote" description={editable ? 'The one price for this move. Sending makes a frozen, versioned estimate.' : 'Locked: the signed estimate is the price.'} flush>
+          <Card title="Customer" tone="sky" description={customer ? <Link className="hover:underline" href={`${basePath}/contacts/${customer.id}`}>Open contact</Link> : undefined}>
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4" data-testid="customer-section">
+              <Fact label="Name">
+                {customer ? <Link className="inline-flex min-h-11 items-center font-medium hover:underline sm:min-h-0" href={`${basePath}/contacts/${customer.id}`}>{customerName(customer)}</Link> : 'Hidden'}
+                {job.companyName ? <span className="block text-sm text-zinc-600">{job.companyName}</span> : null}
+              </Fact>
+              <Fact label="Email"><span className="break-all">{customer?.email ?? 'No email'}</span></Fact>
+              <Fact label="Phone">{customer?.phone ? <a className="hover:underline" href={`tel:${customer.phone}`}>{formatPhone(customer.phone)}</a> : 'No phone'}</Fact>
+              <Fact label="Card on file"><span data-testid="card-on-file">{onFile ?? 'None'}</span></Fact>
+              <Fact label="Follow-up emails">
+                {job.automationOptIn ? 'On' : 'Off'}
+                {canWrite ? (
+                  <span className="ml-2">
+                    <ConfirmButton action={optInAction.bind(null, slug, mode, job.id, !job.automationOptIn)} variant="ghost">{job.automationOptIn ? 'Turn off' : 'Turn on'}</ConfirmButton>
+                  </span>
+                ) : null}
+              </Fact>
+            </dl>
+          </Card>
+
+          <Card
+            title="Quote"
+            tone="amber"
+            description={editable ? 'The move details and the one price for this move. Making an estimate freezes a versioned copy.' : 'Locked: the signed estimate is the price.'}
+            actions={
+              canWrite && job.stage !== 'closed' && job.stage !== 'cancelled' ? (
+                <DialogButton label="Edit" title="Edit move details" description="Dates, crew, trucks, addresses and notes. Saving looks the route up again when an address changes." testId="edit-move-details" wide>
+                  <ActionForm action={updateJobAction.bind(null, slug, mode, job.id)} submitLabel="Save" resetOnSuccess={false}>
+                    <JobFields show="all" job={job} trucks={fleet} dateLocked={job.stage === 'booked' ? 'Confirmed: change the date with Reschedule.' : job.stage === 'completed' ? 'The move is done.' : undefined} />
+                  </ActionForm>
+                </DialogButton>
+              ) : null
+            }
+            flush
+          >
             <MoveDetails
+              showCustomer={false}
               job={job}
               customer={customer}
               dayDates={days.map((d) => d.dayDate)}
@@ -193,27 +257,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               lead={data.lead}
               basePath={basePath}
               localMaxMiles={settings.localServiceMaxMiles}
-              extra={
-                <>
-                  <Fact label="Card on file"><span data-testid="card-on-file">{onFile ?? 'None'}</span></Fact>
-                  <Fact label="Follow-up emails">
-                    {job.automationOptIn ? 'On' : 'Off'}
-                    {canWrite ? (
-                      <span className="ml-2">
-                        <ConfirmButton action={optInAction.bind(null, slug, mode, job.id, !job.automationOptIn)} variant="ghost">{job.automationOptIn ? 'Turn off' : 'Turn on'}</ConfirmButton>
-                      </span>
-                    ) : null}
-                  </Fact>
-                </>
-              }
             />
-            {canWrite && job.stage !== 'closed' && job.stage !== 'cancelled' ? (
-              <Disclosure summary="Edit move details">
-                <ActionForm action={updateJobAction.bind(null, slug, mode, job.id)} submitLabel="Save" resetOnSuccess={false}>
-                  <JobFields show="details" job={job} trucks={fleet} dateLocked={job.stage === 'booked' ? 'Confirmed: change the date with Reschedule.' : job.stage === 'completed' ? 'The move is done.' : undefined} />
-                </ActionForm>
-              </Disclosure>
-            ) : null}
             {editable ? (
               <Disclosure summary="Build the estimate from the move details" startOpen={quote.lines.length === 0}>
                 <EstimateBuilder
@@ -229,12 +273,14 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               </Disclosure>
             ) : null}
             <QuoteEditor
-              lines={quote.lines.map((l) => ({ id: l.id, section: l.section, name: l.name, unit: l.unit, qtyHundredths: l.qtyHundredths, rateCents: l.rateCents, discountType: l.discountType, discountValue: l.discountValue, description: l.description }))}
+              lines={quote.lines.map((l) => ({ id: l.id, section: l.section, name: l.name, unit: l.unit, qtyHundredths: l.qtyHundredths, rateCents: l.rateCents, discountType: l.discountType, discountValue: l.discountValue, description: l.description, catalogItemId: l.catalogItemId }))}
               catalog={data.catalog.map((c) => ({ id: c.id, name: c.name, section: c.section, unit: c.unit, rateCents: c.rateCents, category: c.category }))}
               options={quote.options}
               editable={editable}
               addLine={addQuoteLineAction.bind(null, slug, mode, job.id)}
               removeLine={editable ? Object.fromEntries(quote.lines.map((l) => [l.id, removeQuoteLineAction.bind(null, slug, mode, job.id, l.id)])) : null}
+              editLine={editable ? Object.fromEntries(quote.lines.map((l) => [l.id, updateQuoteLineAction.bind(null, slug, mode, job.id, l.id)])) : null}
+              routeMiles={job.distanceTenths !== null ? (job.distanceTenths / 10).toFixed(1) : null}
               saveOptions={quoteOptionsAction.bind(null, slug, mode, job.id)}
             />
             {editable && data.discounts.length ? (
@@ -250,18 +296,9 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             ) : null}
           </Card>
 
-          <Card title="Locations" flush>
-            {canWrite && job.stage !== 'closed' && job.stage !== 'cancelled' ? (
-              <Disclosure summary="Change details">
-                <ActionForm action={updateJobAction.bind(null, slug, mode, job.id)} submitLabel="Save" resetOnSuccess={false}>
-                  <JobFields show="locations" job={job} />
-                </ActionForm>
-              </Disclosure>
-            ) : (
-              <p className="p-4 text-sm text-zinc-500">{routeStops(job).join(' → ') || 'No addresses.'}</p>
-            )}
-            {canBook && job.stage === 'booked' ? (
-              <Disclosure summary="Reschedule">
+          {canBook && job.stage === 'booked' ? (
+          <Card title="Reschedule" flush>
+              <Disclosure summary="Move every day to a new date" startOpen>
                 <ActionForm action={rescheduleJobAction.bind(null, slug, mode, job.id)} submitLabel="Reschedule">
                   <p className="text-sm text-zinc-600">{`Every day moves by the same number of days (now ${days.map((d) => formatDay(d.dayDate)).join(', ')}). Trucks are checked again for the new days.`}</p>
                   <div className="grid gap-3 sm:grid-cols-3">
@@ -272,8 +309,8 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                   <Check name="allowNoTruck" label="Book without a truck if none is free" />
                 </ActionForm>
               </Disclosure>
-            ) : null}
           </Card>
+          ) : null}
 
           <Card title="Route and mileage" flush>
             <div className="flex flex-wrap items-start justify-between gap-3 p-4">
@@ -510,7 +547,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                 </ul>
               )}
               {canInvoice && canWrite && (job.stage === 'booked' || job.stage === 'completed') && !openInvoice ? (
-                <div className="border-t border-zinc-200 p-4">
+                <div id="create-invoice" className="scroll-mt-4 border-t border-zinc-200 bg-emerald-50/60 p-4">
                   <ActionForm action={createInvoiceAction.bind(null, slug, mode, job.id)} submitLabel="Create invoice">
                     <Field label="Terms" htmlFor="inv-terms" help="Uses the signed estimate and the actual hours entered above; the deposit is subtracted.">
                       <Select id="inv-terms" name="terms" defaultValue="due_on_receipt">

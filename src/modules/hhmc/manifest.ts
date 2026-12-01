@@ -20,7 +20,7 @@ import { SETTINGS_AREAS, SettingsPage } from './pages/settings-page';
 import { HowToTestPage } from './pages/how-to-test';
 import { PaymentMethodsPage } from './pages/payment-methods';
 import { handlePaymentEvent } from './services/card-payments';
-import { EstimatePrintPage, InvoicePrintPage } from './pages/print-pages';
+import { EstimatePreviewPage, EstimatePrintPage, InvoicePrintPage } from './pages/print-pages';
 import { EmailPreviewPage, EmailViewPage } from './pages/emails';
 import { draftAttachment, refreshEmailStatusesInScope } from './services/email/compose';
 import { CORE, P, permissions } from './permissions';
@@ -75,6 +75,7 @@ export const hhmcModule = defineModule({
         { path: 'jobs', title: 'Work requests', permission: P.jobsRead, component: JobsPage },
         { path: 'jobs/new', title: 'New work request', permission: P.jobsWrite, component: NewJobPage },
         { path: 'jobs/:id', title: 'Work request', permission: P.jobsRead, component: JobPage },
+        { path: 'jobs/:id/estimate-preview', title: 'Estimate preview', permission: P.jobsRead, component: EstimatePreviewPage },
         { path: 'contacts', title: 'Contacts', permission: CORE.customersRead, component: ContactsPage },
         { path: 'contacts/:id', title: 'Contact', permission: CORE.customersRead, component: ContactPage },
         { path: 'schedule', title: 'Calendar', permission: CORE.schedulingRead, component: SchedulePage },

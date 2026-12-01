@@ -1,6 +1,6 @@
 /**
  * The estimate builder form on the Job page (managers' requirements, Nov 2026): crew and hours
- * (1 or 3 labor lines), Cornellian, materials and notes on each location. Since the managers'
+ * (1 or 3 labor lines), Cornellian and notes on each location (materials are line items: round 2). Since the managers'
  * feedback round 1 it no longer asks for the truck, distance, packing help or coverage: the
  * picked trucks (or one 16' truck), the stored mileage and Basic Coverage are priced as before,
  * and any line can still be changed in the quote editor. Saving adds the priced lines.
@@ -11,7 +11,6 @@ import { buildQuoteAction } from '../actions';
 import { ACCESS_FLAGS, type AccessFlag, type hhmcJobs } from '../schema';
 import { formatQty, type SectionKey } from '../services/pricing';
 import { Check, Select } from './parts';
-import { cn } from '@/ui/cn';
 import { areaClass } from './jobs';
 
 export const ACCESS_LABELS: Record<AccessFlag, string> = {
@@ -26,7 +25,6 @@ export const ACCESS_LABELS: Record<AccessFlag, string> = {
 type Job = typeof hhmcJobs.$inferSelect;
 type Item = { id: string; name: string; section: SectionKey; unit: string; rateCents: number; category: string };
 
-const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 /** The truck priced when no truck is picked on the work request (the builder no longer asks). */
 const DEFAULT_TRUCK_SIZE = '16';
 
@@ -51,7 +49,6 @@ export function EstimateBuilder({
   /** The route as on the work request: miles and drive time, and the embedded map (when a browser key is set). */
   route?: { text: string | null; embed: string | null };
 }) {
-  const materials = catalog.filter((c) => c.section === 'packing_materials' || (c.category === 'Equipment' && !/truck/i.test(c.name)));
   const crews = [...new Set(catalog.map((c) => /^(\d+) Men$/.exec(c.name)?.[1]).filter(Boolean))].map(Number).sort((a, b) => a - b);
   const miles = job.distanceTenths !== null ? (job.distanceTenths / 10).toFixed(1) : '';
   return (
@@ -99,20 +96,11 @@ export function EstimateBuilder({
         <input type="hidden" name="driveMinutes" value={job.driveMinutes ?? ''} />
         <input type="hidden" name="valuation" value="on" />
 
-        {materials.length ? (
-          <fieldset>
-            <legend className="mb-1 text-sm font-medium">Materials (quantity)</legend>
-            {/* One tidy row per item: name and price on the left, a small fixed-width box on the right. */}
-            <div className="grid gap-x-6 sm:grid-cols-2">
-              {materials.map((m) => (
-                <label key={m.id} className="flex items-center justify-between gap-3 border-b border-zinc-100 py-1.5 text-sm">
-                  <span className="min-w-0 leading-snug">{m.name}<span className="block text-xs text-zinc-500">{`${usd(m.rateCents)} / ${m.unit}`}</span></span>
-                  <input name={`m:${m.id}`} inputMode="decimal" aria-label={`${m.name} quantity`} className={cn(inputClass, 'w-20 shrink-0 text-right')} placeholder="0" />
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        ) : null}
+        {/* Materials are added in ONE place: as line items in the quote below (Charge type
+            "Packing" or "Equipment"). Managers' feedback round 2: having them here too was confusing. */}
+        <p className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900" data-testid="materials-hint">
+          Boxes, tape, wrap and other materials: add them as line items under the quote (Charge type &quot;Packing&quot;).
+        </p>
 
         <fieldset className="grid gap-3 sm:grid-cols-2">
           <legend className="mb-1 text-sm font-medium">The locations</legend>

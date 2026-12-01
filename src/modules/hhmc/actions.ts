@@ -48,6 +48,7 @@ import {
   payInvoiceByLink,
   recordInvoicePayment,
   removeInvoiceLine,
+  updateInvoiceLine,
   sendInvoice,
   updateInvoiceOptions,
   voidInvoice,
@@ -77,6 +78,7 @@ import {
   updateQuoteLine,
 } from './services/quote';
 import { applyBuilder, lookupMileage, refreshMileage, setMileageByHand } from './services/builder';
+import { teamMemberOrSelf } from './services/team';
 import { createCatalogItem, updateCatalogItem, updateTemplate } from './services/settings';
 import { chargeBalance, finishPayByLink, payByLink, quoteCardByLink, refundJobPayment, type CardQuote } from './services/card-payments';
 import { revealSavedCard, type CardDetails } from './services/saved-cards';
@@ -163,6 +165,8 @@ export async function convertLeadAction(slug: string, mode: string, id: string, 
         crewSize: text(form, 'crewSize') || 2,
         trucks: text(form, 'trucks') || 1,
         truckIds: all(form, 'truckIds'),
+        // Who the new work request is assigned to (#12); the log records who converted it.
+        ownerName: await teamMemberOrSelf(ctx, text(form, 'ownerName')),
       },
       { confirmNewCustomer: ticked(form, 'confirmNewCustomer') },
     );
@@ -367,6 +371,14 @@ export async function sendEstimateAction(slug: string, mode: string, jobId: stri
   });
 }
 
+/** "Make estimate" with who is sending it (#12). */
+export async function makeEstimateAction(slug: string, mode: string, jobId: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    const e = await sendEstimate(ctx, jobId, new Date(), { sentByName: text(form, 'sentByName') ?? undefined });
+    return `Made ${e.estimateNumber} v${e.version} (sent by ${e.createdByName}). Now press "Email estimate to customer" to send it.`;
+  });
+}
+
 export async function resendEstimateAction(slug: string, mode: string, estimateId: string) {
   return run(slug, mode, async (ctx) => {
     await resendEstimate(ctx, estimateId);
@@ -477,6 +489,13 @@ export async function addInvoiceLineAction(slug: string, mode: string, id: strin
   return run(slug, mode, async (ctx) => {
     await addInvoiceLine(ctx, id, { section: text(form, 'section'), name: text(form, 'name'), unit: text(form, 'unit'), qty: text(form, 'qty'), rate: text(form, 'rate') });
     return 'Line added.';
+  });
+}
+
+export async function updateInvoiceLineAction(slug: string, mode: string, id: string, lineId: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    await updateInvoiceLine(ctx, id, lineId, { section: text(form, 'section'), name: text(form, 'name'), unit: text(form, 'unit'), qty: text(form, 'qty'), rate: text(form, 'rate') });
+    return 'Line saved.';
   });
 }
 

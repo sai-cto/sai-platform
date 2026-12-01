@@ -43,6 +43,7 @@ import { moveStage } from './jobs';
 import { mockCard, saveCard } from './saved-cards';
 import { baseTotalCents, computeDeposit, lineTotalCents } from './pricing';
 import { quoteSummary } from './quote';
+import { teamMemberOrSelf } from './team';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -88,7 +89,9 @@ async function storeDocument(s: Scope, estimate: typeof hhmcEstimates.$inferSele
  * customer "Please Sign" with their link (ref §2.1 step 4), move the job to Estimate Sent and
  * queue the drip (ref §9.2).
  */
-export async function sendEstimate(ctx: BusinessContext, jobId: string, now: Date = new Date()) {
+export async function sendEstimate(ctx: BusinessContext, jobId: string, now: Date = new Date(), options: { sentByName?: string } = {}) {
+  // Who is named as sending it (#12); the activity log still records who pressed the button.
+  const sentByName = await teamMemberOrSelf(ctx, options.sentByName);
   return withScope(ctx, P.estimatesWrite, async (s) => {
     const automatic = (await loadSettings(ctx)).automaticCustomerEmails;
     // Everything this needs, before the email goes out (ARCHITECTURE rule 7).
@@ -119,8 +122,6 @@ export async function sendEstimate(ctx: BusinessContext, jobId: string, now: Dat
     }
 
     const settings = await loadSettings(ctx);
-    const terms = await loadTemplate(s, `terms_${job.serviceType}`);
-    const valuation = await loadTemplate(s, 'valuation_basic');
     const [previous] = await s.db
       .select({ version: hhmcEstimates.version, number: hhmcEstimates.estimateNumber })
       .from(hhmcEstimates)
@@ -131,46 +132,9 @@ export async function sendEstimate(ctx: BusinessContext, jobId: string, now: Dat
     // One number per job; versions count up under it.
     const estimateNumber =
       previous?.number ?? (await nextRecordNumber(s, estimateEntity, hhmcEstimates.estimateNumber, 'E'))[0];
-    const { options, totals, lines } = summary;
-    const contractValues = { businessName: ctx.business.name, customerName: personName(customer), originAddress: job.originAddress ?? '', moveDate: job.moveDate ?? '' };
-    const snapshot: EstimateSnapshot = {
-      title: `${job.serviceType === 'local' ? 'Local' : job.serviceType === 'intrastate' ? 'Intrastate' : 'Interstate'} Estimate for ${personName(customer)}`,
-      customerName: personName(customer),
-      customerEmail: customer.email,
-      originAddress: job.originAddress,
-      destinationAddress: job.destinationAddress,
-      extraStops: job.extraStops,
-      moveDate: job.moveDate,
-      arrivalWindow: job.arrivalWindow,
-      serviceType: job.serviceType,
-      jobType: job.jobType,
-      crewSize: job.crewSize,
-      trucks: job.trucks,
-      scopeOfWork: job.scopeOfWork,
-      lines: lines.map((l) => ({
-        section: l.section,
-        name: l.name,
-        unit: l.unit,
-        qtyHundredths: l.qtyHundredths,
-        rateCents: l.rateCents,
-        discountType: l.discountType,
-        discountValue: l.discountValue,
-        totalCents: lineTotalCents(l),
-        description: l.description,
-      })),
-      sections: totals.sections,
-      serviceTaxOn: options.serviceTaxOn,
-      convenienceFeeOn: options.convenienceFeeOn,
-      serviceTaxBp: options.serviceTaxBp,
-      convenienceFeeBp: options.convenienceFeeBp,
-      depositBp: options.depositBp,
-      termsTitle: terms?.name ?? 'Terms & Conditions',
-      // The contract names the customer, the origin and the date (HHMC's own wording, PAR-14).
-      termsBody: renderTemplate(terms?.body ?? '', contractValues),
-      valuation: renderTemplate(valuation?.body ?? 'Basic Coverage: $0.60 per pound per article, at no charge.', contractValues),
-      termsPdf: await currentTermsPdf(s).then((pdf) => (pdf ? { fileId: pdf.fileId, filename: pdf.filename, version: pdf.version } : null)),
-    };
-    const deposit = computeDeposit(totals, options.depositBp, { byCard: false, convenienceFeeBp: options.convenienceFeeBp });
+    const { options: priceOptions, totals } = summary;
+    const snapshot = await estimateSnapshot(s, job, customer, summary);
+    const deposit = computeDeposit(totals, priceOptions.depositBp, { byCard: false, convenienceFeeBp: priceOptions.convenienceFeeBp });
     const estimate = await createRecord(s, estimateEntity, {
       jobId,
       estimateNumber,
@@ -184,7 +148,7 @@ export async function sendEstimate(ctx: BusinessContext, jobId: string, now: Dat
       depositCents: deposit.depositCents,
       sentAt: now,
       expiresAt: new Date(now.getTime() + settings.estimateExpiryDays * DAY),
-      createdByName: ctx.actor.name,
+      createdByName: sentByName,
     });
     await storeDocument(s, estimate, 'sent');
     // The customer is emailed by a manager from the preview ("Email estimate to customer"),
@@ -193,6 +157,73 @@ export async function sendEstimate(ctx: BusinessContext, jobId: string, now: Dat
     await moveStage(s, jobId, 'estimate_sent', {}, now);
     await enqueue(s, 'estimate_sent', { jobId, estimateId: estimate.id, recipient: customer.email, optIn: job.automationOptIn }, now);
     return estimate;
+  });
+}
+
+type QuoteSummary = Awaited<ReturnType<typeof quoteSummary>>;
+
+/** The frozen copy of the quote an estimate keeps: what the customer sees and signs. */
+async function estimateSnapshot(
+  s: Scope,
+  job: Awaited<ReturnType<typeof loadJob>>,
+  customer: Awaited<ReturnType<typeof loadCustomer>>,
+  summary: QuoteSummary,
+): Promise<EstimateSnapshot> {
+  const terms = await loadTemplate(s, `terms_${job.serviceType}`);
+  const valuation = await loadTemplate(s, 'valuation_basic');
+  const { options, totals, lines } = summary;
+  const contractValues = { businessName: s.ctx.business.name, customerName: personName(customer), originAddress: job.originAddress ?? '', moveDate: job.moveDate ?? '' };
+  return {
+    title: `${job.serviceType === 'local' ? 'Local' : job.serviceType === 'intrastate' ? 'Intrastate' : 'Interstate'} Estimate for ${personName(customer)}`,
+    customerName: personName(customer),
+    customerEmail: customer.email,
+    originAddress: job.originAddress,
+    destinationAddress: job.destinationAddress,
+    extraStops: job.extraStops,
+    moveDate: job.moveDate,
+    arrivalWindow: job.arrivalWindow,
+    serviceType: job.serviceType,
+    jobType: job.jobType,
+    crewSize: job.crewSize,
+    trucks: job.trucks,
+    scopeOfWork: job.scopeOfWork,
+    lines: lines.map((l) => ({
+      section: l.section,
+      name: l.name,
+      unit: l.unit,
+      qtyHundredths: l.qtyHundredths,
+      rateCents: l.rateCents,
+      discountType: l.discountType,
+      discountValue: l.discountValue,
+      totalCents: lineTotalCents(l),
+      description: l.description,
+    })),
+    sections: totals.sections,
+    serviceTaxOn: options.serviceTaxOn,
+    convenienceFeeOn: options.convenienceFeeOn,
+    serviceTaxBp: options.serviceTaxBp,
+    convenienceFeeBp: options.convenienceFeeBp,
+    depositBp: options.depositBp,
+    termsTitle: terms?.name ?? 'Terms & Conditions',
+    // The contract names the customer, the origin and the date (HHMC's own wording, PAR-14).
+    termsBody: renderTemplate(terms?.body ?? '', contractValues),
+    valuation: renderTemplate(valuation?.body ?? 'Basic Coverage: $0.60 per pound per article, at no charge.', contractValues),
+    termsPdf: await currentTermsPdf(s).then((pdf) => (pdf ? { fileId: pdf.fileId, filename: pdf.filename, version: pdf.version } : null)),
+  } satisfies EstimateSnapshot;
+}
+
+/**
+ * The estimate as it would be made now, without making it (#10 "preview the estimate PDF before
+ * sending"): nothing is saved, numbered or emailed.
+ */
+export async function previewEstimate(ctx: BusinessContext, jobId: string) {
+  return withScope(ctx, P.jobsRead, async (s) => {
+    const job = await loadJob(s, jobId);
+    const customer = await loadCustomer(s, job.customerId);
+    const summary = await quoteSummary(s, jobId);
+    const snapshot = await estimateSnapshot(s, job, customer, summary);
+    const deposit = computeDeposit(summary.totals, summary.options.depositBp, { byCard: summary.options.convenienceFeeOn, convenienceFeeBp: summary.options.convenienceFeeBp });
+    return { job, customer, snapshot, totals: summary.totals, deposit };
   });
 }
 
