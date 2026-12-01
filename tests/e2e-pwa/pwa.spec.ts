@@ -335,7 +335,7 @@ async function offerInstall(page: Page) {
   });
 }
 
-test('"Install app": the browser prompt on Chrome and Edge, hidden once installed', async ({ browser }) => {
+test('"Install app": the browser prompt on Chrome and Edge, and always a way to install again', async ({ browser }) => {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
     const { context, page } = await managerPage(browser, { viewport });
     await page.goto(APP);
@@ -346,18 +346,29 @@ test('"Install app": the browser prompt on Chrome and Edge, hidden once installe
     await page.screenshot({ path: path.join(SHOTS, `install-button-${viewport.width}.png`) });
     await button.click();
     expect(await page.evaluate(() => (window as unknown as { __prompted?: boolean }).__prompted)).toBe(true);
-    // Once installed, the button goes away.
+    // Once installed (Chrome stops offering its dialog), the button stays and shows the steps:
+    // how to open the installed app, and how to remove it and install it again.
     await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
-    await expect(page.getByTestId('install-app')).toHaveCount(0);
+    await expect(button).toHaveText('Install app');
+    await button.click();
+    const sheet = page.getByTestId('install-steps');
+    await expect(sheet).toContainText('already installed');
+    await expect(sheet).toContainText('Uninstall SAI Console');
+    await page.screenshot({ path: path.join(SHOTS, `install-again-sheet-${viewport.width}.png`) });
     await context.close();
   }
-  // Inside the installed app itself: no button at all.
+  // Inside the installed app itself: "Reinstall app", with the remove-then-add steps.
   const { context, page } = await managerPage(browser);
   await asInstalledApp(context);
   await page.goto(APP);
-  await offerInstall(page);
-  await page.waitForTimeout(500);
-  await expect(page.getByTestId('install-app')).toHaveCount(0);
+  await offerInstall(page); // ignored inside the app
+  const button = page.getByTestId('install-app').last();
+  await expect(button).toHaveText('Reinstall app');
+  await button.click();
+  await expect(page.getByTestId('install-steps')).toContainText('Reinstall the app');
+  await expect(page.getByTestId('install-steps')).toContainText('Uninstall SAI Console');
+  await page.screenshot({ path: path.join(SHOTS, 'reinstall-sheet-1440.png') });
+  expect(await page.evaluate(() => (window as unknown as { __prompted?: boolean }).__prompted)).toBeUndefined();
   await context.close();
 });
 
