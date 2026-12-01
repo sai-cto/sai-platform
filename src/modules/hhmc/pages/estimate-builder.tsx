@@ -11,6 +11,8 @@ import { buildQuoteAction } from '../actions';
 import { ACCESS_FLAGS, type AccessFlag, type hhmcJobs } from '../schema';
 import { formatQty, type SectionKey } from '../services/pricing';
 import { Check, Select } from './parts';
+import { cn } from '@/ui/cn';
+import { areaClass } from './jobs';
 
 export const ACCESS_LABELS: Record<AccessFlag, string> = {
   stairs: 'Stairs',
@@ -100,11 +102,12 @@ export function EstimateBuilder({
         {materials.length ? (
           <fieldset>
             <legend className="mb-1 text-sm font-medium">Materials (quantity)</legend>
-            <div className="grid gap-x-3 gap-y-2 sm:grid-cols-3">
+            {/* One tidy row per item: name and price on the left, a small fixed-width box on the right. */}
+            <div className="grid gap-x-6 sm:grid-cols-2">
               {materials.map((m) => (
-                <label key={m.id} className="flex items-center justify-between gap-2 text-sm">
-                  <span className="min-w-0">{m.name}<span className="block text-xs text-zinc-500">{`${usd(m.rateCents)} / ${m.unit}`}</span></span>
-                  <input name={`m:${m.id}`} inputMode="decimal" aria-label={`${m.name} quantity`} className={`${inputClass} w-20`} placeholder="0" />
+                <label key={m.id} className="flex items-center justify-between gap-3 border-b border-zinc-100 py-1.5 text-sm">
+                  <span className="min-w-0 leading-snug">{m.name}<span className="block text-xs text-zinc-500">{`${usd(m.rateCents)} / ${m.unit}`}</span></span>
+                  <input name={`m:${m.id}`} inputMode="decimal" aria-label={`${m.name} quantity`} className={cn(inputClass, 'w-20 shrink-0 text-right')} placeholder="0" />
                 </label>
               ))}
             </div>
@@ -124,7 +127,7 @@ export function EstimateBuilder({
                   </label>
                 ))}
               </div>
-              <textarea name={`${end}Notes`} aria-label={`${end === 'origin' ? 'Pick-up' : 'Drop-off'} notes`} rows={2} defaultValue={(end === 'origin' ? job.originNotes : job.destinationNotes) ?? ''} placeholder="Floor, stairs, parking, items that need care…" className={inputClass} />
+              <textarea name={`${end}Notes`} aria-label={`${end === 'origin' ? 'Pick-up' : 'Drop-off'} notes`} rows={2} defaultValue={(end === 'origin' ? job.originNotes : job.destinationNotes) ?? ''} placeholder="Floor, stairs, parking, items that need care…" className={areaClass} />
             </div>
           ))}
         </fieldset>
