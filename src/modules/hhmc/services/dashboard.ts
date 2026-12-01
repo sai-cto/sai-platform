@@ -36,9 +36,10 @@ import { balanceDueCents, baseTotalCents } from './pricing';
 /** Inclusive local days in the business's time zone ("yyyy-mm-dd"); null = open-ended. */
 export type DashboardRange = { from: string | null; to: string | null };
 
-export const RANGE_PRESETS = ['this_month', 'last_month', 'this_year', 'last_12_months', 'all'] as const;
+export const RANGE_PRESETS = ['this_week', 'this_month', 'last_month', 'this_year', 'last_12_months', 'all'] as const;
 export type RangePreset = (typeof RANGE_PRESETS)[number];
 export const RANGE_PRESET_LABELS: Record<RangePreset, string> = {
+  this_week: 'This week',
   this_month: 'This month',
   last_month: 'Last month',
   this_year: 'This year',
@@ -64,6 +65,12 @@ function lastOfMonth(day: string): string {
 export function presetRange(preset: RangePreset, now: Date, timeZone: string): DashboardRange {
   const today = localDate(now, timeZone);
   switch (preset) {
+    case 'this_week': {
+      // Monday to Sunday, the week of today in the business's time zone.
+      const weekday = new Date(`${today}T12:00:00Z`).getUTCDay(); // 0 = Sunday
+      const from = addDays(today, -((weekday + 6) % 7));
+      return { from, to: addDays(from, 6) };
+    }
     case 'this_month':
       return { from: firstOfMonth(today), to: lastOfMonth(today) };
     case 'last_month': {
@@ -134,6 +141,7 @@ function dayIn(column: SQLWrapper, b: Bounds): SQL | undefined {
 
 export const DASHBOARD_LISTS = [
   'leads',
+  'requests',
   'enquiries',
   'converted',
   'sent',
@@ -175,7 +183,7 @@ export type DashboardRow = {
   marks?: { viewed?: boolean; signed?: boolean; pastDue?: boolean };
 };
 
-type Base = 'leads' | 'enquiries' | 'estimates' | 'booked' | 'moves' | 'invoiced' | 'collected' | 'open';
+type Base = 'leads' | 'requests' | 'enquiries' | 'estimates' | 'booked' | 'moves' | 'invoiced' | 'collected' | 'open';
 
 export type ListDef = {
   label: string;
@@ -191,6 +199,9 @@ export type ListDef = {
 
 export const LIST_DEFS: Record<DashboardList, ListDef> = {
   leads: { label: 'Leads created', dateLabel: 'Created', measure: 'count', base: 'leads' },
+  // Managers' feedback round 2: one per move (work request), however many estimate versions it
+  // has; from a lead or not.
+  requests: { label: 'New work requests', dateLabel: 'Created', measure: 'count', base: 'requests' },
   // Conversion counts every enquiry: leads, and work requests opened without a lead (every work
   // request imported from Movegistics: there a converted lead stops being a lead).
   enquiries: { label: 'Enquiries (leads and work requests opened directly)', dateLabel: 'Created', measure: 'count', base: 'enquiries' },
@@ -385,12 +396,20 @@ async function bookedRows(s: Scope, b: Bounds): Promise<DashboardRow[]> {
  * made for an invoice or an estimate that named none are not enquiries.
  */
 async function directRequestRows(s: Scope, b: Bounds): Promise<DashboardRow[]> {
+  return requestRows(s, b, { withoutLeadOnly: true });
+}
+
+/**
+ * Work requests (one per move) opened in the range: from a lead, typed in directly, or imported.
+ * Each counts once however many estimate versions it has. Import placeholders are left out.
+ */
+async function requestRows(s: Scope, b: Bounds, options: { withoutLeadOnly?: boolean } = {}): Promise<DashboardRow[]> {
   const tz = s.ctx.business.timeZone;
   const rows = await s.db
     .select({ job: JOB_FIELDS, customer: CUSTOMER_FIELDS })
     .from(hhmcJobs)
     .innerJoin(customers, eq(customers.id, hhmcJobs.customerId))
-    .where(and(s.where(hhmcJobs), s.where(customers, 'include'), isNull(hhmcJobs.leadId), notLike(hhmcJobs.jobNumber, '%-job:%'), atIn(hhmcJobs.createdAt, b)))
+    .where(and(s.where(hhmcJobs), s.where(customers, 'include'), options.withoutLeadOnly ? isNull(hhmcJobs.leadId) : undefined, notLike(hhmcJobs.jobNumber, '%-job:%'), atIn(hhmcJobs.createdAt, b)))
     .orderBy(desc(hhmcJobs.createdAt));
   return rows.map(({ job, customer }) => ({
     id: job.id,
@@ -540,6 +559,8 @@ async function baseRows(s: Scope, base: Base, b: Bounds, today: string): Promise
   switch (base) {
     case 'leads':
       return leadRows(s, b);
+    case 'requests':
+      return requestRows(s, b);
     case 'enquiries':
       return [...(await leadRows(s, b)), ...(await directRequestRows(s, b))].sort((x, y) => y.date.localeCompare(x.date));
     case 'estimates':
@@ -665,6 +686,7 @@ export async function dashboardSummary(s: Scope, range: DashboardRange, now: Dat
 
   const leads = seesLeads ? await leadRows(s, b) : null;
   const estimates = await estimateRows(s, b);
+  const requests = await requestRows(s, b);
   const booked = await bookedRows(s, b);
   const moves = await moveRows(s, b);
   const invoiced = seesMoney ? await invoicedRows(s, b, today) : null;
@@ -718,7 +740,16 @@ export async function dashboardSummary(s: Scope, range: DashboardRange, now: Dat
   return {
     today,
     leads: leads && enquiries ? { count: leadCount, enquiries: enquiries.length, converted, conversionPercent: conversionPercent(converted, enquiries.length) } : null,
-    estimates: { sent: estimates.length, viewed: keep('viewed', estimates).length, signed: keep('signed', estimates).length },
+    estimates: {
+      sent: estimates.length,
+      // The same move sent again (a new version) counts once here.
+      sentJobs: new Set(estimates.map((e) => e.jobId)).size,
+      viewed: keep('viewed', estimates).length,
+      signed: keep('signed', estimates).length,
+    },
+    // Work requests opened without a lead (typed in directly, or imported): why there can be
+    // more work requests than leads.
+    requests: { count: requests.length, withoutLead: enquiries ? enquiries.length - leadCount : null },
     booked: { count: booked.length, amountCents: seesMoney ? listTotals(booked).amountCents : null },
     moves: moves.length,
     invoicedCents: invoiced ? listTotals(invoiced).amountCents : null,
