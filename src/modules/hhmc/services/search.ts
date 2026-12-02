@@ -83,7 +83,7 @@ export async function searchHhmc(ctx: BusinessContext, raw: string, basePath: st
       for (const i of invoices) hits.push({ group: 'Invoices', label: `${i.number}${seesCustomers ? ` · ${personName(i.customer)}` : ''}`, detail: `${formatDay(i.date)} · ${INVOICE_STATUS_LABELS[i.status]}`, href: `${basePath}/invoices/${i.id}` });
     }
     // Nobody found: offer to add them, with what was typed already filled in.
-    if (!hits.length && looksLikeContact(term) && can(ctx, P.leadsWrite)) hits.push({ group: 'Contacts', label: `Create new contact "${term}"`, detail: 'Opens Add lead, filled in', href: newContactHref(basePath, term) });
+    if (!hits.length && seesCustomers && looksLikeContact(term) && can(ctx, P.leadsWrite)) hits.push({ group: 'Contacts', label: `Create new contact "${term}"`, detail: 'Opens Add lead, filled in', href: newContactHref(basePath, term) });
     return hits;
   });
 }

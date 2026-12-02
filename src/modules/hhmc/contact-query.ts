@@ -52,10 +52,13 @@ export function classifyContactQuery(raw: string | null | undefined): ContactQue
   return { kind, text, phoneDigits: kind === 'phone' ? phoneDigits : '', words: kind === 'name' ? nameWords(text) : [] };
 }
 
-/** Whether the query could be someone's phone, email or name (not just punctuation). */
+/**
+ * Whether the query could be someone's phone, email or name: not punctuation, and not a record
+ * number like "J-000123" (a name has no digits).
+ */
 export function looksLikeContact(raw: string | null | undefined): boolean {
   const query = classifyContactQuery(raw);
-  return query.kind !== 'name' || query.words.length > 0;
+  return query.kind !== 'name' || (query.words.length > 0 && !/\d/.test(query.text));
 }
 
 const capitalise = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);

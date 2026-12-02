@@ -101,8 +101,8 @@ describe('pre-fill links', () => {
 });
 
 describe('looksLikeContact', () => {
-  it('is true for a phone, an email or a name, false for punctuation or nothing', () => {
+  it('is true for a phone, an email or a name, false for punctuation, a record number or nothing', () => {
     for (const q of ['5550142', 'a@b', 'jo']) expect(looksLikeContact(q), q).toBe(true);
-    for (const q of ['%_%', '  ', '-']) expect(looksLikeContact(q), q).toBe(false);
+    for (const q of ['%_%', '  ', '-', 'J-000123', 'I-000114']) expect(looksLikeContact(q), q).toBe(false);
   });
 });

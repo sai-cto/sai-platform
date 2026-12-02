@@ -79,7 +79,10 @@ describe('HHMC contact search', () => {
     };
     expect(await nobody('(646) 555-0100')).toBe(`${base}/leads/new?phone=%28646%29+555-0100`);
     expect(await nobody(`nobody.${t}@example.com`)).toBe(`${base}/leads/new?email=nobody.${t}%40example.com`);
-    expect(await nobody(`zelda zz${t}`)).toBe(`${base}/leads/new?firstName=Zelda&lastName=Zz${t}`);
+    const letters = t.replace(/\d/g, (d) => 'abcdefghij'[Number(d)]); // a name has no digits
+    expect(await nobody(`zelda zz${letters}`)).toBe(`${base}/leads/new?firstName=Zelda&lastName=Zz${letters}`);
+    // A record number that matches nothing is not offered as a new contact.
+    expect(await searchHhmc(ctx, `J-9${Date.now()}`, base)).toEqual([]);
   });
 
   it('treats LIKE wildcards literally', async () => {

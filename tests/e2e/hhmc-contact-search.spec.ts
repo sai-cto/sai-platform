@@ -21,7 +21,8 @@ async function noSidewaysScroll(page: Page) {
 }
 
 test('contact search: any phone format finds the contact; no match → Create new contact, pre-filled', async ({ page }) => {
-  const tag = Date.now().toString(36);
+  // Letters only: a name has no digits (a search with digits in it is a number, not a name).
+  const tag = Date.now().toString(36).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
   const [seeded] = await asOwner(
     (sql) => sql<{ id: string; phone: string }[]>`
       select c.id, c.phone from customers c join businesses b on b.id = c.business_id
@@ -61,7 +62,8 @@ test('contact search: any phone format finds the contact; no match → Create ne
 });
 
 test('new work request: Find a customer by phone, or Create new contact when nobody matches', async ({ page }) => {
-  const tag = Date.now().toString(36);
+  // Letters only: a name has no digits (a search with digits in it is a number, not a name).
+  const tag = Date.now().toString(36).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
   await loginAs(page, SEED.hhmcAdmin);
   await page.goto(`${APP}/jobs/new`);
   await page.getByLabel('Find a customer').fill(`zelda nobody${tag}`);
