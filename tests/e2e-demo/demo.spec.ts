@@ -81,12 +81,12 @@ test('a manager runs one move from lead to paid; the customer signs and pays thr
   await page.getByRole('button', { name: 'Add lead' }).click();
   await page.getByRole('button', { name: 'Convert to job' }).click();
   await expect(page).toHaveURL(/\/app\/jobs\/[0-9a-f-]{36}$/);
-  await page.getByLabel('Item', { exact: true }).selectOption({ label: '2 Men · $195.00/hour' });
-  await page.getByLabel('Qty (hour)').fill('2');
+  await page.locator('#ql-item').selectOption({ label: '2 Men · $195.00/hour' });
+  await page.locator('#ql-qty').fill('2');
   await page.getByRole('button', { name: 'Add line' }).click();
   await expect(page.getByText('Line added.')).toBeVisible();
-  await page.getByRole('button', { name: 'Make estimate' }).click();
-  await confirm(page, 'Make estimate');
+  await page.getByTestId('make-estimate').click();
+  await page.getByRole('dialog', { name: 'Make the estimate?' }).getByRole('button', { name: 'Make estimate', exact: true }).click();
   await page.getByRole('button', { name: 'Copy link' }).click();
   const estimateLink = new URL(await page.getByLabel('Customer link').inputValue()).pathname;
 
