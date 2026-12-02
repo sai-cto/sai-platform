@@ -29,6 +29,7 @@ import {
   type Stage,
 } from '../schema';
 import { loadSettings } from '../settings';
+import { pageOf } from './paging';
 import { cancelQueued } from './automations';
 import { releaseAppointments } from './booking';
 import { isTruckLine, sameName } from './builder';
@@ -84,7 +85,8 @@ export async function moveStage(
 
 // ---------------------------------------------------------------- list
 
-export type JobFilters = { stage?: Stage | 'open' | 'all'; q?: string; page?: number };
+/** `all`: every matching row, no page (CSV export). */
+export type JobFilters = { stage?: Stage | 'open' | 'all'; q?: string; page?: number; all?: boolean };
 
 const OPEN_STAGES: Stage[] = ['qualified', 'estimate_sent', 'booked', 'completed'];
 
@@ -121,15 +123,18 @@ export async function listJobs(ctx: BusinessContext, filters: JobFilters = {}) {
         : undefined,
     );
     const page = Math.max(1, filters.page ?? 1);
-    const rows = await s.db
-      .select({ job: hhmcJobs, customer: customers })
-      .from(hhmcJobs)
-      .innerJoin(customers, eq(customers.id, hhmcJobs.customerId))
-      .where(where)
-      // Newest first by move date; a request with no move date yet sits at the day it was created.
-      .orderBy(sql`coalesce(${hhmcJobs.moveDate}, (${hhmcJobs.createdAt})::date) desc`, desc(hhmcJobs.createdAt))
-      .limit(JOBS_PAGE_SIZE)
-      .offset((page - 1) * JOBS_PAGE_SIZE);
+    const rows = await pageOf(
+      s.db
+        .select({ job: hhmcJobs, customer: customers })
+        .from(hhmcJobs)
+        .innerJoin(customers, eq(customers.id, hhmcJobs.customerId))
+        .where(where)
+        // Newest first by move date; a request with no move date yet sits at the day it was created.
+        .orderBy(sql`coalesce(${hhmcJobs.moveDate}, (${hhmcJobs.createdAt})::date) desc`, desc(hhmcJobs.createdAt), desc(hhmcJobs.id))
+        .$dynamic(),
+      page,
+      filters.all ? null : JOBS_PAGE_SIZE,
+    );
     const total = await s.db.$count(hhmcJobs, where);
     return { rows, total, page };
   });

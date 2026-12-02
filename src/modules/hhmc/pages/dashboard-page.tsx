@@ -14,15 +14,13 @@ import { cn } from '@/ui/cn';
 import { formatMoney, formatNumber } from '@/ui/format';
 import { Card, EmptyState, Field, PageHeader, Stat, Table, Td, Th, inputClass } from '@/ui/layout';
 import { P } from '../permissions';
-import { LEAD_SOURCES } from '../schema';
+import { dashboardQuery } from '../services/list-params';
+import { ExportButton } from './export-button';
 import {
-  DASHBOARD_LISTS,
   RANGE_PRESET_LABELS,
   RANGE_PRESETS,
   dashboardList,
   dashboardSummary,
-  mayOpenList,
-  parseRange,
   presetRange,
   rangeQuery,
   type DashboardList,
@@ -134,13 +132,7 @@ function recordHref(basePath: string, href: DashboardRow['href']): string {
 export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageProps) {
   const now = new Date();
   const tz = ctx.business.timeZone;
-  const { range, preset } = parseRange(searchParams, now, tz);
-  const requested = DASHBOARD_LISTS.find((l) => l === searchParams.list);
-  const list: DashboardList | null = requested && mayOpenList(ctx, requested) ? requested : null;
-  const filters: ListFilters = {
-    source: (LEAD_SOURCES as readonly string[]).includes(searchParams.source ?? '') ? searchParams.source : undefined,
-    month: /^\d{4}-(0[1-9]|1[0-2])$/.test(searchParams.month ?? '') ? searchParams.month : undefined,
-  };
+  const { range, preset, list, filters } = dashboardQuery(ctx, searchParams, now);
   const seesMoney = can(ctx, P.invoicesRead);
 
   const { summary, detail } = await withScope(ctx, P.jobsRead, async (s) => ({
@@ -249,9 +241,12 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
             title={`${detail.def.label}${filters.source ? ` · ${filters.source}` : ''}${filters.month ? ` · ${monthLabel(filters.month)}` : ''}`}
             description={`${detail.def.asOfToday ? `As of today, ${formatDay(detail.today)}` : rangeLabel} · ${plural(detail.totals.count, 'record')}`}
             actions={
-              <Link href={hrefWith(basePath, q, {})} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
-                Close
-              </Link>
+              <>
+                <ExportButton ctx={ctx} list="dashboard" searchParams={{ ...q, list, source: filters.source, month: filters.month }} size="sm" />
+                <Link href={hrefWith(basePath, q, {})} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+                  Close
+                </Link>
+              </>
             }
           >
             {detail.rows.length === 0 ? (

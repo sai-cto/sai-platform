@@ -21,8 +21,10 @@ import {
 } from '../actions';
 import { CORE, P } from '../permissions';
 import { INVOICE_STATUS_LABELS, isPastDue, localDate, TERMS_LABELS } from '../rules';
-import { INVOICE_TERMS, type InvoiceStatus } from '../schema';
+import { INVOICE_TERMS } from '../schema';
 import { balanceOf, cardBalanceOf, INVOICES_PAGE_SIZE, listInvoices } from '../services/invoices';
+import { invoiceQuery } from '../services/list-params';
+import { ExportButton } from './export-button';
 import { baseTotalCents, formatQty, lineTotalCents, SECTIONS, sectionLabel } from '../services/pricing';
 import { invoicePage } from '../services/views';
 import { AttemptKey } from './attempt-key';
@@ -36,14 +38,17 @@ import { SourceRecords } from './source-records';
 import { LineEditButton } from './line-edit';
 
 export async function InvoicesPage({ ctx, searchParams, basePath }: PortalPageProps) {
-  const choices = ['open', 'past_due', 'paid', 'all', 'draft', 'sent', 'partially_paid', 'void'] as const;
-  const status = choices.find((c) => c === searchParams.status) ?? 'open';
-  const page = Math.max(1, Number.parseInt(searchParams.page ?? '1', 10) || 1);
-  const { rows, total, today } = await listInvoices(ctx, { status: status as InvoiceStatus | 'open' | 'past_due' | 'all', page });
+  const filters = invoiceQuery(searchParams);
+  const { status, page } = filters;
+  const { rows, total, today } = await listInvoices(ctx, filters);
   const base = `${basePath}/invoices`;
   return (
     <>
-      <PageHeader title="Invoices" description={<>Created from a job once the move is done. <Link className="underline" href={`/console/${ctx.business.slug}/${ctx.environment}/data/core.payment`}>All payments</Link></>} />
+      <PageHeader
+        title="Invoices"
+        description={<>Created from a job once the move is done. <Link className="underline" href={`/console/${ctx.business.slug}/${ctx.environment}/data/core.payment`}>All payments</Link></>}
+        actions={<ExportButton ctx={ctx} list="invoices" searchParams={searchParams} />}
+      />
       <Card flush>
         <nav aria-label="Invoice status" className="flex flex-wrap gap-1 border-b border-zinc-200 p-2">
           {(['open', 'past_due', 'paid', 'all'] as const).map((c) => (

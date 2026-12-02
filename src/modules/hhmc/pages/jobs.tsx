@@ -17,26 +17,32 @@ import { CORE, P } from '../permissions';
 import { BEDROOMS, JOB_TYPES, SERVICE_TYPE_LABELS, STAGE_LABELS, truckSizeOf } from '../rules';
 import { listTrucks } from '../services/booking';
 import { formatRoute } from '../services/maps';
-import { LEAD_SOURCES, SERVICE_TYPES, STAGES, type hhmcJobs, type Stage } from '../schema';
+import { LEAD_SOURCES, SERVICE_TYPES, STAGES, type hhmcJobs } from '../schema';
 import { contactPage } from '../services/directory';
 import { JOBS_PAGE_SIZE, listJobs } from '../services/jobs';
+import { jobQuery } from '../services/list-params';
+import { ExportButton } from './export-button';
 import { Check, Select, StageBadge, formatDay, hrefWith } from './parts';
 
 /** Text boxes grow to their `rows` (the shared input style fixes the height of one-line boxes). */
 export const areaClass = cn(inputClass, 'h-auto py-1.5 sm:h-auto');
 
 export async function JobsPage({ ctx, searchParams, basePath }: PortalPageProps) {
-  const choices = ['open', 'all', ...STAGES] as const;
-  const stage = choices.find((c) => c === searchParams.stage) ?? 'open';
-  const page = Math.max(1, Number.parseInt(searchParams.page ?? '1', 10) || 1);
-  const { rows, total } = await listJobs(ctx, { stage: stage as Stage | 'open' | 'all', q: searchParams.q, page });
+  const filters = jobQuery(searchParams);
+  const { stage, page } = filters;
+  const { rows, total } = await listJobs(ctx, filters);
   const base = `${basePath}/jobs`;
   return (
     <>
       <PageHeader
         title="Work requests"
         description="One record per move, from first estimate to closed (Movegistics' work request and work order in one)."
-        actions={can(ctx, P.jobsWrite) && can(ctx, CORE.customersRead) ? <Link href={`${base}/new`} className={buttonClass({ variant: 'primary' })}>New work request</Link> : null}
+        actions={
+          <>
+            <ExportButton ctx={ctx} list="jobs" searchParams={searchParams} />
+            {can(ctx, P.jobsWrite) && can(ctx, CORE.customersRead) ? <Link href={`${base}/new`} className={buttonClass({ variant: 'primary' })}>New work request</Link> : null}
+          </>
+        }
       />
       <Card flush>
         <form className="flex flex-wrap items-end gap-3 border-b border-zinc-200 p-3" action={base}>

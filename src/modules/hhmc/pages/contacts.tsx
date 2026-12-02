@@ -15,19 +15,26 @@ import { Card, EmptyState, Field, PageHeader, Table, Td, Th, inputClass } from '
 import { Pagination } from '@/ui/pagination';
 import { P } from '../permissions';
 import { CONTACTS_PAGE_SIZE, contactPage, listContacts } from '../services/directory';
+import { contactQuery } from '../services/list-params';
+import { ExportButton } from './export-button';
 import { baseTotalCents } from '../services/pricing';
 import { EstimateStatusBadge, Fact, InvoiceStatusBadge, LeadStatusBadge, StageBadge, formatDay, hrefWith } from './parts';
 import { SourceRecords } from './source-records';
 import { formatPhone } from '@/ui/format';
 
 export async function ContactsPage({ ctx, searchParams, basePath }: PortalPageProps) {
-  const page = Math.max(1, Number.parseInt(searchParams.page ?? '1', 10) || 1);
-  const { rows, total } = await listContacts(ctx, { q: searchParams.q, page });
+  const filters = contactQuery(searchParams);
+  const { page } = filters;
+  const { rows, total } = await listContacts(ctx, filters);
   const base = `${basePath}/contacts`;
   const canNew = can(ctx, P.jobsWrite);
   return (
     <>
-      <PageHeader title="Contacts" description="Everyone who has asked for or booked a move. Open one to see their history or start a new estimate for them." />
+      <PageHeader
+        title="Contacts"
+        description="Everyone who has asked for or booked a move. Open one to see their history or start a new estimate for them."
+        actions={<ExportButton ctx={ctx} list="contacts" searchParams={searchParams} />}
+      />
       <Card flush>
         <form className="flex flex-wrap items-end gap-3 border-b border-zinc-200 p-3" action={base}>
           <Field label="Search" htmlFor="c-q">
