@@ -224,7 +224,7 @@ export const serverErrors = pgTable(
 export const paymentProviderEvents = pgTable(
   'payment_provider_events',
   {
-    /** The processor's own event id (Stripe: evt_...). */
+    /** The processor's own event id (Authorize.net: anet:<account>:<notificationId>). */
     id: text('id').primaryKey(),
     provider: text('provider').notNull(),
     type: text('type').notNull(),

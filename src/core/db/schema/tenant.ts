@@ -42,7 +42,8 @@ export const payments = tenantTable(
     currency: text('currency').notNull().default('usd'),
     status: text('status').$type<'pending' | 'succeeded' | 'failed' | 'canceled'>().notNull(),
     method: text('method').$type<'card' | 'cash' | 'check' | 'other'>().notNull().default('card'),
-    provider: text('provider').$type<'mock' | 'stripe' | 'manual'>().notNull(),
+    /** 'stripe' only on past payments (Stripe is no longer connected; they stay read-only). */
+    provider: text('provider').$type<'mock' | 'authorizenet' | 'stripe' | 'manual'>().notNull(),
     providerRef: text('provider_ref'),
     idempotencyKey: text('idempotency_key'),
     cardBrand: text('card_brand'),
@@ -87,6 +88,39 @@ export const refunds = tenantTable(
     providerRef: text('provider_ref'),
   },
   (t) => [sameTenant('refunds_payment_fk', t, t.paymentId, payments)],
+);
+
+/** A mismatch the daily reconciliation found between our payments and the processor's settled batches. */
+export type ReconciliationMismatch = {
+  kind: 'missing_here' | 'missing_there' | 'amount' | 'refund' | 'status';
+  transId: string | null;
+  paymentId: string | null;
+  invoiceNumber: string | null;
+  oursCents: number | null;
+  theirsCents: number | null;
+  note: string;
+};
+
+/**
+ * One run of the daily payment reconciliation: our card payments in a window against the
+ * transactions Authorize.net settled in it. No card data.
+ */
+export const paymentReconciliations = tenantTable(
+  'payment_reconciliations',
+  {
+    provider: text('provider').notNull(),
+    account: text('account').notNull(),
+    /** The business day checked (yyyy-mm-dd, the batches that settled that day). */
+    day: text('day').notNull(),
+    windowStart: timestamp('window_start', { withTimezone: true }).notNull(),
+    windowEnd: timestamp('window_end', { withTimezone: true }).notNull(),
+    settledCount: integer('settled_count').notNull(),
+    matchedCount: integer('matched_count').notNull(),
+    mismatches: jsonb('mismatches').$type<ReconciliationMismatch[]>().notNull(),
+    status: text('status').$type<'ok' | 'mismatch' | 'failed'>().notNull(),
+    error: text('error'),
+  },
+  (t) => [uniqueIndex('payment_reconciliations_day').on(t.businessId, t.environment, t.provider, t.account, t.day)],
 );
 
 /** Something that can be scheduled: a truck, a crew, a room. */

@@ -594,10 +594,21 @@ export const hhmcPaymentMethods = tenantTable(
   'hhmc_payment_methods',
   {
     customerId: uuid('customer_id').notNull(),
-    /** "stripe", or "mock" where no card processor is connected (local development, demo). */
-    provider: text('provider').$type<'stripe' | 'mock'>().notNull().default('stripe'),
-    stripeCustomerId: text('stripe_customer_id').notNull(),
-    stripePaymentMethodId: text('stripe_payment_method_id').notNull(),
+    /**
+     * "authorizenet" (an Authorize.net customer payment profile), or "mock" where no card
+     * processor is connected (local development, demo). "stripe" rows are from before the move
+     * to Authorize.net: kept for the record, never charged.
+     */
+    provider: text('provider').$type<'authorizenet' | 'stripe' | 'mock'>().notNull().default('authorizenet'),
+    /** Authorize.net: the customer profile id (CIM). Mock: a stand-in. Null on old Stripe rows. */
+    customerRef: text('customer_ref'),
+    /** Authorize.net: the customer payment profile id the balance is charged with. */
+    paymentRef: text('payment_ref'),
+    /** Old Stripe rows only (read-only history). */
+    stripeCustomerId: text('stripe_customer_id'),
+    stripePaymentMethodId: text('stripe_payment_method_id'),
+    /** Credit, debit or prepaid, as the customer said when they paid (the card fee is for credit cards only). */
+    funding: text('funding').$type<'credit' | 'debit' | 'prepaid' | 'unknown'>().notNull().default('unknown'),
     cardholderName: text('cardholder_name'),
     billingLine1: text('billing_line1'),
     billingLine2: text('billing_line2'),
@@ -615,6 +626,7 @@ export const hhmcPaymentMethods = tenantTable(
   (t) => [
     sameTenant('hhmc_payment_methods_customer_fk', t, t.customerId, customers),
     uniqueIndex('hhmc_payment_methods_ref').on(t.businessId, t.environment, t.customerId, t.stripePaymentMethodId),
+    uniqueIndex('hhmc_payment_methods_payment_ref').on(t.businessId, t.environment, t.customerId, t.provider, t.paymentRef),
     index('hhmc_payment_methods_customer_idx').on(t.businessId, t.customerId),
     // Card data never lands here: only the last four digits fit.
     check('hhmc_payment_methods_last4', sql`${t.cardLast4} ~ '^[0-9]{4}$'`),
@@ -682,5 +694,54 @@ export const hhmcCustomerEmails = tenantTable(
     index('hhmc_customer_emails_job_idx').on(t.businessId, t.jobId),
     index('hhmc_customer_emails_customer_idx').on(t.businessId, t.customerId),
     check('hhmc_customer_emails_kind', sql`${t.kind} in ('estimate', 'invoice', 'booking', 'calendar')`),
+  ],
+);
+
+// ---------------------------------------------------------------- e-signature records
+
+/** One clause the customer initialed: which, the exact text they saw (by hash), their initials and when. */
+export type InitialedClause = { key: string; title: string; textSha256: string; initials: string; at: string };
+/** The e-sign consent they gave (federal E-SIGN 15 U.S.C. §7001(c)): the exact wording, its version, when. */
+export type EsignConsent = { version: string; text: string; at: string };
+
+/**
+ * The tamper-evident record of one electronic signature (docs/legal/esignature-compliance.md).
+ * Written once when the customer signs and never changed: the database refuses UPDATE, DELETE
+ * and TRUNCATE on this table (migration 0023), even for the owner role.
+ *
+ * documentSha256 fingerprints exactly what was signed (the frozen estimate, its Terms &
+ * Conditions text and the T&C PDF's own fingerprint); recordSha256 fingerprints this whole record,
+ * chained to the business's previous record, so any later change to either is detectable.
+ */
+export const hhmcSignatureRecords = tenantTable(
+  'hhmc_signature_records',
+  {
+    estimateId: uuid('estimate_id').notNull(),
+    jobId: uuid('job_id').notNull(),
+    customerId: uuid('customer_id').notNull(),
+    estimateNumber: text('estimate_number').notNull(),
+    estimateVersion: integer('estimate_version').notNull(),
+    signerName: text('signer_name').notNull(),
+    consent: jsonb('consent').$type<EsignConsent>().notNull(),
+    clauses: jsonb('clauses').$type<InitialedClause[]>().notNull(),
+    /** The statements the customer confirmed right before signing (intent to sign). */
+    intent: text('intent').notNull(),
+    termsVersion: text('terms_version').notNull(),
+    termsPdfSha256: text('terms_pdf_sha256'),
+    documentSha256: text('document_sha256').notNull(),
+    /** The signed copy (HTML) the customer can download, with this record printed on it. */
+    signedFileId: uuid('signed_file_id'),
+    ip: text('ip'),
+    userAgent: text('user_agent'),
+    signedAt: timestamp('signed_at', { withTimezone: true }).notNull(),
+    previousRecordSha256: text('previous_record_sha256'),
+    recordSha256: text('record_sha256').notNull(),
+  },
+  (t) => [
+    sameTenant('hhmc_signature_records_estimate_fk', t, t.estimateId, hhmcEstimates),
+    sameTenant('hhmc_signature_records_customer_fk', t, t.customerId, customers),
+    sameTenant('hhmc_signature_records_file_fk', t, t.signedFileId, files),
+    uniqueIndex('hhmc_signature_records_estimate').on(t.businessId, t.environment, t.estimateId),
+    check('hhmc_signature_records_hashes', sql`${t.documentSha256} ~ '^[0-9a-f]{64}$' and ${t.recordSha256} ~ '^[0-9a-f]{64}$'`),
   ],
 );
