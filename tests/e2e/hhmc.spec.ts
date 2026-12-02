@@ -61,27 +61,35 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   // The customer, with no account.
   const customer = await (await browser.newContext()).newPage();
   await customer.goto(linkPath);
-  await expect(customer.getByText('1. Summary')).toBeVisible();
+  // One page: the move, the estimate, the full T&C, then sign and pay.
+  await expect(customer.getByRole('heading', { name: 'Your move' })).toBeVisible();
   await expect(customer.getByText('$709.80').first()).toBeVisible();
-  await customer.getByRole('link', { name: 'Next: full estimate' }).click();
-  await expect(customer.getByRole('heading', { name: /Terms & Conditions/ })).toBeVisible();
-  await customer.getByRole('link', { name: 'Next: sign' }).click();
-  await customer.getByRole('button', { name: 'Sign estimate' }).click();
-  await expect(customer.locator('p[role=alert]')).toContainText('Initial the Valuation');
-  await customer.getByLabel('Your initials').fill('RB');
-  await customer.getByLabel(/I have reviewed and initialed/).check();
-  await customer.getByLabel('Type your full name to sign').fill(`Robin Browser${tag}`);
-  await customer.getByRole('button', { name: 'Sign estimate' }).click();
-  await expect(customer.getByRole('heading', { name: 'Estimate review completed' })).toBeVisible();
-  await expect(customer.getByText('Total by credit card')).toBeVisible();
-  await expect(customer.getByText('Total by debit card (no fee)')).toBeVisible();
-  // A declined card first, then the approved one.
-  await customer.getByLabel('Card').selectOption('mock_declined');
-  await customer.getByRole('button', { name: 'Pay deposit $141.96' }).click();
-  await expect(customer.locator('p[role=alert]')).toContainText('declined');
+  await expect(customer.getByLabel('Terms and Conditions')).toBeVisible();
+  await expect(customer.getByText(/by credit card; no fee by debit card/)).toBeVisible();
+  const signAndPay = customer.getByTestId('sign-and-pay-button');
+  await expect(signAndPay).toHaveText('Sign and pay deposit $141.96');
+  await expect(signAndPay).toBeDisabled();
+  // Screenshots of the one-page link on a phone and on a desktop.
+  for (const [width, height] of [[375, 812], [1440, 900]] as const) {
+    await customer.setViewportSize({ width, height });
+    await customer.screenshot({ path: `test-results/one-page-link-${width}.png`, fullPage: true, style: '.sticky { position: static !important; }' });
+    // Nothing is wider than the screen.
+    expect(await customer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await customer.getByTestId('esign-consent').check();
+  const initials = customer.locator('[data-testid^="initials-"]');
+  expect(await initials.count()).toBeGreaterThanOrEqual(2);
+  for (const box of await initials.all()) await box.fill('RB');
+  await customer.getByTestId('signature-name').fill(`Robin Browser${tag}`);
+  // A declined card first: the estimate stays signed and the page asks for another card.
+  await customer.getByTestId('mock-card').selectOption('mock_declined');
+  await signAndPay.click();
+  await expect(customer.getByTestId('pay-error')).toContainText('declined');
+  await expect(customer.getByText(`✓ Signed by Robin Browser${tag}`)).toBeVisible();
+  await expect(customer.getByTestId('signed-copy').first()).toBeVisible();
   // Retry straight away, without reloading: a new attempt, not the declined one again.
-  await customer.getByLabel('Card').selectOption('');
-  await customer.getByRole('button', { name: 'Pay deposit $141.96' }).click();
+  await customer.getByTestId('mock-card').selectOption('');
+  await customer.getByTestId('sign-and-pay-button').click();
   await expect(customer.getByText('✓ Deposit paid ($141.96)')).toBeVisible();
   // A tampered link is "not found".
   expect((await customer.request.get(`${linkPath}x`)).status()).toBe(404);
@@ -120,7 +128,8 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await page.getByRole('button', { name: 'Copy payment link' }).click();
   const invoicePath = new URL(await page.getByLabel('Customer link').inputValue()).pathname;
   await customer.goto(invoicePath);
-  await expect(customer.getByRole('button', { name: 'Pay $263.64 by card' })).toBeVisible();
+  await expect(customer.getByTestId('sign-and-pay-button')).toHaveText('Pay $263.64');
+  await expect(customer.getByText('Use my card on file: Visa •••• 4242 ($263.64)')).toBeVisible();
 
   // The manager charges the card on file for the balance: the amount is in the confirm dialog.
   await page.getByRole('button', { name: 'Charge remaining balance' }).click();
