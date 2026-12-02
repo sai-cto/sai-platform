@@ -125,6 +125,9 @@ is the one just pushed, then calls `/api/health` over HTTPS. (Until December 202
 sometimes went red.)
 
 To change the infrastructure, edit `infra/aws/console.yaml` and run `scripts/aws/stack.sh`.
+When a change removes the task's access to a secret, first run `scripts/aws/console-service.sh`
+so the service stops naming that secret, then `stack.sh`: the other way round, a new task cannot
+start (ECS rolls back) and the running one would not restart.
 
 ## Backups and restores
 
