@@ -13,6 +13,7 @@ import type { BusinessContext } from '@/core/tenancy/context';
 import { CORE, P } from '../permissions';
 import { hhmcEstimates, hhmcInvoices, hhmcJobs, hhmcLeads, type EstimateStatus } from '../schema';
 import { sourceRecordsFor } from './source';
+import { contactMatch } from './contact-search';
 import { balanceOf } from './invoices';
 
 export const CONTACTS_PAGE_SIZE = 50;
@@ -27,20 +28,7 @@ function like(q: string | undefined) {
 export async function listContacts(ctx: BusinessContext, options: { q?: string; page?: number }) {
   return withScope(ctx, CORE.customersRead, async (s) => {
     const page = Math.max(1, options.page ?? 1);
-    const term = like(options.q);
-    const filter = and(
-      s.where(customers),
-      term
-        ? or(
-            ilike(customers.firstName, term),
-            ilike(customers.lastName, term),
-            ilike(sql`${customers.firstName} || ' ' || ${customers.lastName}`, term),
-            ilike(customers.email, term),
-            ilike(customers.phone, term),
-            ilike(customers.organizationName, term),
-          )
-        : undefined,
-    );
+    const filter = and(s.where(customers), contactMatch(customers, options.q));
     const jobs = s.db
       .select({ customerId: hhmcJobs.customerId, jobs: count().as('jobs'), lastMove: max(hhmcJobs.moveDate).as('last_move') })
       .from(hhmcJobs)
@@ -104,8 +92,7 @@ export async function listEstimates(ctx: BusinessContext, options: { status?: Es
         ? or(
             ilike(hhmcEstimates.estimateNumber, term),
             ilike(hhmcJobs.jobNumber, term),
-            ilike(sql`${customers.firstName} || ' ' || ${customers.lastName}`, term),
-            ilike(customers.email, term),
+            contactMatch(customers, options.q),
             ilike(hhmcEstimates.createdByName, term),
           )
         : undefined,
