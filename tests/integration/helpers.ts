@@ -160,6 +160,11 @@ export const FIXTURES: Record<string, Fixture> = {
       reason: 'Fixture refund',
     };
   },
+  'core.payment_reconciliation': async () => {
+    const day = `2001-01-${String(1 + Math.floor(Math.random() * 28)).padStart(2, '0')}`;
+    const start = new Date(`${day}T00:00:00Z`);
+    return { provider: 'fixture', account: Math.random().toString(36).slice(2, 10), day, windowStart: start, windowEnd: new Date(start.getTime() + 86_400_000), settledCount: 0, matchedCount: 0, mismatches: [], status: 'ok' };
+  },
   'core.resource': async () => ({
     kind: 'truck',
     name: `Fixture truck ${Math.random().toString(36).slice(2, 6)}`,

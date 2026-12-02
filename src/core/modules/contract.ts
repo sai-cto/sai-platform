@@ -64,6 +64,12 @@ export type EntityDef<T extends TenantTable = TenantTable> = {
    */
   ownPage?: string;
   /**
+   * The table is a legal or audit record that can only grow: rows are never changed, archived or
+   * deleted (a database trigger enforces it). updateRecord, archiveRecord and restoreRecord refuse.
+   * The value is the reason shown to anyone who tries.
+   */
+  appendOnly?: string;
+  /**
    * Module rules about archiving ("delete"). Return a reason to refuse, or null to allow.
    * archiveRecord() calls it for EVERY archive — the Data tab, imports, the module's own
    * services — so a rule like "a signed estimate is never archived" cannot be bypassed.

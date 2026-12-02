@@ -7,7 +7,7 @@
  * confirmation, the receipt and the signed copy to download.
  * Invoice link: the invoice, then pay with a new card or the card on file.
  */
-import { TERMS_PDF_LINK_NAME } from '../services/terms-pdf';
+import { NO_TERMS_PDF, TERMS_PDF_LINK_NAME } from '../services/terms-pdf';
 import type { ReactNode } from 'react';
 import { NotFoundError } from '@/core/errors';
 import type { PortalPageProps } from '@/core/modules/contract';
@@ -18,7 +18,7 @@ import type { hhmcEstimates } from '../schema';
 import { brandOf, loadSettings, type Brand } from '../settings';
 import { PURPOSE } from '../services/common';
 import { cardFormConfig, cardMode, receiptByLink, savedCardForLink, type ReceiptLine } from '../services/card-payments';
-import { BOOKLETS, ESIGN_CONSENT_TEXT, SIGNATURE_INTENT } from '../services/esign';
+import { clausesFor, ESIGN_CONSENT_TEXT, SIGNATURE_INTENT } from '../services/esign';
 import type { SignPart } from './sign-and-pay';
 import { depositDueByCard, openEstimateByLink, SIGNED_COPY_LINK_NAME } from '../services/estimates';
 import { balanceOf, cardBalanceOf, openInvoiceByLink } from '../services/invoices';
@@ -116,17 +116,14 @@ async function EstimateReview({ ctx, basePath }: PortalPageProps) {
   const paid = e.depositPaidCents > 0;
   const receipt = paid ? await receiptByLink(ctx) : [];
   const anet = !paid && !expired ? await cardFormConfig(ctx) : null;
-  const termsVersion = termsPdf?.version ?? 'Terms & Conditions on this page';
+  // The same clauses (and words) the server fingerprints when the customer signs.
+  const termsVersion = termsPdf?.version ?? NO_TERMS_PDF;
   const sign: SignPart | null = signed
     ? null
     : {
         consentText: ESIGN_CONSENT_TEXT,
         intent: SIGNATURE_INTENT,
-        clauses: [
-          { key: 'valuation', title: 'Valuation (liability for loss or damage)', text: s.valuation },
-          { key: 'terms', title: `${s.termsTitle} (version: ${termsVersion})`, text: `I have read and agree to the ${s.termsTitle} shown above${termsPdf ? ', including the full Terms & Conditions PDF' : ''}.` },
-          { key: 'booklets', title: 'Consumer information', text: 'I have received the consumer information for my move by these links:', links: BOOKLETS.map((b) => ({ label: b.label, url: b.url })) },
-        ],
+        clauses: clausesFor(s, termsVersion, Boolean(termsPdf)),
       };
   const origin = (s.originAddress ?? '').split(',').map((x) => x.trim());
   const stateZip = /([A-Z]{2})\s+(\d{5})/.exec(s.originAddress ?? '');

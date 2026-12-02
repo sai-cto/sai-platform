@@ -114,6 +114,8 @@ describe('record functions: one log entry per change, for every core entity', ()
     for (const b of SEED_BUSINESSES) {
       const ctx = await ctxFor(USERS.superAdmin, b.slug, 'sandbox');
       for (const entity of entitiesFor(b.slug)) {
+        // Append-only records (signatures) are never archived: refused, see hhmc-authorizenet.test.ts.
+        if (entity.appendOnly) continue;
         const id = await withScope(ctx, 'business.overview.read', (s) => ensureRow(s, entity));
         const before = (await logFor(entity.key, id)).length;
         await withScope(ctx, 'business.overview.read', async (s) => {

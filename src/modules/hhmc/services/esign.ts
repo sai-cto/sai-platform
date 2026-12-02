@@ -26,14 +26,14 @@ import { signatureRecordEntity } from '../entities';
 import { hhmcSignatureRecords, type EsignConsent, type EstimateSnapshot, type hhmcEstimates, type InitialedClause } from '../schema';
 import { termsPdfBytes, termsPdfForEstimate } from './terms-pdf';
 
-export const ESIGN_CONSENT_VERSION = 'esign-consent-v1-2026-12';
+export const ESIGN_CONSENT_VERSION = 'esign-consent-v2-2026-12';
 
 /** The e-sign disclosure the customer agrees to before signing (15 U.S.C. §7001(c)(1)). */
 export const ESIGN_CONSENT_TEXT = [
   'You may sign this estimate electronically instead of on paper. By ticking the box you agree to use electronic records and signatures for this estimate, its Terms & Conditions and the deposit.',
   'Paper instead: you can ask us for a paper copy to sign by hand, at no charge, by replying to our email or calling us. Choosing paper does not change your price.',
   'Withdrawing consent: you can withdraw your consent at any time before or after signing by telling us in writing (email is fine). Withdrawing applies from then on; it does not undo what you already signed. We will then send further documents on paper.',
-  'Copies: after signing you can download your signed copy from this page at any time, and you can ask us for a paper copy at no charge.',
+  'Copies: right after signing you can download your signed copy from this page; please save or print it. At any time you can ask us for another copy, on paper or by email, at no charge.',
   'What you need: a device with an up-to-date web browser and an email address. The signed copy is a web page (HTML) that opens in any browser and can be printed or saved as PDF. Keep us informed if your email address changes.',
   'By ticking the box you also confirm that you can read this page, which is the same format as your signed copy.',
 ].join('\n');
@@ -49,17 +49,27 @@ export const BOOKLETS = [
   { label: 'FMCSA "Ready to Move?" (moves between states)', url: 'https://www.fmcsa.dot.gov/sites/fmcsa.dot.gov/files/ReadytoMoveBrochure_2022Update.pdf' },
 ] as const;
 
-export type ClauseDef = { key: string; title: string; text: string };
+/** A clause the customer initials: exactly what the page shows (the fingerprint covers text and links). */
+export type ClauseDef = { key: string; title: string; text: string; links?: { label: string; url: string }[] };
 
 const sha256 = (data: string | Uint8Array): string => crypto.createHash('sha256').update(data).digest('hex');
 
-/** The clauses the customer must initial on this estimate, each with the exact text they see. */
-export function clausesFor(snapshot: EstimateSnapshot, termsVersion: string): ClauseDef[] {
+/**
+ * The clauses the customer must initial, each with the exact words the page shows (the page renders
+ * these, so what is fingerprinted is what was on screen). The full Terms & Conditions text is part of
+ * the estimate snapshot, which the document fingerprint covers.
+ */
+export function clausesFor(snapshot: EstimateSnapshot, termsVersion: string, hasTermsPdf: boolean): ClauseDef[] {
   return [
     { key: 'valuation', title: 'Valuation (liability for loss or damage)', text: snapshot.valuation },
-    { key: 'terms', title: `${snapshot.termsTitle} (version: ${termsVersion})`, text: `I have read and agree to the ${snapshot.termsTitle}.\n\n${snapshot.termsBody}` },
-    { key: 'booklets', title: 'Consumer information', text: `I have received, by the links below, the consumer information for my move:\n${BOOKLETS.map((b) => `- ${b.label}: ${b.url}`).join('\n')}` },
+    { key: 'terms', title: `${snapshot.termsTitle} (version: ${termsVersion})`, text: `I have read and agree to the ${snapshot.termsTitle} shown above${hasTermsPdf ? ', including the full Terms & Conditions PDF' : ''}.` },
+    { key: 'booklets', title: 'Consumer information', text: 'I have received the consumer information for my move by these links:', links: BOOKLETS.map((b) => ({ label: b.label, url: b.url })) },
   ];
+}
+
+/** What is fingerprinted for one clause: its words, then each link. */
+export function clauseText(c: ClauseDef): string {
+  return [c.text, ...(c.links ?? []).map((l) => `- ${l.label}: ${l.url}`)].join('\n');
 }
 
 /** Stable JSON: keys sorted, so the same content always gives the same fingerprint. */
@@ -140,7 +150,7 @@ export async function recordSignature(
 ) {
   const at = input.now.toISOString();
   const consent: EsignConsent = { version: ESIGN_CONSENT_VERSION, text: ESIGN_CONSENT_TEXT, at };
-  const clauses: InitialedClause[] = input.clauses.map((c) => ({ key: c.key, title: c.title, textSha256: sha256(c.text), initials: input.initials[c.key], at }));
+  const clauses: InitialedClause[] = input.clauses.map((c) => ({ key: c.key, title: c.title, textSha256: sha256(clauseText(c)), initials: input.initials[c.key], at }));
   const docSha = documentSha256(input.estimate, input.terms.pdfSha256);
   // One chain per business and mode: records are written one at a time.
   await takeLock(s, 'hhmc-esign-chain');

@@ -13,7 +13,7 @@ import { formatDay } from '@/ui/format';
 import { hhmcInvoices, hhmcJobDays, hhmcJobs, hhmcNotes } from '@/modules/hhmc/schema';
 import { P } from '@/modules/hhmc/permissions';
 import { addJobDay, bookJob, markSoldOut, rescheduleJob } from '@/modules/hhmc/services/booking';
-import { loadJob } from '@/modules/hhmc/services/common';
+import { loadJob, trucksOf } from '@/modules/hhmc/services/common';
 import { dashboardSummary } from '@/modules/hhmc/services/dashboard';
 import { recordDeposit } from '@/modules/hhmc/services/estimates';
 import { cancelJob, updateJob } from '@/modules/hhmc/services/jobs';
@@ -40,8 +40,9 @@ describe('booking when no truck is free (OPS-4)', () => {
   it('a day that needs a truck and finds none is refused; "book without a truck" books it with no truck yet', async () => {
     const ctx = await gm();
     const date = dayFromNow(1200 + Math.floor(Math.random() * 300));
-    // The test fleet has three trucks: three moves at the same time take them all.
-    for (let i = 0; i < 3; i++) await bookedJob(ctx, date);
+    // One move per active truck at the same time takes them all (other test files may add trucks).
+    const fleet = (await withScope(ctx, 'scheduling.read', (s) => trucksOf(s))).length;
+    for (let i = 0; i < fleet; i++) await bookedJob(ctx, date);
     const { job: fourth, estimate: fourthEstimate } = await signedJob(ctx, date);
     await payDeposit(ctx, fourthEstimate.id);
     await expect(bookJob(ctx, fourth.id)).rejects.toThrow(/No truck is free on .* book it without a truck for now/);

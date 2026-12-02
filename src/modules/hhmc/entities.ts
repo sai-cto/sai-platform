@@ -453,7 +453,7 @@ export const signatureRecordEntity: EntityDef<typeof hhmcSignatureRecords> = {
     { key: 'documentSha256', label: 'Document fingerprint (SHA-256)' },
   ],
   searchColumns: ['estimateNumber', 'signerName'],
-  archiveGuard: async () => 'Signature records are kept as the legal record of what the customer signed. They cannot be deleted.',
+  appendOnly: 'Signature records are the legal record of what the customer signed. They cannot be changed or deleted.',
 };
 
 /** Parents before children: a sandbox reset fills them in this order. */

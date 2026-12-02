@@ -340,7 +340,7 @@ export async function signEstimateByLink(ctx: BusinessContext, input: SignatureI
     if (jobNow.stage !== 'estimate_sent') throw new ValidationError('This estimate can no longer be signed. Please contact us.');
     // Which Terms & Conditions the customer was shown (managers' feedback round 1), and its fingerprint.
     const terms = await termsOf(s, estimate, NO_TERMS_PDF);
-    const clauses = clausesFor(estimate.snapshot, terms.version);
+    const clauses = clausesFor(estimate.snapshot, terms.version, terms.pdfSha256 !== null);
     const { name, initials } = validateEsign(input, clauses);
     const signed = await updateRecord(s, estimateEntity, estimateId, {
       status: 'signed',

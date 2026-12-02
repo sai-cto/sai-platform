@@ -1,6 +1,6 @@
 /**
  * The daily payment reconciliation: our card payments against the transactions Authorize.net
- * settled, for one business and mode. Run once a day by the scheduler (the HHMC module's
+ * settled, for one business and mode. Run once a day by the scheduler (a module's
  * "payment reconciliation" task) for the previous day; the result, with every mismatch, is kept
  * in payment_reconciliations and shown to managers.
  *

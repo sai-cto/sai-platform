@@ -163,6 +163,7 @@ export async function updateRecord<T extends TenantTable>(
   patch: Patch<T>,
 ): Promise<Row<T>> {
   authorize(s.ctx, entity.writePermission);
+  if (entity.appendOnly) throw new ValidationError(entity.appendOnly);
   const before = await findInScope(s, entity.table, id, 'exclude');
   const locked = (entity.immutableFields ?? []).filter(
     (field) =>
@@ -204,6 +205,7 @@ export async function archiveRecord<T extends TenantTable>(
   id: string,
 ): Promise<void> {
   authorize(s.ctx, entity.writePermission);
+  if (entity.appendOnly) throw new ValidationError(entity.appendOnly);
   const before = await findInScope(s, entity.table, id, 'exclude');
   // The module's own rules about archiving apply on every path (Data tab included).
   const refusal = entity.archiveGuard ? await entity.archiveGuard(s, before) : null;
@@ -230,6 +232,7 @@ export async function restoreRecord<T extends TenantTable>(
   id: string,
 ): Promise<void> {
   authorize(s.ctx, entity.writePermission);
+  if (entity.appendOnly) throw new ValidationError(entity.appendOnly);
   const before = await findInScope(s, entity.table, id, 'only');
   const refusal = entity.restoreGuard ? await entity.restoreGuard(s, before) : null;
   if (refusal) throw new ValidationError(refusal);

@@ -17,7 +17,9 @@ import { accountFor } from '@/core/payments/authorizenet-api';
 import { providerFor } from '@/core/payments/payments';
 import { reconcileDay } from '@/core/payments/reconcile';
 import { handleAuthorizeNetWebhook } from '@/core/payments/webhook';
+import { archiveRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
+import { signatureRecordEntity } from '@/modules/hhmc/entities';
 import { hhmcEstimates, hhmcInvoices, hhmcJobs, hhmcNotes, hhmcPaymentMethods, hhmcSignatureRecords } from '@/modules/hhmc/schema';
 import { setActualTime, jobDaysOf } from '@/modules/hhmc/services/booking';
 import { anetInvoiceNumber, cardFeeFor, chargeBalance, payByLink, paySavedCardByLink, quoteByLink, refundJobPayment, savedCardForLink } from '@/modules/hhmc/services/card-payments';
@@ -25,7 +27,7 @@ import { verifyRecord } from '@/modules/hhmc/services/esign';
 import { customerLinkFor, sendEstimate, signEstimateByLink, signedCopyByLink } from '@/modules/hhmc/services/estimates';
 import { balanceOf, createInvoice, invoiceLinkFor, sendInvoice } from '@/modules/hhmc/services/invoices';
 import { cardOnFileLabel, listSavedCards, revealSavedCard } from '@/modules/hhmc/services/saved-cards';
-import { ctxFor, USERS } from './helpers';
+import { arrange, ctxFor, USERS } from './helpers';
 import { gm, newJob, signedJob, tag } from './hhmc-helpers';
 import { FAKE_KEYS, installFakeAnet, type FakeCard } from './anet-fake';
 
@@ -408,7 +410,7 @@ describe('E-sign record', () => {
     expect(record).toMatchObject({ signerName: 'Parity Tester', estimateNumber: estimate.estimateNumber, estimateVersion: estimate.version });
     expect(record.clauses.map((c) => c.key).sort()).toEqual(['booklets', 'terms', 'valuation']);
     expect(record.clauses.every((c) => c.initials === 'PT' && /^[0-9a-f]{64}$/.test(c.textSha256))).toBe(true);
-    expect(record.consent.version).toMatch(/^esign-consent-v1/);
+    expect(record.consent.version).toMatch(/^esign-consent-v2/);
     expect(record.documentSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(verifyRecord(record)).toBe(true);
     expect(verifyRecord({ ...record, signerName: 'Someone Else' })).toBe(false);
@@ -419,6 +421,10 @@ describe('E-sign record', () => {
       const [still] = await one(ctx, (s) => s.db.select().from(hhmcSignatureRecords).where(eq(hhmcSignatureRecords.id, record.id)));
       expect(still?.id).toBe(record.id);
     }
+
+    // And through the app: never changed, archived or restored.
+    await expect(arrange('hhmc', ctx.environment, (s) => archiveRecord(s, signatureRecordEntity, record.id))).rejects.toThrow(/cannot be changed or deleted/);
+    await expect(arrange('hhmc', ctx.environment, (s) => updateRecord(s, signatureRecordEntity, record.id, { signerName: 'X' } as never))).rejects.toThrow(/cannot be changed or deleted/);
 
     const copy = await signedCopyByLink(await estimateLinkCtx(ctx, estimate.id), 'signed-copy.html');
     const html = new TextDecoder().decode(copy!.bytes);

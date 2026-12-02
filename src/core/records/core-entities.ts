@@ -11,6 +11,7 @@ import {
   importJobs,
   notifications,
   payments,
+  paymentReconciliations,
   refunds,
   resources,
   unavailability,
@@ -121,6 +122,24 @@ export const refundEntity: EntityDef<typeof refunds> = {
     { key: 'reason', label: 'Reason' },
   ],
   searchColumns: ['reason'],
+};
+
+/** The daily check of card payments against the processor (src/core/payments/reconcile.ts). */
+export const paymentReconciliationEntity: EntityDef<typeof paymentReconciliations> = {
+  key: 'core.payment_reconciliation',
+  label: 'payment check',
+  labelPlural: 'Daily payment checks',
+  table: paymentReconciliations,
+  readPermission: 'payments.read',
+  writePermission: 'payments.write',
+  titleOf: (row) => `Payment check ${text(row.day)}: ${text(row.status)}`,
+  listColumns: [
+    { key: 'day', label: 'Day' },
+    { key: 'status', label: 'Result' },
+    { key: 'settledCount', label: 'Settled' },
+    { key: 'matchedCount', label: 'Matched' },
+  ],
+  searchColumns: ['day', 'status'],
 };
 
 export const resourceEntity: EntityDef<typeof resources> = {
@@ -268,6 +287,7 @@ export const CORE_ENTITIES: EntityDef<any>[] = [
   customerEntity,
   paymentEntity,
   refundEntity,
+  paymentReconciliationEntity,
   resourceEntity,
   appointmentEntity,
   unavailabilityEntity,
