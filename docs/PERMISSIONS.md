@@ -109,6 +109,7 @@ tech, executive and business admin and 🔑 for staff; a `write` permission is t
 | Charge a customer's saved card for the remaining balance (managers) | `hhmc.payments.charge` | write | ✅ | ✅ | — | ✅ | 🔑 |
 | Refund a payment, in full or in part (managers) | `hhmc.payments.refund` | write | ✅ | ✅ | — | ✅ | 🔑 |
 | See customers' saved payment details: every look is logged (managers) | `hhmc.payment_methods.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Export lists and the dashboard's lists to CSV: every export is logged (managers) | `hhmc.exports` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
 | Customer link only: review, sign and pay the deposit on one estimate | `hhmc.customer.estimate` | write | ✅ | ✅ | — | ✅ | 🔑 |
 | Customer link only: pay one invoice | `hhmc.customer.invoice` | write | ✅ | ✅ | — | ✅ | 🔑 |
 
