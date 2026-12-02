@@ -123,7 +123,7 @@ async function knownMove(ctx: BusinessContext) {
   const estimate = await sendEstimate(ctx, job.id);
   const customer = await buildLinkContext((await customerLinkFor(ctx, estimate.id)).split('/l/')[1]);
   await openEstimateByLink(customer);
-  await signEstimateByLink(customer, { valuationInitials: 'DD', signatureName: 'Dana Dashboard', agree: true, ip: null, userAgent: null });
+  await signEstimateByLink(customer, { consent: true, initials: { valuation: 'DD', terms: 'DD', booklets: 'DD' }, signatureName: 'Dana Dashboard', ip: null, userAgent: null });
   const deposit = await payDepositByLink(customer, { attemptKey: `d${tag()}x` });
   if (!deposit.ok) throw new Error(deposit.message);
   await bookJob(ctx, job.id);

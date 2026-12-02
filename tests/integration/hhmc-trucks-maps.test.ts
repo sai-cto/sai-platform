@@ -306,7 +306,7 @@ describe('picking specific trucks', () => {
       const job = await newCustomerJob(ctx, { moveDate: moveDay, truckIds: [truck.id] });
       const est = await sendEstimate(ctx, job.id);
       const link = await customerLinkFor(ctx, est.id);
-      { const c = await buildLinkContext(link.split('/l/')[1]); await signEstimateByLink(c, { valuationInitials: 'RR', signatureName: 'Robin Route', agree: true, ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
+      { const c = await buildLinkContext(link.split('/l/')[1]); await signEstimateByLink(c, { consent: true, initials: { valuation: 'RR', terms: 'RR', booklets: 'RR' }, signatureName: 'Robin Route', ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
       return job;
     };
     const first = await booked();
@@ -327,7 +327,7 @@ describe('picking specific trucks', () => {
     const days = await withScope(ctx, P.jobsRead, (s) => jobDaysOf(s, job.id));
     expect(days.map((d) => d.trucks)).toEqual([2]);
     const est = await sendEstimate(ctx, job.id);
-    { const c = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]); await signEstimateByLink(c, { valuationInitials: 'RR', signatureName: 'Robin Route', agree: true, ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
+    { const c = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]); await signEstimateByLink(c, { consent: true, initials: { valuation: 'RR', terms: 'RR', booklets: 'RR' }, signatureName: 'Robin Route', ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
     await bookJob(ctx, job.id);
     const d = days[0].dayDate;
     const schedule = await scheduleBetween(ctx, d, (await import('@/modules/hhmc/rules')).addDays(d, 1));
@@ -339,7 +339,7 @@ describe('picking specific trucks', () => {
     const truck = await addTruck(ctx, `Test truck ${tag()} · 22'`);
     const job = await newCustomerJob(ctx, { moveDate: day(95 + (counter % 20)), truckIds: [truck.id] });
     const est = await sendEstimate(ctx, job.id);
-    { const c = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]); await signEstimateByLink(c, { valuationInitials: 'RR', signatureName: 'Robin Route', agree: true, ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
+    { const c = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]); await signEstimateByLink(c, { consent: true, initials: { valuation: 'RR', terms: 'RR', booklets: 'RR' }, signatureName: 'Robin Route', ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
     await withScope(ctx, CORE.schedulingWrite, (s) => archiveRecord(s, resourceEntity, truck.id));
     await expect(bookJob(ctx, job.id)).rejects.toThrow(/retired/);
   });
@@ -358,7 +358,7 @@ describe('mileage once the price is settled', () => {
     const job = await newCustomerJob(ctx);
     await refreshMileage(ctx, job.id);
     const est = await sendEstimate(ctx, job.id);
-    { const c = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]); await signEstimateByLink(c, { valuationInitials: 'RR', signatureName: 'Robin Route', agree: true, ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
+    { const c = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]); await signEstimateByLink(c, { consent: true, initials: { valuation: 'RR', terms: 'RR', booklets: 'RR' }, signatureName: 'Robin Route', ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
     vi.unstubAllGlobals();
     fakeGoogle([300], [300]);
     await expect(refreshMileage(ctx, job.id, { force: true })).rejects.toThrow(/price is settled/);

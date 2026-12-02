@@ -36,14 +36,14 @@ export async function signedJob(ctx: BusinessContext, moveDate?: string) {
   const job = await newJob(ctx, moveDate);
   const estimate = await sendEstimate(ctx, job.id);
   const customer = await buildLinkContext((await customerLinkFor(ctx, estimate.id)).split('/l/')[1]);
-  await signEstimateByLink(customer, { valuationInitials: 'PT', signatureName: 'Parity Tester', agree: true, ip: null, userAgent: null });
+  await signEstimateByLink(customer, { consent: true, initials: { valuation: 'PT', terms: 'PT', booklets: 'PT' }, signatureName: 'Parity Tester', ip: null, userAgent: null });
   return { job, estimate };
 }
 
 /**
  * The deposit is paid (a move is confirmed only once it is). Recorded by staff as a card payment
  * taken outside the software, so the move still waits for "Confirm move": a deposit the customer
- * pays by card on their link confirms the move by itself (see hhmc-stripe.test.ts).
+ * pays by card on their link confirms the move by itself (see hhmc-authorizenet.test.ts).
  */
 export async function payDeposit(ctx: BusinessContext, estimateId: string) {
   const result = await recordDeposit(ctx, estimateId, { method: 'card', attemptKey: `dep${tag()}` });

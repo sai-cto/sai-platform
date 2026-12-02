@@ -156,7 +156,7 @@ describe('the whole life of one move', () => {
     expect(opened.estimate.status).toBe('viewed');
 
     // Sign → Signed, drips cancelled, signed copy emailed and stored.
-    const signed = await signEstimateByLink(customer, { valuationInitials: 'AL', signatureName: 'Avery Lifecycle', agree: true, ip: '192.0.2.1', userAgent: 'Vitest' });
+    const signed = await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Lifecycle', ip: '192.0.2.1', userAgent: 'Vitest' });
     expect(signed.status).toBe('signed');
     expect(signed.signedIp).toBe('192.0.2.1');
     expect(signed.documentFileId).not.toBeNull();
@@ -259,7 +259,7 @@ describe('estimates', () => {
     expect(drips.filter((r) => r.q.estimateId === v2.id).every((r) => r.q.status === 'queued')).toBe(true);
     // The old link no longer signs anything.
     const oldLink = await buildLinkContext(signLink(ctx, { purpose: 'hhmc.estimate', subjectId: v1.id, expiresAt: new Date(Date.now() + DAY) }));
-    await expect(signEstimateByLink(oldLink, { valuationInitials: 'AL', signatureName: 'Avery', agree: true, ip: null, userAgent: null })).rejects.toBeInstanceOf(ValidationError);
+    await expect(signEstimateByLink(oldLink, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery', ip: null, userAgent: null })).rejects.toBeInstanceOf(ValidationError);
   });
 
   it('a signed estimate cannot be voided or replaced; voiding the only live one returns the job to Qualified', async () => {
@@ -270,7 +270,7 @@ describe('estimates', () => {
     expect((await loadJobAs(ctx, job.id)).stage).toBe('qualified');
     const v2 = await sendEstimate(ctx, job.id);
     const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, v2.id)));
-    await signEstimateByLink(customer, { valuationInitials: 'AL', signatureName: 'Avery Signer', agree: true, ip: null, userAgent: null });
+    await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     await expect(voidEstimate(ctx, v2.id, 'x')).rejects.toThrow(/signed estimate cannot be voided/);
     await expect(sendEstimate(ctx, job.id)).rejects.toThrow(/already has a signed estimate/);
   });
@@ -280,10 +280,11 @@ describe('estimates', () => {
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
     const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
-    const sig = { valuationInitials: 'AL', signatureName: 'Avery Signer', agree: true, ip: null, userAgent: null };
-    await expect(signEstimateByLink(customer, { ...sig, valuationInitials: '' })).rejects.toThrow(/Initial the Valuation/);
+    const sig = { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null };
+    await expect(signEstimateByLink(customer, { ...sig, initials: { ...sig.initials, valuation: '' } })).rejects.toThrow(/Initial the "Valuation/);
+    await expect(signEstimateByLink(customer, { ...sig, initials: { ...sig.initials, booklets: '' } })).rejects.toThrow(/Initial the "Consumer information/);
     await expect(signEstimateByLink(customer, { ...sig, signatureName: 'A' })).rejects.toThrow(/full name/);
-    await expect(signEstimateByLink(customer, { ...sig, agree: false })).rejects.toThrow(/agree/);
+    await expect(signEstimateByLink(customer, { ...sig, consent: false })).rejects.toThrow(/sign electronically/);
     await expect(signEstimateByLink(customer, sig, new Date(Date.now() + 31 * DAY))).rejects.toThrow(/expired/);
     // A declined card is recorded as failed and the deposit stays unpaid; a retry with a new attempt works.
     await signEstimateByLink(customer, sig);
@@ -301,7 +302,7 @@ describe('automations', () => {
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
     const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
-    await signEstimateByLink(customer, { valuationInitials: 'AL', signatureName: 'Avery Signer', agree: true, ip: null, userAgent: null });
+    await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     expect((await queueOf(ctx, job.id)).filter((r) => r.trigger === 'estimate_sent').every((r) => r.q.status === 'cancelled')).toBe(true);
     // A drip queued after signing (e.g. by an older version of the rules) is cancelled by booking.
     await withScope(ctx, P.jobsWrite, (s) => enqueue(s, 'estimate_sent', { jobId: job.id, estimateId: est.id, recipient: 'late@example.com', optIn: true }));
@@ -416,7 +417,7 @@ describe('jobs, booking and the schedule', () => {
     const est = await sendEstimate(ctx, job.id);
     await expect(bookJob(ctx, job.id)).rejects.toThrow(/must sign/);
     const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
-    await signEstimateByLink(customer, { valuationInitials: 'AL', signatureName: 'Avery Signer', agree: true, ip: null, userAgent: null });
+    await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     // Confirmed only once the deposit is paid (managers' feedback round 1).
     await expect(bookJob(ctx, job.id)).rejects.toThrow(/deposit .* must be paid/);
     await payDepositByLink(customer, { attemptKey: `t${tag()}` });
@@ -475,7 +476,7 @@ describe('invoices', () => {
     const est = await sendEstimate(ctx, job.id);
     expect(est.totalCents).toBe(20280);
     const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
-    await signEstimateByLink(customer, { valuationInitials: 'AL', signatureName: 'Avery Signer', agree: true, ip: null, userAgent: null });
+    await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     const dep = await payDepositByLink(customer, { attemptKey: `t${tag()}` });
     expect(dep.ok && dep.payment.amountCents).toBe(4056);
     await bookJob(ctx, job.id);
@@ -513,8 +514,8 @@ describe('permissions and separation', () => {
     await expect(createLead(exec, { firstName: 'A', email: 'a@example.com', source: 'Google' })).rejects.toBeInstanceOf(ForbiddenError);
     // Staff cannot use the customer-side functions, even for a real estimate.
     const est = await sendEstimate(ctx, job.id);
-    await expect(signEstimateByLink(staff, { valuationInitials: 'AL', signatureName: 'Avery', agree: true, ip: null, userAgent: null })).rejects.toBeInstanceOf(NotFoundError);
-    await expect(signEstimateByLink({ ...ctx, link: { purpose: 'hhmc.invoice', subjectId: est.id, expiresAt: new Date() } }, { valuationInitials: 'AL', signatureName: 'Avery', agree: true, ip: null, userAgent: null })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(signEstimateByLink(staff, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery', ip: null, userAgent: null })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(signEstimateByLink({ ...ctx, link: { purpose: 'hhmc.invoice', subjectId: est.id, expiresAt: new Date() } }, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery', ip: null, userAgent: null })).rejects.toBeInstanceOf(NotFoundError);
     // Another business's admin cannot reach HHMC.
     await expect(ctxFor(USERS.brssAdmin, 'hhmc')).rejects.toBeInstanceOf(NotFoundError);
   });
@@ -534,7 +535,7 @@ describe('permissions and separation', () => {
     const s = await exampleAJob(sandbox);
     const sEst = await sendEstimate(sandbox, s.job.id);
     const sCustomer = await buildLinkContext(tokenOf(await customerLinkFor(sandbox, sEst.id)));
-    await signEstimateByLink(sCustomer, { valuationInitials: 'AL', signatureName: 'Avery Sandbox', agree: true, ip: null, userAgent: null });
+    await signEstimateByLink(sCustomer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Sandbox', ip: null, userAgent: null });
     const dep = await payDepositByLink(sCustomer, { attemptKey: `t${tag()}` });
     expect(dep.ok).toBe(true);
     if (!dep.ok) return;
@@ -590,7 +591,7 @@ describe('dashboard', () => {
 });
 
 describe('review gate round 1: regressions', () => {
-  const sig = { valuationInitials: 'AL', signatureName: 'Avery Signer', agree: true, ip: null, userAgent: null };
+  const sig = { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null };
 
   async function signedJob(ctx: BusinessContext) {
     const { job } = await exampleAJob(ctx);
@@ -696,7 +697,7 @@ describe('review gate round 1: regressions', () => {
 });
 
 describe('review gate round 2: regressions', () => {
-  const sig = { valuationInitials: 'AL', signatureName: 'Avery Signer', agree: true, ip: null, userAgent: null };
+  const sig = { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null };
 
   it('marking lost and signing at the same moment never leave a signed estimate on a lost job', async () => {
     const ctx = await admin();
@@ -756,8 +757,8 @@ describe('review gate round 2: regressions', () => {
     const fs = await import('node:fs');
     const source = fs.readFileSync('src/modules/hhmc/actions.ts', 'utf8');
     const linkActions = source.split('export async function ').filter((block) => block.includes('requireLinkContext('));
-    // Sign, pay the deposit, pay the invoice (test card), and Stripe's quote, pay and finish.
-    expect(linkActions.length).toBe(6);
+    // "Sign and pay deposit" (estimate link) and "Pay" (invoice link).
+    expect(linkActions.length).toBe(2);
     for (const block of linkActions) {
       const called = [...block.matchAll(/await (\w+)\(ctx/g)].map((m) => m[1]);
       expect(called.length).toBeGreaterThan(0);
@@ -772,7 +773,7 @@ describe('review gate round 3: regressions', () => {
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
     const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
-    await signEstimateByLink(customer, { valuationInitials: 'AL', signatureName: 'Avery Signer', agree: true, ip: null, userAgent: null });
+    await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     await payDepositByLink(customer, { attemptKey: `t${tag()}d` });
     await bookJob(ctx, job.id);
     const invoice = await createInvoice(ctx, job.id, { terms: 'net_60' });
@@ -801,7 +802,7 @@ describe('H4: the card fee is charged on card payments only', () => {
     expect(q.quote.convenienceFeeOn).toBe(true);
     const est = await sendEstimate(ctx, job.id);
     const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
-    await signEstimateByLink(customer, { valuationInitials: 'AL', signatureName: 'Avery Signer', agree: true, ip: null, userAgent: null });
+    await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     const { recordDeposit } = await import('@/modules/hhmc/services/estimates');
     const cash = await recordDeposit(ctx, est.id, { method: 'cash', attemptKey: `c${tag()}x` });
     expect(cash.ok && cash.payment.amountCents).toBe(est.depositCents); // no fee on cash

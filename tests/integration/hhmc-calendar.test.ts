@@ -55,7 +55,7 @@ async function newJob(ctx: BusinessContext) {
 async function signed(ctx: BusinessContext, jobId: string) {
   const est = await sendEstimate(ctx, jobId);
   const customer = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]);
-  await signEstimateByLink(customer, { valuationInitials: 'CC', signatureName: 'Casey Calendar', agree: true, ip: null, userAgent: null });
+  await signEstimateByLink(customer, { consent: true, initials: { valuation: 'CC', terms: 'CC', booklets: 'CC' }, signatureName: 'Casey Calendar', ip: null, userAgent: null });
   await payDepositByLink(customer, { attemptKey: `t${tag()}` });
   return est;
 }
@@ -89,7 +89,7 @@ describe('calendar: confirmed moves only', () => {
     expect(await eventsOf(ctx, job.id)).toEqual([]);
 
     const customer = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]);
-    await signEstimateByLink(customer, { valuationInitials: 'CC', signatureName: 'Casey Calendar', agree: true, ip: null, userAgent: null });
+    await signEstimateByLink(customer, { consent: true, initials: { valuation: 'CC', terms: 'CC', booklets: 'CC' }, signatureName: 'Casey Calendar', ip: null, userAgent: null });
     expect(await eventsOf(ctx, job.id)).toEqual([]);
     // Signed but the deposit is not paid: it cannot be confirmed yet.
     await expect(bookJob(ctx, job.id)).rejects.toThrow(/deposit .* must be paid/);

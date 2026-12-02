@@ -67,7 +67,7 @@ describe('recording payments', () => {
   });
 
   it('recording never reaches a processor, even when one is configured and the token would be declined', async () => {
-    process.env.PAYMENT_PROVIDER = 'stripe'; // no key here: the Stripe adapter would throw if it were called
+    process.env.PAYMENT_PROVIDER = 'authorizenet'; // no keys here: the adapter would fail if it were called
     const ctx = await gm();
     const recorded = await withScope(ctx, 'payments.write', (s) =>
       takePayment(s, { amountCents: 1234, description: 'Recorded card', idempotencyKey: `r${tag()}`, method: 'card', paymentMethodToken: MOCK_DECLINED_TOKEN, recordOnly: true }),

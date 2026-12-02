@@ -198,7 +198,7 @@ describe('the service worker', () => {
       { url: '/app.webmanifest' },
       { url: '/console/hhmc/live/app/jobs', method: 'POST' }, // a server action
       { url: '/_next/static/chunks/x.js', method: 'POST' },
-      { url: 'https://js.stripe.com/v3/' },
+      { url: 'https://jstest.authorize.net/v3/AcceptUI.js' },
       { url: 'https://maps.googleapis.com/maps/api/js' },
     ];
     for (const r of untouched) expect((await sw.request(r.url, { method: r.method ?? 'GET' })).handled, `${r.method ?? 'GET'} ${r.url}`).toBe(false);

@@ -16,7 +16,7 @@ import { ForbiddenError, ValidationError } from '@/core/errors';
 import { isFlagEnabled, setFlag } from '@/core/flags/flags';
 import { getModuleConfig, isPortalAvailable, setPortalEnabled } from '@/core/modules/config';
 import { MOCK_DECLINED_TOKEN } from '@/core/payments/mock-provider';
-import { providerFor, refundPayment, takePayment } from '@/core/payments/payments';
+import { anetAccountFor, providerFor, refundPayment, takePayment } from '@/core/payments/payments';
 import {
   customerEntity,
   paymentEntity,
@@ -165,18 +165,23 @@ describe('payments', () => {
     ).rejects.toBeInstanceOf(ForbiddenError);
   });
 
-  it('the sandbox reaches Stripe only with a TEST key; with any other key it uses the mock provider', () => {
-    const before = { provider: process.env.PAYMENT_PROVIDER, key: process.env.STRIPE_SECRET_KEY };
-    process.env.PAYMENT_PROVIDER = 'stripe';
+  it('test mode never reaches the live Authorize.net account; live mode does only once switched on', () => {
+    const before = { ...process.env };
+    const keys = (prefix: string) => ({ [`${prefix}_API_LOGIN_ID`]: 'login123', [`${prefix}_TRANSACTION_KEY`]: 'a'.repeat(16), [`${prefix}_SIGNATURE_KEY`]: 'b'.repeat(128) });
     try {
-      delete process.env.STRIPE_SECRET_KEY;
-      expect(providerFor('sandbox').name).toBe('mock');
-      process.env.STRIPE_SECRET_KEY = ['sk', 'live', 'never'].join('_');
-      expect(providerFor('sandbox').name).toBe('mock');
+      process.env.PAYMENT_PROVIDER = 'authorizenet';
+      for (const k of Object.keys(process.env)) if (k.startsWith('AUTHORIZENET_')) delete process.env[k];
+      expect(providerFor('sandbox').name).toBe('mock'); // no keys: nothing is charged
+      Object.assign(process.env, keys('AUTHORIZENET_LIVE'), { AUTHORIZENET_LIVE_ENABLED: 'true' });
+      expect(anetAccountFor('sandbox')).toBe(null); // live keys alone never serve test mode
+      expect(anetAccountFor('live')).toBe('production');
+      Object.assign(process.env, keys('AUTHORIZENET_SANDBOX'));
+      expect(anetAccountFor('sandbox')).toBe('sandbox');
+      process.env.AUTHORIZENET_LIVE_ENABLED = 'false';
+      expect(anetAccountFor('live')).toBe('sandbox'); // until the CTO switches it on
     } finally {
-      process.env.PAYMENT_PROVIDER = before.provider;
-      if (before.key === undefined) delete process.env.STRIPE_SECRET_KEY;
-      else process.env.STRIPE_SECRET_KEY = before.key;
+      for (const k of Object.keys(process.env)) if (!(k in before)) delete process.env[k];
+      Object.assign(process.env, before);
     }
   });
 

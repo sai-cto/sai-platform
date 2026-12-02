@@ -72,7 +72,7 @@ describe('demo accounts', () => {
   });
 
   it('in demo mode payments always use the mock provider', () => {
-    process.env.PAYMENT_PROVIDER = 'stripe';
+    process.env.PAYMENT_PROVIDER = 'authorizenet';
     process.env.DEMO_MODE = 'true';
     expect(providerFor('live').name).toBe('mock');
   });

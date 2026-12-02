@@ -275,8 +275,11 @@ describe('permanent delete never takes other records with it', () => {
   it('a refund of a payment taken with another provider is refused rather than faked', async () => {
     const ctx = await ctxFor(USERS.brssAdmin, 'brss');
     await withScope(ctx, 'payments.write', async (s) => {
-      const payment = await createRecord(s, paymentEntity, { amountCents: 900, status: 'succeeded', provider: 'stripe', providerRef: 'pi_from_before', paidAt: new Date() });
+      const payment = await createRecord(s, paymentEntity, { amountCents: 900, status: 'succeeded', provider: 'authorizenet', providerRef: '60000000001', paidAt: new Date() });
       await expect(refundPayment(s, { paymentId: payment.id, amountCents: 100, reason: 'x' })).rejects.toThrow(/not the active payment provider/);
+      // Past Stripe payments stay on record, read-only: never refunded through anything else.
+      const old = await createRecord(s, paymentEntity, { amountCents: 900, status: 'succeeded', provider: 'stripe', providerRef: 'pi_from_before', paidAt: new Date() });
+      await expect(refundPayment(s, { paymentId: old.id, amountCents: 100, reason: 'x' })).rejects.toThrow(/Stripe, which is no longer connected/);
     });
   });
 });

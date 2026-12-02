@@ -118,7 +118,7 @@ describe('the full Terms & Conditions PDF on the estimate link', () => {
     await expect(openLinkFile(token, 'other.pdf')).rejects.toThrow(NotFoundError);
     // A newer upload does not change what this estimate shows or records.
     await uploadTermsPdf(ctx, { filename: 'terms v2.pdf', bytes: pdfBytes(tag()) });
-    await signEstimateByLink(await buildLinkContext(token), { valuationInitials: 'NC', signatureName: 'Notes Carry', agree: true, ip: null, userAgent: null });
+    await signEstimateByLink(await buildLinkContext(token), { consent: true, initials: { valuation: 'NC', terms: 'NC', booklets: 'NC' }, signatureName: 'Notes Carry', ip: null, userAgent: null });
     const row = await signedTermsOf(ctx, estimate.id);
     expect(row.signedTermsVersion).toBe(pdf.version);
   });

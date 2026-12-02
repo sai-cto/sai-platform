@@ -112,7 +112,7 @@ async function bookedJob(ctx: BusinessContext, moveInDays: number) {
   await addQuoteLine(ctx, job.id, { section: 'transportation_labor', catalogItemId: catalog.find((c) => c.name === '2 Men')!.id, qty: '2.5' });
   const estimate = await sendEstimate(ctx, job.id);
   const customer = await buildLinkContext((await customerLinkFor(ctx, estimate.id)).split('/l/')[1]);
-  await signEstimateByLink(customer, { valuationInitials: 'RW', signatureName: 'Riley Workflow', agree: true, ip: null, userAgent: null });
+  await signEstimateByLink(customer, { consent: true, initials: { valuation: 'RW', terms: 'RW', booklets: 'RW' }, signatureName: 'Riley Workflow', ip: null, userAgent: null });
   await payDepositByLink(customer, { attemptKey: `t${tag()}d` });
   await bookJob(ctx, job.id, new Date(), { allowNoTruck: true });
   return { job, email };

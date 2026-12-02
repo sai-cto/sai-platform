@@ -125,8 +125,8 @@ export const FIXTURES: Record<string, Fixture> = {
   'hhmc.payment_method': async (s) => ({
     customerId: await customerId(s),
     provider: 'mock',
-    stripeCustomerId: `cus_fixture_${Math.random().toString(36).slice(2, 8)}`,
-    stripePaymentMethodId: `pm_fixture_${Math.random().toString(36).slice(2, 8)}`,
+    customerRef: `cus_fixture_${Math.random().toString(36).slice(2, 8)}`,
+    paymentRef: `pm_fixture_${Math.random().toString(36).slice(2, 8)}`,
     cardBrand: 'visa',
     cardLast4: '4242',
     expMonth: 12,

@@ -149,7 +149,7 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(page.getByTestId('payment-methods')).toContainText('Visa •••• 4242');
   await expect(page.getByTestId('card-details')).toHaveCount(0);
   await page.getByRole('button', { name: 'Show payment details' }).first().click();
-  await expect(page.getByTestId('card-details').first()).toContainText('Stripe payment method ID');
+  await expect(page.getByTestId('card-details').first()).toContainText('Payment profile ID');
 });
 
 test('staff see what they were granted: no Confirm button or invoice actions without the permission', async ({ page }) => {
