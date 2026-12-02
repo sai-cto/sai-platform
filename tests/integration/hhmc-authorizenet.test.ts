@@ -5,6 +5,7 @@
  * refund after, the webhook (signature, duplicates, payments that are not ours), the daily
  * reconciliation, who may see saved payment details, old Stripe history, and the e-sign record.
  */
+import crypto from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listBusinessActivity } from '@/core/audit/read';
@@ -301,6 +302,12 @@ describe('Authorize.net: the webhook', () => {
     expect(await handleAuthorizeNetWebhook(n.body, n.signature)).toMatchObject({ status: 200, body: 'duplicate' });
     expect(await paymentsOf(ctx, estimate.id)).toHaveLength(1);
     expect((await notesOf(ctx, job.id)).match(/Confirmed automatically/g) ?? []).toHaveLength(1);
+  });
+
+  it("Authorize.net's test ping (no payload) is acknowledged and ignored", async () => {
+    const body = JSON.stringify({ notificationId: crypto.randomUUID(), eventType: 'net.authorize.webhook.ping', eventDate: new Date().toISOString(), webhookId: 'wh-1' });
+    const signature = `sha512=${crypto.createHmac('sha512', FAKE_KEYS.AUTHORIZENET_SANDBOX_SIGNATURE_KEY).update(body).digest('hex').toUpperCase()}`;
+    expect(await handleAuthorizeNetWebhook(body, signature)).toMatchObject({ status: 200, body: 'ignored' });
   });
 
   it('a charge that is not ours (Movegistics on the same account) is acknowledged and ignored', async () => {

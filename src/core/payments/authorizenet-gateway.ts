@@ -448,8 +448,9 @@ export function verifyWebhookSignature(body: string, header: string | null): Ane
 export function parseNotification(body: string): WebhookNotification | null {
   try {
     const n = JSON.parse(body) as WebhookNotification;
-    if (typeof n?.notificationId !== 'string' || typeof n.eventType !== 'string' || typeof n.payload !== 'object') return null;
-    return n;
+    if (typeof n?.notificationId !== 'string' || typeof n.eventType !== 'string') return null;
+    // Authorize.net's test ping has no payload: answered (and ignored) like any event not about a payment.
+    return { ...n, payload: n.payload && typeof n.payload === 'object' ? n.payload : {} } as WebhookNotification;
   } catch {
     return null;
   }
