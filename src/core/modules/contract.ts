@@ -8,7 +8,7 @@
 import type { ReactNode } from 'react';
 import type { z } from 'zod';
 import type { Scope } from '../db/scope';
-import type { ProviderEvent } from '../payments/stripe-gateway';
+import type { ProviderEvent } from '../payments/authorizenet-gateway';
 import type { TenantTable } from '../records/types';
 import type { BusinessContext } from '../tenancy/context';
 

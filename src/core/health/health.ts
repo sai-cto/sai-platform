@@ -124,9 +124,11 @@ export async function runHealthChecks(ctx: PlatformContext): Promise<HealthGroup
       name: 'Payments',
       ok: true,
       detail:
-        process.env.PAYMENT_PROVIDER === 'stripe'
-          ? 'Stripe, TEST mode only: no real card is charged (live keys are refused)'
-          : 'Mock provider: no real money moves',
+        process.env.PAYMENT_PROVIDER !== 'authorizenet'
+          ? 'Mock provider: no real money moves'
+          : process.env.AUTHORIZENET_LIVE_ENABLED === 'true'
+            ? 'Authorize.net: LIVE account in live mode (real cards); sandbox in test mode'
+            : 'Authorize.net sandbox only: no real card is charged',
     },
     {
       name: 'Email',

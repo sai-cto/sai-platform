@@ -42,6 +42,10 @@ export type ChargeRequest = {
   offSession?: boolean;
   /** Sent to the provider with the charge (business, job, estimate or invoice, customer). */
   metadata?: Record<string, string>;
+  /** Our reference shown in the processor's own records ("<job number>/<invoice number>"). */
+  invoiceNumber?: string;
+  /** Credit, debit or prepaid (the card fee applies to credit cards only). */
+  funding?: CardFunding;
   /** authorization = place a hold without capturing. */
   kind: 'charge' | 'authorization';
 };
@@ -53,13 +57,16 @@ export type ChargeResult =
 export type RefundRequest = {
   providerRef: string;
   amountCents: number;
+  /** What was already sent back on this payment (a void must cover all of it). */
+  alreadyRefundedCents?: number;
   idempotencyKey: string;
   metadata?: Record<string, string>;
 };
-export type RefundResult = { ok: true; providerRef: string } | { ok: false; failureReason: string };
+/** voided: cancelled before it settled, so the customer is never charged at all. */
+export type RefundResult = { ok: true; providerRef: string; voided?: boolean } | { ok: false; failureReason: string };
 
 export interface PaymentProvider {
-  name: 'mock' | 'stripe';
+  name: 'mock' | 'authorizenet';
   charge(request: ChargeRequest): Promise<ChargeResult>;
   refund(request: RefundRequest): Promise<RefundResult>;
 }

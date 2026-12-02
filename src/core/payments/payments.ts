@@ -22,25 +22,31 @@ import type { Row } from '../records/types';
 import { isDemoMode } from '../demo/demo';
 import { isPilotMode } from '../demo/pilot';
 import { mockProvider } from './mock-provider';
-import type { PaymentProvider } from './provider';
-import { createStripeProvider } from './stripe-provider';
+import type { CardFunding, PaymentProvider } from './provider';
+import { accountFor, type AnetAccount } from './authorizenet-api';
+import { createAuthorizeNetProvider } from './authorizenet-provider';
 
-let stripeProvider: PaymentProvider | undefined;
+const anetProviders = new Map<AnetAccount, PaymentProvider>();
 
 /**
  * Which card processor a payment goes to.
  * - The hosted demo site always uses the mock provider.
- * - With PAYMENT_PROVIDER=stripe, live mode uses Stripe. Test mode (the sandbox) uses Stripe too,
- *   but ONLY while the Stripe key is a test key: test mode can never reach real money. (Today
- *   the adapter refuses anything but a test key; this check is what keeps the sandbox safe on
- *   the day live keys are allowed.)
+ * - With PAYMENT_PROVIDER=authorizenet: test mode ALWAYS uses the Authorize.net sandbox (no real
+ *   money, ever); live mode uses the real Authorize.net account only once the CTO has switched it
+ *   on (AUTHORIZENET_LIVE_ENABLED), and the sandbox until then.
+ * - Otherwise the mock provider.
  */
 export function providerFor(environment: 'live' | 'sandbox'): PaymentProvider {
   if (isDemoMode()) return mockProvider;
-  if (process.env.PAYMENT_PROVIDER !== 'stripe') return mockProvider;
-  if (environment === 'sandbox' && !(process.env.STRIPE_SECRET_KEY ?? '').startsWith('sk_test_')) return mockProvider;
-  stripeProvider ??= createStripeProvider();
-  return stripeProvider;
+  const account = accountFor(environment);
+  if (!account) return mockProvider;
+  if (!anetProviders.has(account)) anetProviders.set(account, createAuthorizeNetProvider(account));
+  return anetProviders.get(account)!;
+}
+
+/** The Authorize.net account a console mode uses, or null (mock / not connected). */
+export function anetAccountFor(environment: 'live' | 'sandbox'): AnetAccount | null {
+  return isDemoMode() ? null : accountFor(environment);
 }
 
 /** True if any of the texts holds a character the database cannot store (the NUL byte). */
@@ -77,6 +83,10 @@ export type TakePaymentInput = {
   metadata?: Record<string, string>;
   /** The saved card being charged (brand and last four only), so a refused attempt still says which card. */
   savedCard?: { brand: string; last4: string };
+  /** Our reference in the processor's own records ("<job number>/<invoice number>", 20 characters at most). */
+  invoiceNumber?: string;
+  /** Credit, debit or prepaid, as saved with the card. */
+  funding?: CardFunding;
 };
 
 /** Makes concurrent calls for the same key wait for each other (released when the transaction ends). */
@@ -181,6 +191,8 @@ export async function takePayment(
     customerRef: input.providerCustomerRef,
     offSession: input.offSession,
     metadata: input.metadata,
+    invoiceNumber: input.invoiceNumber,
+    funding: input.funding,
     kind,
   });
   if (!result.ok) {
@@ -255,8 +267,12 @@ export async function refundPayment(
 
   let providerRef: string | null = null;
   let failure: string | null = null;
+  let voided = false;
+  // Stripe is no longer connected: its past payments stay on record, read-only.
+  if (payment.provider === 'stripe')
+    throw new ValidationError('This payment was taken through Stripe, which is no longer connected. Refund it in the Stripe dashboard, then note it here.');
   if (payment.provider !== 'manual') {
-    // Refund through the provider that took the payment. Never "refund" a Stripe payment
+    // Refund through the provider that took the payment. Never "refund" a card payment
     // through the mock: that would record money as returned when none was.
     const provider = payment.provider === 'mock' ? mockProvider : providerFor(s.ctx.environment);
     if (provider.name !== payment.provider) {
@@ -268,10 +284,13 @@ export async function refundPayment(
       providerRef: payment.providerRef ?? '',
       amountCents: input.amountCents,
       idempotencyKey: `${payment.id}:refund:${already}:${input.amountCents}`,
+      alreadyRefundedCents: already,
       metadata: input.metadata,
     });
-    if (result.ok) providerRef = result.providerRef;
-    else failure = result.failureReason;
+    if (result.ok) {
+      providerRef = result.providerRef;
+      voided = result.voided === true;
+    } else failure = result.failureReason;
   }
 
   if (failure === null) {
@@ -282,7 +301,7 @@ export async function refundPayment(
   return createRecord(s, refundEntity, {
     paymentId: payment.id,
     amountCents: input.amountCents,
-    reason: failure === null ? input.reason : `${input.reason} — FAILED: ${failure}`,
+    reason: failure !== null ? `${input.reason} — FAILED: ${failure}` : voided ? `${input.reason} (voided before it settled: the card is not charged)` : input.reason,
     status: failure === null ? 'succeeded' : 'failed',
     providerRef,
   });
@@ -301,7 +320,7 @@ export type ProviderPaymentInput = {
   customerId?: string | null;
   subjectType?: string;
   subjectId?: string;
-  /** The provider's id of the payment (Stripe: pi_...). */
+  /** The provider's id of the payment (Authorize.net: the transaction id). */
   providerRef: string | null;
   cardBrand?: string | null;
   cardLast4?: string | null;
@@ -362,7 +381,7 @@ export async function recordProviderPayment(
   return { payment, created: input.status === 'succeeded' };
 }
 
-/** The payment a provider reference (Stripe: pi_...) belongs to, in this business and mode. */
+/** The payment a provider reference (Authorize.net transaction id) belongs to, in this business and mode. */
 export async function paymentByProviderRef(s: Scope, providerRef: string): Promise<Row<typeof payments> | null> {
   authorize(s.ctx, 'payments.read');
   const [row] = await s.db
@@ -408,7 +427,7 @@ export async function recordProviderRefunds(
       await createRecord(s, refundEntity, {
         paymentId: payment.id,
         amountCents,
-        reason: (refund.reason ?? 'Refunded in the Stripe dashboard').slice(0, 500),
+        reason: (refund.reason ?? 'Refunded in Authorize.net').slice(0, 500),
         status: 'succeeded',
         providerRef: refund.ref,
       }),
