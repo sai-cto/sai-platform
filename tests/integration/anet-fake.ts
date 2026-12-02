@@ -152,7 +152,7 @@ export function installFakeAnet() {
             payment: { creditCard: { cardNumber: last4(t.card.number), expirationDate: 'XXXX', cardType: t.card.type } },
             billTo: t.billTo,
             profile: t.profile,
-            userFields: { userField: t.userFields },
+            // Like the real API: merchant-defined fields are NOT returned here (only in the immediate answer).
           },
         });
       }
