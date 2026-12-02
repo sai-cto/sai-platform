@@ -15,6 +15,7 @@
  */
 import crypto from 'node:crypto';
 import { anetRequest, AnetUnreachableError, firstMessage, type AnetAccount, type AnetResponse, anetCredentials } from './authorizenet-api';
+import { describeWithReference, metadataForReference, rememberPayment } from './references';
 import type { BillingAddress, CardFunding, CardSummary } from './provider';
 
 export { AnetUnreachableError } from './authorizenet-api';
@@ -34,7 +35,8 @@ function userFields(metadata: Record<string, string>) {
   return { userField: Object.entries(metadata).slice(0, 20).map(([name, value]) => ({ name: name.slice(0, 50), value: clip(value, 255) })) };
 }
 
-function metadataOf(transaction: Record<string, unknown>): Record<string, string> {
+/** The merchant-defined fields on a transaction (present in Authorize.net's immediate answer only). */
+function fieldsOf(transaction: Record<string, unknown>): Record<string, string> {
   const raw = (transaction.userFields as { userField?: unknown } | undefined)?.userField;
   const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
   const out: Record<string, string> = {};
@@ -179,13 +181,14 @@ const DUPLICATE_WINDOW_SECONDS = '120';
  * cannot be reached (nothing was charged, or the duplicate check stops a retry from charging twice).
  */
 export async function chargeToken(account: AnetAccount, input: ChargeOrder & { opaque: Opaque; customer: { id: string; email: string | null }; billTo: Party; customerIp: string | null }): Promise<PaymentOutcome> {
+  const ref = await rememberPayment('authorizenet', input.metadata);
   const response = await anetRequest(account, 'createTransactionRequest', {
     refId: input.metadata.idempotency_key?.slice(-20),
     transactionRequest: {
       transactionType: 'authCaptureTransaction',
       amount: dollars(input.amountCents),
       payment: { opaqueData: input.opaque },
-      order: { invoiceNumber: clip(input.invoiceNumber, 20), description: clip(input.description, 255) },
+      order: { invoiceNumber: clip(input.invoiceNumber, 20), description: describeWithReference(clip(input.description, 255), ref) },
       customer: { type: 'individual', id: clip(input.customer.id, 20), ...(input.customer.email ? { email: clip(input.customer.email, 255) } : {}) },
       billTo: {
         firstName: clip(input.billTo.firstName, 50),
@@ -206,13 +209,14 @@ export async function chargeToken(account: AnetAccount, input: ChargeOrder & { o
 
 /** Charges a card saved earlier (the customer is not present: a manager's "Charge remaining balance"). */
 export async function chargeProfile(account: AnetAccount, input: ChargeOrder & { customerProfileId: string; paymentProfileId: string }): Promise<PaymentOutcome> {
+  const ref = await rememberPayment('authorizenet', input.metadata);
   const response = await anetRequest(account, 'createTransactionRequest', {
     refId: input.metadata.idempotency_key?.slice(-20),
     transactionRequest: {
       transactionType: 'authCaptureTransaction',
       amount: dollars(input.amountCents),
       profile: { customerProfileId: input.customerProfileId, paymentProfile: { paymentProfileId: input.paymentProfileId } },
-      order: { invoiceNumber: clip(input.invoiceNumber, 20), description: clip(input.description, 255) },
+      order: { invoiceNumber: clip(input.invoiceNumber, 20), description: describeWithReference(clip(input.description, 255), ref) },
       transactionSettings: { setting: [{ settingName: 'duplicateWindow', settingValue: DUPLICATE_WINDOW_SECONDS }] },
       userFields: userFields(input.metadata),
     },
@@ -306,7 +310,8 @@ const HELD = new Set(['FDSPendingReview', 'FDSAuthorizedPendingReview', 'underRe
 export async function loadPayment(account: AnetAccount, transId: string): Promise<PaymentOutcome | null> {
   const t = await transactionDetails(account, transId);
   if (!t) return null;
-  const metadata = metadataOf(t as unknown as Record<string, unknown>);
+  // Our fields: from the reference in the description (Authorize.net does not return them later).
+  const metadata = { ...fieldsOf(t as unknown as Record<string, unknown>), ...(await metadataForReference(t.order?.description)) };
   const status: PaymentStatus = SUCCEEDED.has(t.transactionStatus ?? '') || t.transactionStatus === 'voided' ? 'succeeded' : HELD.has(t.transactionStatus ?? '') ? 'held' : 'failed';
   const billing = billingOf(t.billTo);
   const last4 = last4Of(t.payment?.creditCard?.cardNumber);
@@ -474,7 +479,7 @@ export async function readNotification(account: AnetAccount, n: WebhookNotificat
     if (!refund?.refTransId) return null;
     const original = await loadPayment(account, refund.refTransId);
     if (!original) return null;
-    const reason = metadataOf(refund as unknown as Record<string, unknown>).reason || 'Refunded in Authorize.net';
+    const reason = fieldsOf(refund as unknown as Record<string, unknown>).reason || 'Refunded in Authorize.net';
     return { kind: 'refunded', account, paymentRef: refund.refTransId, metadata: original.metadata, refunds: [{ ref: id, amountCents: toCents(refund.settleAmount ?? refund.authAmount), reason }] };
   }
   return null;

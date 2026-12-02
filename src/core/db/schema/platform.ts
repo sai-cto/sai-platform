@@ -236,3 +236,27 @@ export const paymentProviderEvents = pgTable(
   },
   (t) => [index('payment_provider_events_received_idx').on(t.receivedAt)],
 );
+
+/**
+ * What a card transaction is for, kept here because the processor does not give it back:
+ * Authorize.net returns our merchant-defined fields only in its immediate answer, never when a
+ * transaction is read later (webhook, reconciliation, a lost answer). Each charge carries a short
+ * reference at the end of its description ("[ref …]"); this row says which business, mode and
+ * record it belongs to. Written BEFORE the charge, outside the business transaction, so it
+ * survives even if the request that made the charge fails.
+ */
+export const paymentReferences = pgTable(
+  'payment_references',
+  {
+    ref: text('ref').primaryKey(),
+    provider: text('provider').notNull(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id),
+    environment: environmentEnum('environment').notNull(),
+    /** Our fields for the transaction (business, mode, job, estimate or invoice, attempt key …). */
+    metadata: jsonb('metadata').$type<Record<string, string>>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('payment_references_business_idx').on(t.businessId, t.environment)],
+);

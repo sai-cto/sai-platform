@@ -169,6 +169,13 @@
       "when": 1796174691737,
       "tag": "0023_authorizenet_esign",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796177350232,
+      "tag": "0024_payment_references",
+      "breakpoints": true
     }
   ]
 }
