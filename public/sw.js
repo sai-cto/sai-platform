@@ -81,7 +81,7 @@ self.addEventListener('fetch', (event) => {
   // Server actions, form posts and every other change go straight to the server.
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  // Other sites (Stripe, Google Maps, Microsoft sign-in): not ours, not touched.
+  // Other sites (Authorize.net, Google Maps, Microsoft sign-in): not ours, not touched.
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === 'navigate') {

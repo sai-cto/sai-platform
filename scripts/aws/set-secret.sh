@@ -5,25 +5,27 @@
 # Then restart the console so it picks the value up: scripts/aws/console-service.sh <current image tag>
 set -eu
 . "$(dirname "$0")/lib.sh"
-NAME="${1:?usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|stripe-secret-key|stripe-publishable-key|stripe-webhook-secret|hhmc-mail-client-secret}"
+NAME="${1:?usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-{sandbox,live}-{api-login-id,transaction-key,signature-key}|hhmc-mail-client-secret}"
 case "$NAME" in
   microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key) ;;
   # The client secret of the "SAI HHMC Mail" Entra app (sends as hiredhands@studentagencies.com only).
   hhmc-mail-client-secret) ;;
-  # Stripe TEST keys only (sk_test_..., pk_test_..., whsec_...): the app refuses live keys.
-  stripe-secret-key|stripe-publishable-key|stripe-webhook-secret) ;;
+  # Authorize.net keys. Sandbox and live are kept apart; the console uses the live ones only with
+  # AUTHORIZENET_LIVE=true in .env.aws (scripts/aws/console-service.sh), which needs the CTO's approval.
+  authorizenet-sandbox-api-login-id|authorizenet-sandbox-transaction-key|authorizenet-sandbox-signature-key) ;;
+  authorizenet-live-api-login-id|authorizenet-live-transaction-key|authorizenet-live-signature-key) ;;
   *) echo "Unknown secret: $NAME"; exit 1 ;;
 esac
 printf 'Paste the value for sai/console/%s, then press Return: ' "$NAME"
 stty -echo; IFS= read -r VALUE; stty echo; echo
 [ -n "$VALUE" ] || { echo "Empty value: nothing changed."; exit 1; }
 case "$NAME:$VALUE" in
-  stripe-secret-key:sk_test_*|stripe-publishable-key:pk_test_*|stripe-webhook-secret:whsec_*) ;;
-  stripe-*) unset VALUE; echo "Refused: only Stripe TEST keys are allowed (sk_test_..., pk_test_..., whsec_...). Nothing changed."; exit 1 ;;
+  authorizenet-*-signature-key:*) printf '%s' "$VALUE" | grep -Eq '^[0-9A-Fa-f]{128}$' || { unset VALUE; echo "Refused: a Signature Key is 128 hex characters. Nothing changed."; exit 1; } ;;
+  authorizenet-*-transaction-key:*) [ "${#VALUE}" -eq 16 ] || { unset VALUE; echo "Refused: a Transaction Key is 16 characters. Nothing changed."; exit 1; } ;;
 esac
 FILE=$(mktemp); trap 'rm -f "$FILE"' EXIT; chmod 600 "$FILE"
 printf '%s' "$VALUE" > "$FILE"; unset VALUE
-# The Google Maps, Stripe and HHMC mail keys are optional, so their secrets are created the first time a value is set.
+# The Google Maps, Authorize.net and HHMC mail keys are optional, so their secrets are created the first time a value is set.
 aws secretsmanager describe-secret --secret-id "sai/console/$NAME" >/dev/null 2>&1 || \
   aws secretsmanager create-secret --name "sai/console/$NAME" --tags Key=project,Value=sai-console \
     --description "SAI Console: $NAME" --query Name --output text >/dev/null

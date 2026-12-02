@@ -190,8 +190,8 @@ Resources:
                   - !Ref MicrosoftClientSecret
                   # Optional keys created by scripts/aws/set-secret.sh (Google Maps).
                   - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/google-maps-*'
-                  # Stripe TEST keys and the webhook signing secret (scripts/aws/set-secret.sh).
-                  - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/stripe-*'
+                  # Authorize.net API keys, sandbox and live (scripts/aws/set-secret.sh; docs/hhmc-payments.md).
+                  - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/authorizenet-*'
                   # The "SAI HHMC Mail" Entra app's client secret (Microsoft Graph, hhmc@ only; docs/hhmc-emails.md).
                   - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/hhmc-mail-*'
 
