@@ -25,6 +25,7 @@ import {
 } from '../actions';
 import { listTrucks } from '../services/booking';
 import { ServiceTypeFields, TruckPicker } from './jobs';
+import { prefillFromParams, type ContactPrefill } from '../contact-query';
 import { CORE, P } from '../permissions';
 import { BEDROOMS, CALL_OUTCOME_LABELS, LEAD_STATUS_LABELS } from '../rules';
 import { LEAD_SOURCES, type hhmcLeads, type LeadStatus } from '../schema';
@@ -113,14 +114,14 @@ export async function LeadsPage({ ctx, searchParams, basePath }: PortalPageProps
   );
 }
 
-function LeadFields({ lead }: { lead?: Lead }) {
+function LeadFields({ lead, prefill }: { lead?: Lead; prefill?: ContactPrefill }) {
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="First name" htmlFor="lf-first"><input id="lf-first" name="firstName" defaultValue={lead?.firstName} className={inputClass} /></Field>
-        <Field label="Last name" htmlFor="lf-last"><input id="lf-last" name="lastName" defaultValue={lead?.lastName} className={inputClass} /></Field>
-        <Field label="Email" htmlFor="lf-email"><input id="lf-email" name="email" type="email" defaultValue={lead?.email ?? ''} className={inputClass} /></Field>
-        <Field label="Phone" htmlFor="lf-phone"><input id="lf-phone" name="phone" type="tel" defaultValue={lead?.phone ?? ''} className={inputClass} /></Field>
+        <Field label="First name" htmlFor="lf-first"><input id="lf-first" name="firstName" defaultValue={lead?.firstName ?? prefill?.firstName} className={inputClass} /></Field>
+        <Field label="Last name" htmlFor="lf-last"><input id="lf-last" name="lastName" defaultValue={lead?.lastName ?? prefill?.lastName} className={inputClass} /></Field>
+        <Field label="Email" htmlFor="lf-email"><input id="lf-email" name="email" type="email" defaultValue={lead?.email ?? prefill?.email ?? ''} className={inputClass} /></Field>
+        <Field label="Phone" htmlFor="lf-phone"><input id="lf-phone" name="phone" type="tel" defaultValue={lead?.phone ?? prefill?.phone ?? ''} className={inputClass} /></Field>
         <Field label="Source" htmlFor="lf-source">
           <Select id="lf-source" name="source" defaultValue={lead?.source ?? 'Website'}>
             {LEAD_SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -178,13 +179,24 @@ function LeadFields({ lead }: { lead?: Lead }) {
   );
 }
 
-export async function NewLeadPage({ ctx, basePath }: PortalPageProps) {
+export async function NewLeadPage({ ctx, basePath, searchParams }: PortalPageProps) {
+  // "Create new contact" from a search that found nobody arrives here with what was typed.
+  const prefill = prefillFromParams(searchParams);
+  const fromSearch = Object.keys(prefill).length > 0;
   return (
     <>
-      <PageHeader title="Add lead" description={<Link href={`${basePath}/leads`} className="hover:underline">← All leads</Link>} />
+      <PageHeader
+        title="Add lead"
+        description={
+          <>
+            <Link href={`${basePath}/leads`} className="hover:underline">← All leads</Link>
+            {fromSearch ? ' · New contacts start as a lead: the contact is created when the lead is converted to a work request.' : null}
+          </>
+        }
+      />
       <Card>
         <ActionForm action={createLeadAction.bind(null, ctx.business.slug, ctx.environment)} submitLabel="Add lead">
-          <LeadFields />
+          <LeadFields prefill={prefill} />
         </ActionForm>
       </Card>
     </>

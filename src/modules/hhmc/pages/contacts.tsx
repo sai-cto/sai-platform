@@ -13,6 +13,7 @@ import { buttonClass } from '@/ui/button';
 import { formatDateTime, formatMoney } from '@/ui/format';
 import { Card, EmptyState, Field, PageHeader, Table, Td, Th, inputClass } from '@/ui/layout';
 import { Pagination } from '@/ui/pagination';
+import { looksLikeContact, newContactHref } from '../contact-query';
 import { P } from '../permissions';
 import { CONTACTS_PAGE_SIZE, contactPage, listContacts } from '../services/directory';
 import { baseTotalCents } from '../services/pricing';
@@ -25,18 +26,29 @@ export async function ContactsPage({ ctx, searchParams, basePath }: PortalPagePr
   const { rows, total } = await listContacts(ctx, { q: searchParams.q, page });
   const base = `${basePath}/contacts`;
   const canNew = can(ctx, P.jobsWrite);
+  const query = searchParams.q?.trim() ?? '';
   return (
     <>
       <PageHeader title="Contacts" description="Everyone who has asked for or booked a move. Open one to see their history or start a new estimate for them." />
       <Card flush>
         <form className="flex flex-wrap items-end gap-3 border-b border-zinc-200 p-3" action={base}>
           <Field label="Search" htmlFor="c-q">
-            <input id="c-q" name="q" defaultValue={searchParams.q ?? ''} placeholder="Name, email or phone" className={inputClass} />
+            <input id="c-q" name="q" defaultValue={searchParams.q ?? ''} type="search" placeholder="Name, email or phone (any format)" className={inputClass} />
           </Field>
           <button type="submit" className={buttonClass({ variant: 'secondary' })}>Show</button>
         </form>
         {rows.length === 0 ? (
-          <EmptyState title="No contacts match." action={<Link href={base} className={buttonClass({ variant: 'secondary' })}>Clear search and filters</Link>}>Contacts are added when a lead or work request is created. Try a shorter search: part of a name, phone or email.</EmptyState>
+          <EmptyState
+            title="No contacts match."
+            action={
+              <>
+                {looksLikeContact(query) && can(ctx, P.leadsWrite) ? <Link href={newContactHref(basePath, query)} className={buttonClass({ variant: 'primary' })}>Create new contact</Link> : null}
+                <Link href={base} className={buttonClass({ variant: 'secondary' })}>Clear search and filters</Link>
+              </>
+            }
+          >
+            Contacts are added when a lead or work request is created. Try a shorter search: part of a name, phone or email.
+          </EmptyState>
         ) : (
           <Table>
             <thead>

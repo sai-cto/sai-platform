@@ -18,7 +18,8 @@ import { BEDROOMS, JOB_TYPES, SERVICE_TYPE_LABELS, STAGE_LABELS, truckSizeOf } f
 import { listTrucks } from '../services/booking';
 import { formatRoute } from '../services/maps';
 import { LEAD_SOURCES, SERVICE_TYPES, STAGES, type hhmcJobs, type Stage } from '../schema';
-import { contactPage } from '../services/directory';
+import { contactPage, listContacts } from '../services/directory';
+import { looksLikeContact, newContactHref } from '../contact-query';
 import { JOBS_PAGE_SIZE, listJobs } from '../services/jobs';
 import { Check, Select, StageBadge, formatDay, hrefWith } from './parts';
 
@@ -271,7 +272,9 @@ function LocationsCarried({ job }: { job: typeof hhmcJobs.$inferSelect }) {
 }
 
 export async function NewJobPage({ ctx, basePath, searchParams }: PortalPageProps) {
-  const { rows } = await listCustomers(ctx, { limit: 500 });
+  // "Find a customer" narrows the list by name, email or phone (any format), like Contacts.
+  const find = searchParams.find?.trim() ?? '';
+  const rows = find ? (await listContacts(ctx, { q: find })).rows.map((r) => r.customer) : (await listCustomers(ctx, { limit: 500 })).rows;
   const trucks = await listTrucks(ctx);
   // Repeat customer (Contacts → "New estimate / work request"): keep who they are and how they
   // usually move; only the new addresses and dates need entering.
@@ -281,6 +284,7 @@ export async function NewJobPage({ ctx, basePath, searchParams }: PortalPageProp
     ? { ...last, moveDate: null, tentative: false, originAddress: null, destinationAddress: null, extraStops: [], source: 'Repeat Customer' as const, sourceDetail: last.jobNumber, customerComments: null, scopeOfWork: null, internalNotes: null, arrivalWindow: null }
     : undefined;
   const choices = repeat && !rows.some((c) => c.id === repeat.customer.id) ? [repeat.customer, ...rows] : rows;
+  const chosen = repeat?.customer.id ?? (find && rows.length === 1 ? rows[0].id : '');
   return (
     <>
       <PageHeader
@@ -292,10 +296,27 @@ export async function NewJobPage({ ctx, basePath, searchParams }: PortalPageProp
           </>
         }
       />
+      {repeat ? null : (
+        <Card>
+          <form action={`${basePath}/jobs/new`} className="flex flex-wrap items-end gap-3">
+            <Field label="Find a customer" htmlFor="nj-find">
+              <input id="nj-find" name="find" type="search" defaultValue={find} placeholder="Name, email or phone (any format)" className={inputClass} />
+            </Field>
+            <button type="submit" className={buttonClass({ variant: 'secondary' })}>Find</button>
+            {find ? <Link href={`${basePath}/jobs/new`} className="pb-2 text-sm underline">Show everyone</Link> : null}
+          </form>
+          {find && !rows.length ? (
+            <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-zinc-600" data-testid="no-customer-found">
+              {`Nobody matches "${find}".`}
+              {looksLikeContact(find) && can(ctx, P.leadsWrite) ? <Link href={newContactHref(basePath, find)} className={buttonClass({ variant: 'primary', size: 'sm' })}>Create new contact</Link> : null}
+            </p>
+          ) : null}
+        </Card>
+      )}
       <Card>
         <ActionForm action={createJobAction.bind(null, ctx.business.slug, ctx.environment)} submitLabel="Create work request">
           <Field label="Customer" htmlFor="nj-customer" help={<>Not listed? Add a lead, or add them under <Link className="underline" href={`/console/${ctx.business.slug}/${ctx.environment}/data/core.customer`}>Data → Customers</Link>.</>}>
-            <Select id="nj-customer" name="customerId" defaultValue={repeat?.customer.id ?? ''}>
+            <Select key={find} id="nj-customer" name="customerId" defaultValue={chosen}>
               <option value="" disabled>Choose a customer…</option>
               {choices.map((c) => <option key={c.id} value={c.id}>{`${customerName(c)}${c.email ? ` · ${c.email}` : ''}`}</option>)}
             </Select>
