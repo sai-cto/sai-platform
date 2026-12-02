@@ -31,7 +31,7 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(page.getByText('No customer has this email or phone yet')).toBeVisible();
 
   // Convert → the Job page.
-  await page.getByRole('button', { name: 'Convert to job' }).click();
+  await page.getByRole('button', { name: 'Convert to work request' }).click();
   await expect(page).toHaveURL(/\/app\/jobs\/[0-9a-f-]{36}$/);
   await expect(page.getByText('Request', { exact: true }).first()).toBeVisible();
 

@@ -287,7 +287,7 @@ export async function LeadPage({ ctx, params, basePath }: PortalPageProps) {
           </Card>
 
           {preview ? (
-            <Card title="Convert to a job" description="Creates the job and its quote. Booking stays a separate step.">
+            <Card title="Convert to a work request" description="Creates the work request and its quote. Booking stays a separate step.">
               {preview.match ? (
                 <Note tone="green" title={`Uses the existing customer ${preview.match.firstName} ${preview.match.lastName}`}>
                   <p>Matched by {preview.match.email?.toLowerCase() === lead.email?.toLowerCase() ? 'email' : 'phone'}: {preview.match.email ?? preview.match.phone}.</p>
@@ -303,7 +303,7 @@ export async function LeadPage({ ctx, params, basePath }: PortalPageProps) {
               ) : (
                 <p className="mb-3 text-sm text-zinc-600">No customer has this email or phone yet: a new customer will be created.</p>
               )}
-              <ActionForm action={convertLeadAction.bind(null, slug, mode, lead.id)} submitLabel="Convert to job" className="mt-3">
+              <ActionForm action={convertLeadAction.bind(null, slug, mode, lead.id)} submitLabel="Convert to work request" className="mt-3">
                 <div className="grid gap-3 sm:grid-cols-4">
                   <ServiceTypeFields idPrefix="cv" />
                   <Field label="Movers" htmlFor="cv-crew"><input id="cv-crew" name="crewSize" type="number" min={1} max={20} defaultValue={2} className={inputClass} /></Field>

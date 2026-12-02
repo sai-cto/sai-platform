@@ -87,7 +87,7 @@ function NumLink({ href, value }: { href: string; value: number | null }) {
       {formatNumber(value)}
     </Link>
   ) : (
-    <span className="text-zinc-400 tabular-nums">0</span>
+    <span className="text-zinc-500 tabular-nums">0</span>
   );
 }
 
@@ -98,7 +98,7 @@ function MoneyLink({ href, value }: { href: string; value: number | null }) {
       {formatMoney(value)}
     </Link>
   ) : (
-    <span className="text-zinc-400 tabular-nums">{formatMoney(0)}</span>
+    <span className="text-zinc-500 tabular-nums">{formatMoney(0)}</span>
   );
 }
 

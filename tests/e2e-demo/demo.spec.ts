@@ -79,7 +79,7 @@ test('a manager runs one move from lead to paid; the customer signs and pays thr
   await page.getByLabel('Email').fill(`demo.${tag}@example.com`);
   await page.getByLabel('Move date').fill(new Date(Date.now() + 15 * 864e5).toISOString().slice(0, 10));
   await page.getByRole('button', { name: 'Add lead' }).click();
-  await page.getByRole('button', { name: 'Convert to job' }).click();
+  await page.getByRole('button', { name: 'Convert to work request' }).click();
   await expect(page).toHaveURL(/\/app\/jobs\/[0-9a-f-]{36}$/);
   await page.locator('#ql-item').selectOption({ label: '2 Men · $195.00/hour' });
   await page.locator('#ql-qty').fill('2');

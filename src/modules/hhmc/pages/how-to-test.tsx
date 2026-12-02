@@ -10,7 +10,7 @@ export function HowToTestPage({ ctx, basePath }: PortalPageProps) {
   const sandbox = `/console/${ctx.business.slug}/sandbox/app`;
   const steps: { title: string; detail: string; href: string }[] = [
     { title: 'Add a lead', detail: 'Leads › Add lead. Use any made-up name and an email or phone.', href: `${basePath}/leads/new` },
-    { title: 'Turn it into a work request', detail: 'On the lead, press Convert to job. It keeps the contact if one already exists.', href: `${basePath}/leads` },
+    { title: 'Turn it into a work request', detail: 'On the lead, press Convert to work request. It keeps the contact if one already exists.', href: `${basePath}/leads` },
     { title: 'Build and send the estimate', detail: 'On the work request, add line items (or use the estimate builder), then Send estimate.', href: `${basePath}/jobs` },
     { title: 'Sign it as the customer and pay the deposit', detail: 'Copy link on the estimate, open it in a private window, sign, then pay the 20% deposit with the test card 4242 4242 4242 4242 (any future date, any 3 digits, any ZIP). You see the card fee and the total before paying.', href: `${basePath}/estimates` },
     { title: 'Find it Confirmed on the calendar', detail: 'Paying the deposit confirms the move by itself: the work request says Confirmed and the move is on the Calendar. Try Reschedule.', href: `${basePath}/schedule` },

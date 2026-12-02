@@ -547,7 +547,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                 </ul>
               )}
               {canInvoice && canWrite && (job.stage === 'booked' || job.stage === 'completed') && !openInvoice ? (
-                <div id="create-invoice" className="scroll-mt-4 border-t border-zinc-200 bg-emerald-50/60 p-4">
+                <div id="create-invoice" className="scroll-mt-24 border-t border-zinc-200 bg-emerald-50/60 p-4">
                   <ActionForm action={createInvoiceAction.bind(null, slug, mode, job.id)} submitLabel="Create invoice">
                     <Field label="Terms" htmlFor="inv-terms" help="Uses the signed estimate and the actual hours entered above; the deposit is subtracted.">
                       <Select id="inv-terms" name="terms" defaultValue="due_on_receipt">

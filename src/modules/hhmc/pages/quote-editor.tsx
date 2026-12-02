@@ -87,7 +87,7 @@ export function QuoteEditor({
         <table className="w-full border-collapse text-left text-sm">
           <thead>
             <tr className="text-xs text-zinc-500">
-              <th className="border-b border-zinc-200 px-3 py-2 font-medium">Item</th>
+              <th className="min-w-40 border-b border-zinc-200 px-3 py-2 font-medium">Item</th>
               <th className="border-b border-zinc-200 px-3 py-2 text-right font-medium">Qty</th>
               <th className="border-b border-zinc-200 px-3 py-2 text-right font-medium">Rate</th>
               <th className="border-b border-zinc-200 px-3 py-2 text-right font-medium">Total</th>
@@ -114,7 +114,8 @@ export function QuoteEditor({
                     <td className="border-b border-zinc-100 px-3 py-2 text-right tabular-nums">{usd(l.rateCents)}</td>
                     <td className="border-b border-zinc-100 px-3 py-2 text-right tabular-nums">{usd(lineTotalCents(l))}</td>
                     {editable && removeLine ? (
-                      <td className="sticky right-0 border-b border-zinc-100 bg-white px-3 py-2 text-right whitespace-nowrap">
+                      <td className="border-b border-zinc-100 bg-white px-3 py-2 text-right whitespace-nowrap sm:sticky sm:right-0">
+                        <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:justify-end">
                         {editLine?.[l.id] ? (
                           <LineEditButton
                             idPrefix="qled"
@@ -130,6 +131,7 @@ export function QuoteEditor({
                           />
                         ) : null}
                         <ConfirmButton action={removeLine[l.id]} variant="ghost" title={`Remove ${l.name}`}>Remove</ConfirmButton>
+                        </div>
                       </td>
                     ) : null}
                   </tr>
