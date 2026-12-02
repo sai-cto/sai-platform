@@ -93,6 +93,9 @@ export type EntityDef<T extends TenantTable = TenantTable> = {
 export type NavItem = { label: string; path: string };
 
 /** What a portal page receives. */
+/** A CSV the staff app made (ModuleManifest.staffExports). */
+export type StaffExport = { filename: string; csv: string; rows: number };
+
 export type PortalPageProps = {
   ctx: BusinessContext;
   /** Values captured from ":name" parts of the route path. */
@@ -210,6 +213,13 @@ export type ModuleManifest = {
    * member's context: it checks its own permissions. Returns null for a name it does not serve.
    */
   staffFiles?: (ctx: BusinessContext, name: string) => Promise<LinkFile | null>;
+  /**
+   * CSV downloads of the staff app's lists, served at /console/<business>/<mode>/app-export/<list>
+   * with the list page's own query (filters, search, date range). Runs with the signed-in staff
+   * member's context: it checks its own permissions and logs the export. Returns null for a
+   * list it does not export.
+   */
+  staffExports?: (ctx: BusinessContext, list: string, query: Record<string, string | undefined>) => Promise<StaffExport | null>;
   /** Customer links this module hands out. Served at /l/<token>/… from portals.customer. */
   linkPurposes?: LinkPurposeDef[];
   publicIntakes?: PublicIntakeDef[];
