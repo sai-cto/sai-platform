@@ -72,7 +72,7 @@ async function main() {
   check(estimate.status === 'sent' && estimate.createdByName, `estimate built and sent: ${(estimate.subtotalCents / 100).toFixed(2)} (Cornellian, 4 h, 16' truck), made by "${estimate.createdByName}"`);
   const token = (await customerLinkFor(ctx, estimate.id)).split('/l/')[1];
   const customer = await buildLinkContext(token);
-  const signed = await signEstimateByLink(customer, { valuationInitials: 'XX', signatureName: 'Must-have test signature', agree: true, ip: '192.0.2.1', userAgent: 'must-haves script' });
+  const signed = await signEstimateByLink(customer, { consent: true, initials: { valuation: 'XX', terms: 'XX', booklets: 'XX' }, signatureName: 'Must-have test signature', ip: '192.0.2.1', userAgent: 'must-haves script' });
   check(signed.status === 'signed', 'customer signed from the link (valuation initialled)');
 
   console.log('2. Payments linked to the job and the invoice');

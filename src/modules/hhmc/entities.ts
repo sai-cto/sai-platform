@@ -26,6 +26,7 @@ import {
   hhmcCustomerEmails,
   hhmcQuoteLines,
   hhmcQuotes,
+  hhmcSignatureRecords,
   hhmcTemplates,
 } from './schema';
 
@@ -385,7 +386,7 @@ export const importRefEntity: EntityDef<typeof hhmcImportRefs> = {
 };
 
 /**
- * A customer's card on file (held by Stripe; never a card number or security code here). Only
+ * A customer's card on file (held by Authorize.net; never a card number or security code here). Only
  * managers may open these, on the module's own page, where every look at the details is logged;
  * the details are kept out of the activity log itself.
  */
@@ -404,8 +405,8 @@ export const paymentMethodEntity: EntityDef<typeof hhmcPaymentMethods> = {
     { key: 'createdAt', label: 'Saved', format: 'datetime' },
   ],
   searchColumns: [],
-  immutableFields: ['customerId', 'stripeCustomerId', 'stripePaymentMethodId'],
-  logHiddenFields: ['cardholderName', 'billingLine1', 'billingLine2', 'billingCity', 'billingState', 'billingPostalCode', 'billingCountry', 'expMonth', 'expYear', 'stripeCustomerId', 'stripePaymentMethodId'],
+  immutableFields: ['customerId', 'provider', 'customerRef', 'paymentRef', 'stripeCustomerId', 'stripePaymentMethodId'],
+  logHiddenFields: ['cardholderName', 'billingLine1', 'billingLine2', 'billingCity', 'billingState', 'billingPostalCode', 'billingCountry', 'expMonth', 'expYear', 'customerRef', 'paymentRef', 'stripeCustomerId', 'stripePaymentMethodId'],
   ownPage: 'payment-methods',
 };
 
@@ -431,6 +432,30 @@ export const customerEmailEntity: EntityDef<typeof hhmcCustomerEmails> = {
   immutableFields: ['kind', 'jobId', 'customerId', 'estimateId', 'invoiceId', 'fromAddress', 'toAddresses', 'ccAddresses', 'requestedTo', 'requestedCc', 'subject', 'body', 'link', 'attachments', 'provider', 'testMode', 'sentByName', 'attemptKey', 'resendOfId'],
 };
 
+/**
+ * The tamper-evident record of a customer's e-signature (services/esign.ts). Written once when
+ * the customer signs; never changed or archived (the database refuses), kept for the record.
+ */
+export const signatureRecordEntity: EntityDef<typeof hhmcSignatureRecords> = {
+  key: 'hhmc.signature_record',
+  label: 'signature record',
+  labelPlural: 'Signature records',
+  table: hhmcSignatureRecords,
+  readPermission: P.jobsRead,
+  // Written by the customer's own link when they sign.
+  writePermission: P.customerEstimate,
+  titleOf: (row) => `Signature of ${text(row.signerName)} on ${text(row.estimateNumber)} v${text(row.estimateVersion)}`,
+  listColumns: [
+    { key: 'signedAt', label: 'Signed', format: 'datetime' },
+    { key: 'estimateNumber', label: 'Estimate' },
+    { key: 'estimateVersion', label: 'Version' },
+    { key: 'signerName', label: 'Signed by' },
+    { key: 'documentSha256', label: 'Document fingerprint (SHA-256)' },
+  ],
+  searchColumns: ['estimateNumber', 'signerName'],
+  archiveGuard: async () => 'Signature records are kept as the legal record of what the customer signed. They cannot be deleted.',
+};
+
 /** Parents before children: a sandbox reset fills them in this order. */
 export const entities: EntityDef[] = [
   catalogItemEntity,
@@ -450,4 +475,5 @@ export const entities: EntityDef[] = [
   importRefEntity,
   paymentMethodEntity,
   customerEmailEntity,
+  signatureRecordEntity,
 ] as EntityDef[];

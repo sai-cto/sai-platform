@@ -28,7 +28,8 @@ type Payment = typeof payments.$inferSelect;
 function methodLabel(p: Payment): string {
   // A refused charge of a saved card may come back without the card's brand and last four.
   const card = p.cardLast4 ? ` · ${cardLabel(p)}` : '';
-  if (p.provider === 'stripe') return `Card (Stripe)${card}`;
+  if (p.provider === 'authorizenet') return `Card (Authorize.net)${card}`;
+  if (p.provider === 'stripe') return `Card (Stripe, past payment)${card}`;
   if (p.provider === 'mock') return `Test card${card}`;
   return PAYMENT_METHOD_LABELS[p.method];
 }
@@ -55,13 +56,13 @@ export function PaymentList({ ctx, rows }: { ctx: BusinessContext; rows: Payment
             {ok && p.feeCents > 0 ? <p className="text-xs text-zinc-600 tabular-nums">{`${formatMoney(p.amountCents - p.feeCents)} credited + ${formatMoney(p.feeCents)} credit card fee`}</p> : null}
             {!ok && p.failureReason ? <p className="text-xs text-red-700">{p.failureReason}</p> : null}
             {p.refundedCents > 0 ? <p className="text-xs tabular-nums"><Badge tone="amber">{left <= 0 ? 'Refunded' : 'Partly refunded'}</Badge>{` ${formatMoney(p.refundedCents)} refunded`}</p> : null}
-            {p.disputeStatus ? <p className="text-xs"><Badge tone="red">Disputed</Badge>{` ${p.disputeStatus.replace(/_/g, ' ')}: answer it in the Stripe dashboard.`}</p> : null}
-            {ok && canRefund && left > 0 ? (
+            {p.disputeStatus ? <p className="text-xs"><Badge tone="red">Disputed</Badge>{` ${p.disputeStatus.replace(/_/g, ' ')}: answer it with the card company.`}</p> : null}
+            {ok && canRefund && left > 0 && p.provider !== 'stripe' ? (
               <Disclosure summary="Refund">
                 <ActionForm action={refundPaymentAction.bind(null, slug, mode, p.id)} submitLabel={p.provider === 'manual' ? 'Record refund' : 'Refund'} submitVariant="danger">
                   <p className="text-xs text-zinc-600">
-                    {p.provider === 'stripe'
-                      ? `Sends the money back to ${cardLabel(p)} through Stripe. It cannot be undone.`
+                    {p.provider === 'authorizenet'
+                      ? `Sends the money back to ${cardLabel(p)} through Authorize.net. Before tonight's settlement only the whole payment can be cancelled (voided: the customer is never charged); after that, all or part is refunded. It cannot be undone.`
                       : p.provider === 'manual'
                         ? 'Records the refund only: give the money back the way it was paid (cash, check, Shopify).'
                         : 'Refunds the test payment.'}

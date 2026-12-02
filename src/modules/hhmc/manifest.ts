@@ -5,6 +5,7 @@
  */
 import { defineModule } from '@/core/modules/contract';
 import { termsPdfByLink } from './services/terms-pdf';
+import { signedCopyByLink } from './services/estimates';
 import { formatMoney, formatNumber } from '@/ui/format';
 import { entities, jobEntity } from './entities';
 import { ContactPage, ContactsPage } from './pages/contacts';
@@ -19,7 +20,7 @@ import { SchedulePage } from './pages/schedule-page';
 import { SETTINGS_AREAS, SettingsPage } from './pages/settings-page';
 import { HowToTestPage } from './pages/how-to-test';
 import { PaymentMethodsPage } from './pages/payment-methods';
-import { handlePaymentEvent } from './services/card-payments';
+import { handlePaymentEvent, reconcilePaymentsInScope } from './services/card-payments';
 import { EstimatePreviewPage, EstimatePrintPage, InvoicePrintPage } from './pages/print-pages';
 import { EmailPreviewPage, EmailViewPage } from './pages/emails';
 import { draftAttachment, refreshEmailStatusesInScope } from './services/email/compose';
@@ -108,8 +109,8 @@ export const hhmcModule = defineModule({
     {
       key: 'hhmc.estimate',
       permissions: [P.customerEstimate, P.jobsRead, P.jobsWrite, P.estimatesWrite, P.catalogRead, CORE.customersRead, CORE.paymentsRead, CORE.paymentsWrite, CORE.notificationsWrite, CORE.filesRead, CORE.filesWrite],
-      // The full Terms & Conditions PDF, readable before signing.
-      files: termsPdfByLink,
+      // The full Terms & Conditions PDF, readable before signing; the signed copy after.
+      files: async (ctx, name) => (await termsPdfByLink(ctx, name)) ?? (await signedCopyByLink(ctx, name)),
     },
     {
       key: 'hhmc.invoice',
@@ -153,7 +154,7 @@ export const hhmcModule = defineModule({
     },
   ],
 
-  // What Stripe's webhook reports: payments, refunds and disputes (services/card-payments.ts).
+  // What Authorize.net's webhook reports: payments, refunds and voids (services/card-payments.ts).
   paymentEvents: handlePaymentEvent,
 
   search: searchHhmc,
@@ -173,6 +174,11 @@ export const hhmcModule = defineModule({
         const r = await processDueAutomationsInScope(s, now);
         return `sent ${r.sent}, cancelled ${r.cancelled}, deferred ${r.deferred}, failed ${r.failed}`;
       },
+    },
+    // Card payments against what Authorize.net settled the day before (once a day; managers emailed on a mismatch).
+    {
+      key: 'hhmc.payment-reconciliation',
+      run: (s, now) => reconcilePaymentsInScope(s, now),
     },
     // Bounces of the emails managers sent (reported to the hiredhands@ inbox). Reads only; sends nothing.
     {

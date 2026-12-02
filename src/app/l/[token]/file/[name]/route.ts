@@ -19,6 +19,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
         'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
         'X-Robots-Tag': 'noindex',
+        // A stored HTML document (the signed copy) runs no script and reaches nothing of ours.
+        ...(file.contentType.startsWith('text/html') ? { 'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:" } : {}),
       },
     });
   } catch (error) {

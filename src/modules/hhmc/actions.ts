@@ -38,6 +38,7 @@ import {
   recordDeposit,
   resendEstimate,
   sendEstimate,
+  openEstimateByLink,
   signEstimateByLink,
   voidEstimate,
 } from './services/estimates';
@@ -81,7 +82,8 @@ import { applyBuilder, lookupMileage, refreshMileage, setMileageByHand } from '.
 import { teamMemberOrSelf } from './services/team';
 import { leadRouteStops, leadStops, refreshLeadRoute } from './services/lead-route';
 import { createCatalogItem, updateCatalogItem, updateTemplate } from './services/settings';
-import { chargeBalance, finishPayByLink, payByLink, quoteCardByLink, refundJobPayment, type CardQuote } from './services/card-payments';
+import { chargeBalance, parseFunding, payByLink, paySavedCardByLink, refundJobPayment, type BillingInput, type PayResult } from './services/card-payments';
+import type { Opaque } from '@/core/payments/authorizenet-gateway';
 import { revealSavedCard, type CardDetails } from './services/saved-cards';
 
 type Form = ActionResult | null;
@@ -603,43 +605,13 @@ export async function termsPdfAction(slug: string, mode: string, _p: Form, form:
 async function linkRequestFacts() {
   const h = await headers();
   return {
-    ip: (h.get('x-forwarded-for') ?? '').split(',')[0].trim() || h.get('x-real-ip') || null,
+    // AWS's load balancer appends the address it saw to whatever the browser sent: the last one is real.
+    ip: (h.get('x-forwarded-for') ?? '').split(',').map((v) => v.trim()).filter(Boolean).pop() || h.get('x-real-ip') || null,
     userAgent: h.get('user-agent'),
   };
 }
 
-export async function signEstimateLinkAction(token: string, _p: Form, form: FormData) {
-  return act(async () => {
-    const ctx = await requireLinkContext(token);
-    await signEstimateByLink(ctx, {
-      valuationInitials: text(form, 'valuationInitials'),
-      signatureName: text(form, 'signatureName'),
-      agree: form.get('agree') === 'on',
-      ...(await linkRequestFacts()),
-    });
-    redirect(`/l/${token}?step=confirm`);
-  });
-}
-
-export async function payDepositLinkAction(token: string, _p: Form, form: FormData) {
-  return act(async () => {
-    const ctx = await requireLinkContext(token);
-    const result = await payDepositAndConfirmByLink(ctx, { cardToken: text(form, 'cardToken') || undefined, attemptKey: text(form, 'attemptKey') });
-    if (!result.ok) throw new ValidationError(result.message);
-    return 'Thank you! Your deposit is paid and your move is confirmed. A receipt is on its way.';
-  });
-}
-
-export async function payInvoiceLinkAction(token: string, _p: Form, form: FormData) {
-  return act(async () => {
-    const ctx = await requireLinkContext(token);
-    const result = await payInvoiceByLink(ctx, { cardToken: text(form, 'cardToken') || undefined, attemptKey: text(form, 'attemptKey') });
-    if (!result.ok) throw new ValidationError(result.message);
-    return 'Thank you! Your invoice is paid. A receipt is on its way.';
-  });
-}
-
-// ---------------------------------------------------------------- card payments (Stripe)
+// ---------------------------------------------------------------- card payments (Authorize.net)
 
 type Failed = { ok: false; message: string };
 
@@ -661,35 +633,66 @@ async function answer<T extends { ok: true }>(fn: () => Promise<T>): Promise<T |
   }
 }
 
-export type CardQuoteResult = { ok: true; quote: CardQuote } | Failed;
+/** The card part of the customer's page: Authorize.net's one-time token, or a test card where none is connected. */
+export type LinkCardInput =
+  | { kind: 'authorizenet'; opaque: Opaque; funding: string; billing: BillingInput; attemptKey: string; expectedTotalCents: number }
+  | { kind: 'mock'; cardToken: string; attemptKey: string }
+  | { kind: 'saved'; attemptKey: string; expectedTotalCents: number };
 
-/** Step 1 on the customer's page: what this card will be charged (fee and total), before paying. */
-export async function cardQuoteLinkAction(token: string, confirmationTokenId: string): Promise<CardQuoteResult> {
-  return answer(async () => {
-    const ctx = await requireLinkContext(token);
-    return { ok: true as const, quote: await quoteCardByLink(ctx, String(confirmationTokenId)) };
+export type LinkPayResult = { ok: true; status: PayResult['status']; message: string } | Failed;
+
+async function payCardByLink(ctx: Awaited<ReturnType<typeof requireLinkContext>>, card: LinkCardInput, ip: string | null): Promise<PayResult> {
+  const deposit = ctx.link?.purpose === 'hhmc.estimate';
+  if (card.kind === 'saved') return paySavedCardByLink(ctx, { attemptKey: String(card.attemptKey), expectedTotalCents: Number(card.expectedTotalCents) });
+  if (card.kind === 'mock') {
+    const input = { cardToken: String(card.cardToken ?? '') || undefined, attemptKey: String(card.attemptKey) };
+    const result = deposit ? await payDepositAndConfirmByLink(ctx, input) : await payInvoiceByLink(ctx, input);
+    return result.ok ? { status: 'succeeded', message: deposit ? 'Thank you! Your deposit is paid and your move is confirmed.' : 'Thank you! Your invoice is paid.' } : { status: 'failed', message: result.message };
+  }
+  return payByLink(ctx, {
+    opaque: card.opaque,
+    funding: parseFunding(card.funding),
+    billing: card.billing,
+    attemptKey: String(card.attemptKey),
+    expectedTotalCents: Number(card.expectedTotalCents),
+    ip,
   });
 }
 
-export type CardPayResult =
-  | { ok: true; status: 'succeeded' | 'processing' | 'failed'; message: string }
-  | { ok: true; status: 'requires_action'; clientSecret: string; paymentIntentId: string }
-  | Failed;
-
-/** Step 2: pay. A declined card comes back as status "failed" with the reason. */
-export async function cardPayLinkAction(token: string, input: { confirmationTokenId: string; attemptKey: string; expectedTotalCents: number }): Promise<CardPayResult> {
+/**
+ * The estimate link's one button, "Sign and pay deposit": signs (consent, initials, typed name),
+ * then pays the deposit with the card entered on the same page. If the estimate is already signed
+ * (an earlier card was declined), only the payment is made.
+ */
+export async function signAndPayLinkAction(
+  token: string,
+  input: { consent: boolean; initials: Record<string, string>; signatureName: string; card: LinkCardInput | null },
+): Promise<LinkPayResult> {
   return answer(async () => {
     const ctx = await requireLinkContext(token);
-    const result = await payByLink(ctx, { confirmationTokenId: String(input.confirmationTokenId), attemptKey: String(input.attemptKey), expectedTotalCents: Number(input.expectedTotalCents), returnPath: `/l/${encodeURIComponent(token)}` });
-    return { ok: true as const, ...result };
+    const facts = await linkRequestFacts();
+    const { estimate } = await openEstimateByLink(ctx);
+    if (estimate.status !== 'signed') {
+      const initials = Object.fromEntries(Object.entries(input.initials ?? {}).map(([k, v]) => [String(k).slice(0, 40), String(v ?? '').slice(0, 20)]));
+      await signEstimateByLink(ctx, { consent: input.consent === true, initials, signatureName: String(input.signatureName ?? ''), ...facts });
+    }
+    if (!input.card) return { ok: true as const, status: 'succeeded' as const, message: 'Signed. Thank you!' };
+    try {
+      return { ok: true as const, ...(await payCardByLink(ctx, input.card, facts.ip)) };
+    } catch (error) {
+      // Signed, but the payment did not go through: the page offers the payment again.
+      if (error instanceof ValidationError) return { ok: true as const, status: 'failed' as const, message: `Your estimate is signed. The deposit was not paid: ${error.message}` };
+      throw error;
+    }
   });
 }
 
-/** After the bank's approval step (3-D Secure): records what Stripe says happened. */
-export async function cardFinishLinkAction(token: string, paymentIntentId: string): Promise<CardPayResult> {
+/** The invoice link's "Pay" (or a deposit paid after signing): a new card or the card on file. */
+export async function payLinkAction(token: string, card: LinkCardInput): Promise<LinkPayResult> {
   return answer(async () => {
     const ctx = await requireLinkContext(token);
-    return { ok: true as const, ...(await finishPayByLink(ctx, String(paymentIntentId))) };
+    const facts = await linkRequestFacts();
+    return { ok: true as const, ...(await payCardByLink(ctx, card, facts.ip)) };
   });
 }
 

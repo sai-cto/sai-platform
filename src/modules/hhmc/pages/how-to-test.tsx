@@ -33,7 +33,7 @@ export function HowToTestPage({ ctx, basePath }: PortalPageProps) {
             Use the <strong>Live / Test mode</strong> switch at the top right. In test mode a striped yellow banner stays on screen, and the address
             has <span className="font-mono text-xs">/sandbox/</span> in it.
           </li>
-          <li>Test mode is filled with made-up customers and moves at every stage. Nothing there touches real customers and no real card is charged: card payments run in Stripe&apos;s test mode with test cards.</li>
+          <li>Test mode is filled with made-up customers and moves at every stage. Nothing there touches real customers and no real card is charged: card payments run in the Authorize.net sandbox with test cards.</li>
           <li>
             <strong>Live</strong> is HHMC&apos;s real data from Movegistics. Look around, but please practise in test mode.
           </li>

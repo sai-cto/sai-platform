@@ -552,7 +552,7 @@ export function AppRuntime({ version, enabled }: { version: string; enabled: boo
   }, [enabled, version]);
 
   // Inside the installed app there is no address bar: a link to another site (Google Maps,
-  // Stripe…) opens in the browser instead of replacing the console.
+  // Authorize.net…) opens in the browser instead of replacing the console.
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       if (!isInstalledApp() || event.defaultPrevented || event.button !== 0) return;

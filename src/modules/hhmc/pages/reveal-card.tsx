@@ -16,8 +16,10 @@ export function RevealCard({ action }: { action: () => Promise<RevealCardResult>
       ['Billing address', details.billingAddress.join(', ') || '—'],
       ['Card', `${details.brand} •••• ${details.last4}`],
       ['Expires', details.expiry],
-      ['Stripe customer ID', details.stripeCustomerId],
-      ['Stripe payment method ID', details.stripePaymentMethodId],
+      ['Credit or debit (as the customer said)', details.funding],
+      ['Held by', details.processor],
+      ['Customer profile ID', details.customerRef ?? '—'],
+      ['Payment profile ID', details.paymentRef ?? '—'],
     ];
     return (
       <div className="w-full rounded-md border border-zinc-200 bg-zinc-50 p-3" data-testid="card-details">

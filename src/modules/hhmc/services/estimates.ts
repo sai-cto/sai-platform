@@ -38,6 +38,7 @@ import {
   renderEmail,
 } from './common';
 import { estimateDocument } from './document';
+import { certificateHtml, clausesFor, recordSignature, signedCopy, termsOf, validateEsign, type EsignInput } from './esign';
 import { confirmAfterDeposit } from './booking';
 import { moveStage } from './jobs';
 import { mockCard, saveCard } from './saved-cards';
@@ -321,39 +322,48 @@ export async function openEstimateByLink(ctx: BusinessContext, now: Date = new D
   });
 }
 
-export type SignatureInput = {
-  valuationInitials: string;
-  signatureName: string;
-  agree: boolean;
-  ip: string | null;
-  userAgent: string | null;
-};
+export type SignatureInput = EsignInput;
 
-/** E-sign (ref §7.3 step 3): initial Valuation, typed final signature, timestamp, IP and browser. */
+/**
+ * E-sign (docs/legal/esignature-compliance.md): consent to sign electronically, initials on each
+ * required clause, typed full name under the intent statement. Time, IP and browser are stored,
+ * with a tamper-evident record of exactly what was signed (services/esign.ts).
+ */
 export async function signEstimateByLink(ctx: BusinessContext, input: SignatureInput, now: Date = new Date()) {
   const estimateId = ctx.link?.subjectId ?? '';
   requireEstimateLink(ctx, estimateId);
-  const initials = input.valuationInitials.trim();
-  const name = input.signatureName.trim();
-  if (!/^[\p{L}.\- ]{1,6}$/u.test(initials)) throw new ValidationError('Initial the Valuation section (up to 6 letters).');
-  if (name.length < 2 || name.length > 120) throw new ValidationError('Type your full name to sign.');
-  if (!input.agree) throw new ValidationError('Tick the box to agree to the terms, pricing and services.');
   return withScope(ctx, P.customerEstimate, async (s) => {
     const estimate = await lockedEstimate(s, estimateId);
     const problem = canSignEstimate(estimate.status, estimate.expiresAt, now);
     if (problem) throw new ValidationError(problem);
     const jobNow = await loadJob(s, estimate.jobId);
     if (jobNow.stage !== 'estimate_sent') throw new ValidationError('This estimate can no longer be signed. Please contact us.');
+    // Which Terms & Conditions the customer was shown (managers' feedback round 1), and its fingerprint.
+    const terms = await termsOf(s, estimate, NO_TERMS_PDF);
+    const clauses = clausesFor(estimate.snapshot, terms.version);
+    const { name, initials } = validateEsign(input, clauses);
     const signed = await updateRecord(s, estimateEntity, estimateId, {
       status: 'signed',
       signedAt: now,
       viewedAt: estimate.viewedAt ?? now,
-      valuationInitials: initials,
+      valuationInitials: initials.valuation,
       signatureName: name,
       signedIp: (input.ip ?? '').slice(0, 100) || null,
       signedUserAgent: (input.userAgent ?? '').slice(0, 500) || null,
-      // Which Terms & Conditions PDF the customer was shown (managers' feedback round 1).
-      signedTermsVersion: (await termsPdfForEstimate(s, estimate.snapshot))?.version ?? NO_TERMS_PDF,
+      signedTermsVersion: terms.version,
+    });
+    const brand = brandOf(await loadSettings(s.ctx), s.ctx.business.name);
+    await recordSignature(s, {
+      estimate: signed,
+      customerId: jobNow.customerId,
+      name,
+      initials,
+      clauses,
+      terms,
+      ip: input.ip,
+      userAgent: input.userAgent,
+      now,
+      render: (certificate) => estimateDocument(s.ctx.business.name, signed, brand).replace(/<\/body>/i, `${certificateHtml(certificate)}</body>`),
     });
     await cancelQueued(s, { triggers: ['estimate_sent'], jobId: estimate.jobId }, 'The estimate was signed.');
     await storeDocument(s, signed, 'signed');
@@ -446,8 +456,8 @@ async function takeDeposit(
 
 /**
  * Pay Deposit with a TEST card (no card processor connected: local development, the demo site).
- * With Stripe connected the customer pays through Stripe's card form instead (card-payments.ts).
- * The customer's page then confirms the move (actions.ts: confirmAfterDeposit), as Stripe's does.
+ * With Authorize.net connected the customer pays through its hosted card form instead
+ * (card-payments.ts). The customer's page then confirms the move (confirmAfterDeposit).
  */
 export async function payDepositByLink(ctx: BusinessContext, input: { cardToken?: string; attemptKey: string }) {
   const estimateId = ctx.link?.subjectId ?? '';
@@ -456,7 +466,7 @@ export async function payDepositByLink(ctx: BusinessContext, input: { cardToken?
   return withScope(ctx, P.customerEstimate, async (s) => {
     const estimate = await lockedEstimate(s, estimateId);
     const paid = await takeDeposit(s, estimate, { method: 'card', cardToken: input.cardToken, attemptKey: input.attemptKey });
-    // The test card is kept "on file", so the balance can be charged the same way as with Stripe.
+    // The test card is kept "on file", so the balance can be charged the same way as with Authorize.net.
     if (paid.ok) await saveCard(s, paid.job.customerId, mockCard(input.cardToken));
     return paid;
   });
@@ -489,3 +499,14 @@ export async function recordDeposit(ctx: BusinessContext, estimateId: string, in
 }
 
 
+
+/** The name the signed copy is served under on the customer's link: /l/<token>/file/signed-copy.html */
+export const SIGNED_COPY_LINK_NAME = 'signed-copy.html';
+
+/** The customer's signed copy (with the e-signature record printed on it); null before signing. */
+export async function signedCopyByLink(ctx: BusinessContext, name: string) {
+  if (name !== SIGNED_COPY_LINK_NAME) return null;
+  const estimateId = ctx.link?.subjectId ?? '';
+  requireEstimateLink(ctx, estimateId);
+  return withScope(ctx, P.customerEstimate, (s) => signedCopy(s, estimateId));
+}

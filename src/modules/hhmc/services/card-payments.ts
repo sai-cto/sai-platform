@@ -1,24 +1,26 @@
 /**
- * CARD PAYMENTS THROUGH STRIPE (test mode): the deposit, the balance, refunds, and what the
- * Stripe webhook tells us.
+ * CARD PAYMENTS THROUGH AUTHORIZE.NET: the deposit, the balance, refunds and voids, and what the
+ * Authorize.net webhook tells us.
  *
- * The rules (managers and CTO, Nov 2026):
- * - The customer types their card ONLY into Stripe's own form (the Payment Element). We never
- *   see the number or the security code; Stripe tells us the brand, last four digits, expiry,
- *   whether it is a credit or a debit card, and the name and billing address they gave.
- * - Signing the estimate leads to the deposit (20% of the estimate). Paying it saves the card
- *   for later and CONFIRMS the move: it goes on the calendar.
+ * The rules (managers and CTO, Dec 2026):
+ * - The customer types their card ONLY into Authorize.net's hosted form (Accept.js). We never see
+ *   the number or the security code; we get a one-time token, charge it, and save the card as an
+ *   Authorize.net customer profile. Authorize.net does not say whether a card is credit or debit,
+ *   so the customer says so on the page (the card fee is for credit cards only).
+ * - Signing the estimate and paying the deposit (20% of the estimate) is one step on the
+ *   customer's page. Paying it saves the card and CONFIRMS the move: it goes on the calendar.
  * - The card fee (Settings › "Card convenience fee", 4%) is added to CREDIT card payments only,
- *   never to debit or prepaid cards, and only when the estimate or invoice has the fee switched
- *   on. The customer sees the fee and the total before they pay.
+ *   and only when the estimate or invoice has the fee switched on. The customer sees the fee and
+ *   the total before they pay.
  * - After the move a manager charges the saved card for the invoice balance. A decline keeps
  *   the invoice open; the manager is told and can send the payment link instead.
- * - A manager can refund a payment in full or in part, with a reason.
- * - Whatever happens in the customer's browser, Stripe also tells our webhook. Both paths end
- *   in settleIntent(), which records a payment once however many times it is called.
+ * - A manager can refund a payment in full or in part, with a reason. Before the day's batch
+ *   settles the payment is voided instead (all of it), so the customer is never charged.
+ * - Whatever happens in the customer's browser, Authorize.net also tells our webhook. Both paths
+ *   end in settlePayment(), which records a payment once however many times it is called.
  *
- * Money: the customer pays Stripe, Stripe pays SAI's bank. This code only tells Stripe what
- * to charge.
+ * Money: the customer pays through Authorize.net to Hired Hands' merchant account. This code
+ * only tells Authorize.net what to charge.
  */
 import { and, eq, ne } from 'drizzle-orm';
 import { isPilotMode, siteUrl } from '@/core/demo/pilot';
@@ -30,25 +32,30 @@ import { isUuid } from '@/core/ids';
 import { linkFor } from '@/core/links/links';
 import { sendNotification } from '@/core/notifications/notifications';
 import {
+  anetAccountFor,
   paymentByProviderRef,
   providerFor,
-  recordDispute,
   recordProviderPayment,
   recordProviderRefunds,
   refundPayment,
   takePayment,
 } from '@/core/payments/payments';
 import type { CardFunding } from '@/core/payments/provider';
+import { ACCEPT_UI_SCRIPT } from '@/core/payments/authorizenet-api';
 import {
-  chargeNewCard,
-  loadIntent,
-  previewCard,
-  savedCard,
-  stripePublishableKey,
-  type IntentOutcome,
+  acceptFormConfig,
+  AnetUnreachableError,
+  chargeToken,
+  findRecentCharge,
+  isOpaque,
+  paymentProfileCard,
+  saveCardFromTransaction,
+  type Opaque,
+  type PaymentOutcome,
   type ProviderEvent,
-} from '@/core/payments/stripe-gateway';
+} from '@/core/payments/authorizenet-gateway';
 import { authorize, can } from '@/core/rbac/permissions';
+import { previousDay, reconcileDay, recentReconciliations } from '@/core/payments/reconcile';
 import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { estimateEntity, invoiceEntity, jobEntity, noteEntity } from '../entities';
@@ -63,20 +70,42 @@ import { applyDeposit, depositJob, estimateForDeposit } from './estimates';
 import { assertInvoiceOpen, balanceOf, creditInvoice } from './invoices';
 import { depositsReceived, moveStage } from './jobs';
 import { balanceDueCents, baseTotalCents, cardFeeOnPayment, mulDivRound, parseMoney } from './pricing';
-import { brandLabel, cardLabel, cardOnFile, saveCard, stripeCustomerFor } from './saved-cards';
+import { anetProfileFor, brandLabel, cardLabel, cardOnFile, merchantCustomerId, saveCard } from './saved-cards';
 
-/** How card payments work here: Stripe's form, the test-card choice (no processor), or not at all. */
-export type CardMode = 'stripe' | 'mock' | 'off';
+/** How card payments work here: Authorize.net's hosted form, the test-card choice (no processor), or not at all. */
+export type CardMode = 'authorizenet' | 'mock' | 'off';
 
 export function cardMode(ctx: Pick<BusinessContext, 'environment'>): CardMode {
-  if (providerFor(ctx.environment).name === 'stripe') return 'stripe';
+  if (providerFor(ctx.environment).name === 'authorizenet') return 'authorizenet';
   // The pilot's live mode without a card processor takes no card payments (P5-31).
   return isPilotMode() && ctx.environment === 'live' ? 'off' : 'mock';
 }
 
-/** What the browser needs to show Stripe's card form. The publishable key is not a secret. */
-export function stripeFormConfig(): { publishableKey: string } {
-  return { publishableKey: stripePublishableKey() };
+export type CardFormConfig = { apiLoginId: string; clientKey: string; scriptUrl: string; sandbox: boolean };
+
+/**
+ * What the browser needs to show Authorize.net's hosted card form. Neither value is a secret
+ * (they identify the merchant account to the form). Null when the form cannot be shown now.
+ */
+export async function cardFormConfig(ctx: Pick<BusinessContext, 'environment'>): Promise<CardFormConfig | null> {
+  const account = anetAccountFor(ctx.environment);
+  if (!account || cardMode(ctx) !== 'authorizenet') return null;
+  try {
+    const config = await acceptFormConfig(account);
+    return { ...config, scriptUrl: ACCEPT_UI_SCRIPT[account], sandbox: account === 'sandbox' };
+  } catch (error) {
+    console.error('Authorize.net card form unavailable:', error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+const FUNDINGS: readonly CardFunding[] = ['credit', 'debit', 'prepaid'];
+
+/** The card type the customer chose on the page; anything else is refused. */
+export function parseFunding(value: unknown): CardFunding {
+  const found = FUNDINGS.find((f) => f === value);
+  if (!found) throw new ValidationError('Choose whether this is a credit or a debit card.');
+  return found;
 }
 
 type FeeRule = { convenienceFeeOn: boolean; convenienceFeeBp: number };
@@ -152,8 +181,13 @@ function linkPermission(ctx: BusinessContext): string {
   throw new NotFoundError();
 }
 
-/** Sent to Stripe with every charge: which business, job, estimate or invoice, and customer. */
-function metadataFor(s: Scope, p: Payable, extra: { baseCents: number; feeCents: number; idempotencyKey: string; source: string }): Record<string, string> {
+/** The Authorize.net invoice number: "<job number>/<estimate or invoice number>" (20 characters at most). */
+export function anetInvoiceNumber(p: { job: { jobNumber: string }; estimate: { estimateNumber: string } | null; invoice: { invoiceNumber: string } | null }): string {
+  return `${p.job.jobNumber}/${p.invoice?.invoiceNumber ?? p.estimate?.estimateNumber ?? ''}`.slice(0, 20);
+}
+
+/** Sent to Authorize.net with every charge (its merchant-defined fields): which business, job, estimate or invoice, and customer. */
+function metadataFor(s: Scope, p: Payable, extra: { baseCents: number; feeCents: number; idempotencyKey: string; source: string; funding: CardFunding }): Record<string, string> {
   return {
     sai_business: s.ctx.business.id,
     sai_env: s.ctx.environment,
@@ -169,6 +203,7 @@ function metadataFor(s: Scope, p: Payable, extra: { baseCents: number; feeCents:
     fee_cents: String(extra.feeCents),
     idempotency_key: extra.idempotencyKey,
     source: extra.source,
+    funding: extra.funding,
   };
 }
 
@@ -184,7 +219,7 @@ export type CardQuote = {
   card: string;
 };
 
-function quoteFor(p: Payable, card: { brand: string; last4: string; funding: CardFunding }): CardQuote {
+function quoteFor(p: Payable, card: { label: string; funding: CardFunding }): CardQuote {
   const feeCents = cardFeeFor(p.baseCents, p.fee, card.funding);
   return {
     baseCents: p.baseCents,
@@ -192,99 +227,130 @@ function quoteFor(p: Payable, card: { brand: string; last4: string; funding: Car
     totalCents: p.baseCents + feeCents,
     feePercent: feeCents > 0 ? p.fee.convenienceFeeBp / 100 : null,
     funding: card.funding,
-    card: cardLabel({ cardBrand: card.brand, cardLast4: card.last4 }),
+    card: card.label,
   };
 }
 
-/**
- * Step 1 of paying: the customer has typed a card into Stripe's form (nothing is charged yet).
- * Stripe tells us whether it is a credit or a debit card, so the page can show the fee and the
- * exact total BEFORE they pay.
- */
-export async function quoteCardByLink(ctx: BusinessContext, confirmationTokenId: string): Promise<CardQuote> {
-  return withScope(ctx, linkPermission(ctx), async (s) => {
-    const p = await linkPayable(s);
-    const card = await previewCard(confirmationTokenId);
-    if (!card) throw new ValidationError('Enter your card details again.');
-    return quoteFor(p, card);
-  });
+/** What the customer will pay with a credit or a debit card (shown before they pay). */
+export async function quoteByLink(ctx: BusinessContext, funding: CardFunding): Promise<CardQuote> {
+  return withScope(ctx, linkPermission(ctx), async (s) => quoteFor(await linkPayable(s), { label: funding === 'credit' ? 'Credit card' : 'Debit card', funding }));
 }
 
 export type PayResult =
   | { status: 'succeeded'; message: string }
-  /** The bank wants the customer to approve the payment (3-D Secure): Stripe's script takes over. */
-  | { status: 'requires_action'; clientSecret: string; paymentIntentId: string }
   | { status: 'processing'; message: string }
   | { status: 'failed'; message: string };
 
+export type BillingInput = { firstName: string; lastName: string; address: string; city: string; state: string; zip: string };
+
+export type PayByLinkInput = {
+  /** The one-time token Authorize.net's hosted form gave the browser. */
+  opaque: Opaque;
+  funding: CardFunding;
+  billing: BillingInput;
+  attemptKey: string;
+  /** The total the customer was shown: anything else is refused. */
+  expectedTotalCents: number;
+  ip: string | null;
+};
+
+function cleanBilling(b: BillingInput): BillingInput {
+  const t = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, max);
+  const out = { firstName: t(b.firstName, 50), lastName: t(b.lastName, 50), address: t(b.address, 60), city: t(b.city, 40), state: t(b.state, 40), zip: t(b.zip, 20) };
+  if (!out.firstName || !out.lastName) throw new ValidationError('Enter the cardholder\'s first and last name.');
+  if (!out.address || !out.zip) throw new ValidationError('Enter the card\'s billing address and ZIP code.');
+  return out;
+}
+
 /**
- * Step 2: the customer has seen the total and pressed Pay. Charges the card through Stripe and
- * saves it for later. `expectedTotalCents` is the total they were shown: anything else is refused.
+ * The customer pays on their link: charges the card they typed into Authorize.net's hosted
+ * form, saves it for the balance, and records the payment (a deposit confirms the move).
  */
-export async function payByLink(
-  ctx: BusinessContext,
-  input: { confirmationTokenId: string; attemptKey: string; expectedTotalCents: number; returnPath?: string },
-  now: Date = new Date(),
-): Promise<PayResult> {
+export async function payByLink(ctx: BusinessContext, input: PayByLinkInput, now: Date = new Date()): Promise<PayResult> {
   if (!ATTEMPT_KEY.test(input.attemptKey)) throw new ValidationError('Reload the page and try again.');
+  if (!isOpaque(input.opaque)) throw new ValidationError('Enter your card details again.');
+  const funding = parseFunding(input.funding);
+  const billing = cleanBilling(input.billing);
+  const account = anetAccountFor(ctx.environment);
+  if (!account || cardMode(ctx) !== 'authorizenet') throw new ValidationError('Card payments are not available right now.');
   const done = await withScope(ctx, linkPermission(ctx), async (s) => {
     const p = await linkPayable(s);
-    const card = await previewCard(input.confirmationTokenId);
-    if (!card) throw new ValidationError('Enter your card details again.');
-    const quote = quoteFor(p, card);
+    const quote = quoteFor(p, { label: '', funding });
     if (quote.totalCents !== input.expectedTotalCents) throw new ValidationError('The total has changed. Check the amount and confirm again.');
     const customer = await loadCustomer(s, p.job.customerId);
     const idempotencyKey = `${p.keyPrefix}:${input.attemptKey}`;
-    const outcome = await chargeNewCard({
-      amountCents: quote.totalCents,
-      description: p.description,
-      customerRef: await stripeCustomerFor(s, customer),
-      confirmationTokenId: input.confirmationTokenId,
-      // Cards never leave the page (3-D Secure opens on it); Stripe still wants somewhere to return to.
-      returnUrl: `${siteUrl()}${input.returnPath ?? '/'}`,
-      metadata: metadataFor(s, p, { baseCents: quote.baseCents, feeCents: quote.feeCents, idempotencyKey, source: 'customer_link' }),
-      idempotencyKey: `${s.ctx.business.id}:${s.ctx.environment}:${idempotencyKey}`,
-    });
-    if (outcome.status === 'requires_action' && outcome.clientSecret)
-      return { result: { status: 'requires_action', clientSecret: outcome.clientSecret, paymentIntentId: outcome.id } as PayResult, confirmJobId: null };
-    return settleIntent(s, outcome, now);
+    // The same attempt sent twice (a double tap), or already recorded by the webhook: done.
+    const [already] = await s.db.select().from(payments).where(and(s.where(payments, 'include'), eq(payments.idempotencyKey, idempotencyKey))).limit(1);
+    if (already?.status === 'succeeded') return { result: { status: 'succeeded', message: 'Your payment was received. Thank you!' } as PayResult, confirmJobId: null };
+    const invoiceNumber = anetInvoiceNumber(p);
+    const metadata = metadataFor(s, p, { baseCents: quote.baseCents, feeCents: quote.feeCents, idempotencyKey, source: 'customer_link', funding });
+    let outcome: PaymentOutcome;
+    try {
+      outcome = await chargeToken(account, {
+        amountCents: quote.totalCents,
+        invoiceNumber,
+        description: `${ctx.business.name}: ${p.description}`,
+        metadata,
+        funding,
+        opaque: input.opaque,
+        customer: { id: merchantCustomerId(customer), email: customer.email },
+        billTo: { ...billing, country: 'US' },
+        customerIp: input.ip,
+      });
+    } catch (error) {
+      if (!(error instanceof AnetUnreachableError)) throw error;
+      console.error('Authorize.net payment: no answer:', error.message);
+      const found = await findRecentCharge(account, invoiceNumber, idempotencyKey).catch(() => null);
+      if (!found) throw new ValidationError('We could not get an answer from the card company. Please wait two minutes and reload this page before trying again: if your payment went through, it will show here.');
+      outcome = found;
+    }
+    return settlePayment(s, outcome, now);
   });
   if (done.confirmJobId) await confirmAfterDeposit(ctx, done.confirmJobId, now);
   return done.result;
 }
 
-/**
- * After 3-D Secure: the browser says it is done; we ask Stripe what really happened. The
- * payment must be the one for this link's estimate or invoice.
- */
-export async function finishPayByLink(ctx: BusinessContext, paymentIntentId: string, now: Date = new Date()): Promise<PayResult> {
-  const permission = linkPermission(ctx);
-  const outcome = await loadIntent(paymentIntentId);
-  const subjectId = ctx.link?.subjectId ?? '';
-  if (!outcome || outcome.metadata.sai_business !== ctx.business.id || outcome.metadata.sai_env !== ctx.environment) throw new NotFoundError();
-  if (outcome.metadata.estimate_id !== subjectId && outcome.metadata.invoice_id !== subjectId) throw new NotFoundError();
-  const done = await withScope(ctx, permission, (s) => settleIntent(s, outcome, now));
-  if (done.confirmJobId) await confirmAfterDeposit(ctx, done.confirmJobId, now);
-  return done.result;
-}
-
-// ---------------------------------------------------------------- recording what Stripe did
+// ---------------------------------------------------------------- recording what Authorize.net did
 
 type Settled = { result: PayResult; confirmJobId: string | null };
 
 const cents = (text: string | undefined): number => (/^\d{1,10}$/.test(text ?? '') ? Number(text) : 0);
 
+/** Saves the card a payment was made with, so the balance can be charged later. Best effort. */
+async function keepCard(s: Scope, customerId: string, outcome: PaymentOutcome): Promise<boolean> {
+  try {
+    const funding = outcome.card?.funding ?? 'unknown';
+    let saved: { customerProfileId: string; paymentProfileId: string; card: NonNullable<PaymentOutcome['card']> } | null = null;
+    if (outcome.customerRef && outcome.paymentMethodRef) {
+      const card = await paymentProfileCard(outcome.account, outcome.customerRef, outcome.paymentMethodRef, funding);
+      if (card) saved = { customerProfileId: outcome.customerRef, paymentProfileId: outcome.paymentMethodRef, card };
+    } else {
+      const customer = await loadCustomer(s, customerId);
+      saved = await saveCardFromTransaction(outcome.account, { transId: outcome.id, customerProfileId: await anetProfileFor(s, customerId), merchantCustomerId: merchantCustomerId(customer), email: customer.email, funding });
+    }
+    if (!saved) return false;
+    // The name and billing address the customer typed on the page, when Authorize.net's copy has none.
+    const card = { ...saved.card, cardholderName: saved.card.cardholderName ?? outcome.card?.cardholderName ?? null, billingAddress: saved.card.billingAddress ?? outcome.card?.billingAddress ?? null };
+    await saveCard(s, customerId, { provider: 'authorizenet', customerRef: saved.customerProfileId, paymentMethodRef: saved.paymentProfileId, card });
+    return true;
+  } catch (error) {
+    if (!(error instanceof AnetUnreachableError)) throw error;
+    console.error('Authorize.net: the card could not be saved:', error.message);
+    return false;
+  }
+}
+
 /**
- * Writes a finished Stripe payment into our records: the payment row, the deposit on the
+ * Writes a finished Authorize.net payment into our records: the payment row, the deposit on the
  * estimate or the credit on the invoice, the card on file, the receipt. Called from the
- * customer's page, after 3-D Secure, and by the webhook; whichever comes first does the work
- * and the others find it done (one payment row per attempt, guaranteed by its key).
+ * customer's page and by the webhook; whichever comes first does the work and the other finds
+ * it done (one payment row per attempt, guaranteed by its key).
  */
-export async function settleIntent(s: Scope, outcome: IntentOutcome, now: Date = new Date()): Promise<Settled> {
+export async function settlePayment(s: Scope, outcome: PaymentOutcome, now: Date = new Date()): Promise<Settled> {
   const m = outcome.metadata;
   if (m.sai_business !== s.ctx.business.id || m.sai_env !== s.ctx.environment || m.sai_module !== 'hhmc') throw new NotFoundError();
-  if (outcome.status === 'processing' || outcome.status === 'requires_action')
-    return { result: { status: 'processing', message: 'Your payment is still being processed. We will email your receipt as soon as it is complete.' }, confirmJobId: null };
+  if (outcome.status === 'held')
+    return { result: { status: 'processing', message: 'Your payment is being reviewed by the card company. We will email your receipt as soon as it is approved.' }, confirmJobId: null };
   if (!m.idempotency_key || !isUuid(m.job_id ?? '')) throw new NotFoundError();
   // The job's lock first, then the invoice's: the same order as everything else that touches them.
   await takeLock(s, `hhmc-estimates:${m.job_id}`);
@@ -312,8 +378,8 @@ export async function settleIntent(s: Scope, outcome: IntentOutcome, now: Date =
   if (!created) return { result: { status: 'succeeded', message: thanks }, confirmJobId: null };
 
   const note = (body: string) => createRecord(s, noteEntity, { jobId: m.job_id, kind: 'note', body, authorName: 'System' });
-  if (isUuid(m.customer_id ?? '') && outcome.card && outcome.customerRef && outcome.paymentMethodRef)
-    await saveCard(s, m.customer_id, { provider: 'stripe', customerRef: outcome.customerRef, paymentMethodRef: outcome.paymentMethodRef, card: outcome.card });
+  if (isUuid(m.customer_id ?? '') && !(await keepCard(s, m.customer_id, outcome)))
+    await note(`The card used for ${money(payment.amountCents)} could not be saved with Authorize.net, so "Charge remaining balance" is not available. Send the customer the payment link for the balance.`);
 
   if (m.kind === 'deposit') {
     const estimate = await loadEstimate(s, m.estimate_id);
@@ -346,10 +412,11 @@ export type BalanceCharge = {
   funding: CardFunding;
 };
 
-async function fundingOf(s: Scope, card: { provider: string; stripePaymentMethodId: string }): Promise<CardFunding> {
+function fundingOf(card: { provider: string; funding: CardFunding }): CardFunding {
   // The stand-in card of a site without a card processor counts as a credit card.
-  if (card.provider !== 'stripe' || providerFor(s.ctx.environment).name !== 'stripe') return 'credit';
-  return (await savedCard(card.stripePaymentMethodId))?.funding ?? 'unknown';
+  if (card.provider === 'mock') return 'credit';
+  // What the customer said when they paid with it (Authorize.net does not tell us).
+  return card.funding;
 }
 
 async function balanceChargeFor(s: Scope, invoice: typeof hhmcInvoices.$inferSelect): Promise<{ quote: BalanceCharge; card: NonNullable<Awaited<ReturnType<typeof cardOnFile>>> } | null> {
@@ -357,7 +424,7 @@ async function balanceChargeFor(s: Scope, invoice: typeof hhmcInvoices.$inferSel
   const baseCents = balanceOf(invoice);
   if (!card || baseCents <= 0) return null;
   if (card.provider !== providerFor(s.ctx.environment).name) return null;
-  const funding = await fundingOf(s, card);
+  const funding = fundingOf(card);
   const feeCents = cardFeeFor(baseCents, invoice, funding);
   return { card, quote: { card: cardLabel(card), baseCents, feeCents, totalCents: baseCents + feeCents, feePercent: feeCents > 0 ? invoice.convenienceFeeBp / 100 : null, funding } };
 }
@@ -377,8 +444,8 @@ export async function balanceChargePreview(ctx: BusinessContext, invoiceId: stri
     });
   } catch (error) {
     if (error instanceof NotFoundError || error instanceof ForbiddenError) return { quote: null, error: null };
-    console.error('Could not read the saved card from Stripe:', error instanceof Error ? error.message : error);
-    return { quote: null, error: 'The saved card could not be checked with Stripe just now. Reload the page to try again.' };
+    console.error('Could not prepare the balance charge:', error instanceof Error ? error.message : error);
+    return { quote: null, error: 'The saved card could not be checked just now. Reload the page to try again.' };
   }
 }
 
@@ -417,11 +484,13 @@ export async function chargeBalance(
       idempotencyKey,
       customerId: invoice.customerId,
       method: 'card',
-      paymentMethodToken: card.stripePaymentMethodId,
-      providerCustomerRef: card.stripeCustomerId,
+      paymentMethodToken: card.paymentRef ?? card.stripePaymentMethodId ?? undefined,
+      providerCustomerRef: card.customerRef ?? card.stripeCustomerId ?? undefined,
+      invoiceNumber: anetInvoiceNumber(p),
+      funding: quote.funding,
       offSession: true,
       savedCard: { brand: brandLabel(card.cardBrand), last4: card.cardLast4 },
-      metadata: metadataFor(s, p, { baseCents: quote.baseCents, feeCents: quote.feeCents, idempotencyKey, source: 'saved_card' }),
+      metadata: metadataFor(s, p, { baseCents: quote.baseCents, feeCents: quote.feeCents, idempotencyKey, source: 'saved_card', funding: quote.funding }),
       subjectType: invoiceEntity.key,
       subjectId: invoice.id,
     });
@@ -443,6 +512,53 @@ export async function chargeBalance(
     subjectId: invoiceId,
   });
   return { ok: false, message: `The card was not charged. ${done.reason} The invoice is still open: send the payment link so the customer can pay another way.` };
+}
+
+/** The card on file a customer may use on their invoice link: its label and the total, or null. */
+export async function savedCardForLink(ctx: BusinessContext): Promise<BalanceCharge | null> {
+  if (ctx.link?.purpose !== PURPOSE.invoice || cardMode(ctx) === 'off') return null;
+  return withScope(ctx, P.customerInvoice, async (s) => {
+    const invoice = await loadInvoice(s, ctx.link!.subjectId);
+    if (invoice.status !== 'sent' && invoice.status !== 'partially_paid') return null;
+    return (await balanceChargeFor(s, invoice))?.quote ?? null;
+  });
+}
+
+/** The customer pays their invoice with the card they saved when paying the deposit. */
+export async function paySavedCardByLink(ctx: BusinessContext, input: { attemptKey: string; expectedTotalCents: number }, now: Date = new Date()): Promise<PayResult> {
+  if (ctx.link?.purpose !== PURPOSE.invoice) throw new NotFoundError();
+  if (!ATTEMPT_KEY.test(input.attemptKey)) throw new ValidationError('Reload the page and try again.');
+  return withScope(ctx, P.customerInvoice, async (s) => {
+    const p = await linkPayable(s);
+    const invoice = p.invoice!;
+    await takeLock(s, `hhmc-estimates:${p.job.id}`);
+    const charge = await balanceChargeFor(s, invoice);
+    if (!charge) throw new ValidationError('There is no card on file. Enter a card instead.');
+    const { quote, card } = charge;
+    if (quote.totalCents !== input.expectedTotalCents) throw new ValidationError('The total has changed. Check the amount and confirm again.');
+    const idempotencyKey = `${p.keyPrefix}:${input.attemptKey}`;
+    const [already] = await s.db.select().from(payments).where(and(s.where(payments, 'include'), eq(payments.idempotencyKey, idempotencyKey))).limit(1);
+    if (already?.status === 'succeeded') return { status: 'succeeded', message: 'Thank you! Your payment was received.' };
+    const payment = await takePayment(s, {
+      amountCents: quote.totalCents,
+      feeCents: quote.feeCents,
+      description: `${p.description}${quote.feeCents ? `, incl. credit card fee ${money(quote.feeCents)}` : ''} · card on file, paid by the customer`,
+      idempotencyKey,
+      customerId: invoice.customerId,
+      method: 'card',
+      paymentMethodToken: card.paymentRef ?? card.stripePaymentMethodId ?? undefined,
+      providerCustomerRef: card.customerRef ?? card.stripeCustomerId ?? undefined,
+      invoiceNumber: anetInvoiceNumber(p),
+      funding: quote.funding,
+      savedCard: { brand: brandLabel(card.cardBrand), last4: card.cardLast4 },
+      metadata: metadataFor(s, p, { baseCents: quote.baseCents, feeCents: quote.feeCents, idempotencyKey, source: 'customer_saved_card', funding: quote.funding }),
+      subjectType: invoiceEntity.key,
+      subjectId: invoice.id,
+    });
+    if (payment.status !== 'succeeded') return { status: 'failed', message: `${payment.failureReason ?? 'The card was declined.'} Please enter another card.` };
+    await creditInvoice(s, invoice, payment, quote.baseCents, now);
+    return { status: 'succeeded', message: 'Thank you! Your payment was received. A receipt is on its way.' };
+  });
 }
 
 /** Tells the managers by email (the company address in Settings, and whoever is acting). Best effort. */
@@ -527,7 +643,7 @@ async function applyRefund(s: Scope, payment: typeof payments.$inferSelect, amou
     }
   }
   const full = payment.refundedCents + amountCents >= payment.amountCents;
-  const how = payment.provider === 'stripe' ? `to ${cardLabel(payment)} through Stripe` : payment.provider === 'manual' ? '(recorded only: return the money the way it was paid)' : '(test card)';
+  const how = payment.provider === 'authorizenet' ? `to ${cardLabel(payment)} through Authorize.net` : payment.provider === 'manual' ? '(recorded only: return the money the way it was paid)' : '(test card)';
   await createRecord(system, noteEntity, {
     jobId: subject.jobId,
     kind: 'note',
@@ -538,7 +654,7 @@ async function applyRefund(s: Scope, payment: typeof payments.$inferSelect, amou
 
 /**
  * Refund a payment in full or in part (managers only), with a reason. A card payment taken
- * through Stripe is refunded through Stripe to the same card; cash, check and Shopify payments
+ * through Authorize.net goes back to the same card (voided, if it has not settled yet); cash, check and Shopify payments
  * are only recorded as refunded (the money goes back the way it came).
  */
 export async function refundJobPayment(
@@ -586,64 +702,38 @@ export async function refundJobPayment(
     });
     if (refund.status !== 'succeeded') return { ok: false as const, message: `The refund did not go through. ${refund.reason.split('FAILED: ')[1] ?? ''}`.trim() };
     await applyRefund(s, payment, amountCents, reason, ctx.actor.name, now);
-    return { ok: true as const, message: `Refunded ${money(amountCents)}${payment.provider === 'stripe' ? ' to the card. It usually reaches the customer in 5 to 10 days.' : '.'}` };
+    if (refund.providerRef?.startsWith('void:'))
+      return { ok: true as const, message: `Cancelled (voided) ${money(amountCents)} before it settled: the customer's card is not charged at all.` };
+    return { ok: true as const, message: `Refunded ${money(amountCents)}${payment.provider === 'authorizenet' ? ' to the card. It usually reaches the customer in 5 to 10 days.' : '.'}` };
   });
 }
 
-// ---------------------------------------------------------------- the Stripe webhook
+// ---------------------------------------------------------------- the Authorize.net webhook
 
 /**
- * What Stripe tells our webhook (src/app/api/stripe/webhook), already checked and reduced by the
- * core. Every branch is safe to run twice.
+ * What Authorize.net tells our webhook (src/app/api/authorizenet/webhook), already checked and
+ * read back by the core. Every branch is safe to run twice.
  */
 export async function handlePaymentEvent(ctx: BusinessContext, event: ProviderEvent, now: Date = new Date()): Promise<string> {
-  if ('intent' in event) {
-    if (event.intent.metadata.sai_module !== 'hhmc') return 'not an HHMC payment';
-    const done = await withScope(ctx, CORE.paymentsWrite, (s) => settleIntent(s, event.intent, now));
+  if ('payment' in event) {
+    if (event.payment.metadata.sai_module !== 'hhmc') return 'not an HHMC payment';
+    const done = await withScope(ctx, CORE.paymentsWrite, (s) => settlePayment(s, event.payment, now));
     if (done.confirmJobId) await confirmAfterDeposit(ctx, done.confirmJobId, now);
     return `payment ${done.result.status}`;
   }
-  if (event.kind === 'refunded') {
-    return withScope(ctx, CORE.paymentsWrite, async (s) => {
-      const known = await paymentByProviderRef(s, event.paymentIntentId);
-      if (!known) return 'refund for a payment we do not have';
-      const subject = await jobOfPayment(s, known);
-      if (subject) await takeLock(s, `hhmc-estimates:${subject.jobId}`);
-      let before = known;
-      const added = await recordProviderRefunds(s, known.id, event.refunds);
-      for (const refund of added) {
-        await applyRefund(s, before, refund.amountCents, refund.reason || 'Refunded in the Stripe dashboard', 'Stripe', now);
-        before = { ...before, refundedCents: before.refundedCents + refund.amountCents };
-      }
-      return added.length ? `recorded ${added.length} refund${added.length === 1 ? '' : 's'}` : 'refunds already recorded';
-    });
-  }
-  // A dispute (chargeback): flag the payment, leave a note on the job, tell the managers once.
-  const alert = await withScope(ctx, CORE.paymentsWrite, async (s) => {
-    const payment = await paymentByProviderRef(s, event.paymentIntentId);
-    if (!payment) return null;
-    const first = payment.disputeStatus === null;
-    if (payment.disputeStatus === event.status) return null;
-    await recordDispute(s, payment.id, event.status);
-    const subject = await jobOfPayment(s, payment);
-    if (!subject) return null;
-    const job = await loadJob(s, subject.jobId);
-    await createRecord(s, noteEntity, {
-      jobId: job.id,
-      kind: 'note',
-      body: `The customer's bank ${first ? 'opened a dispute on' : 'updated the dispute on'} the card payment of ${money(payment.amountCents)} (${cardLabel(payment)}): ${event.reason.replace(/_/g, ' ')}, now "${event.status.replace(/_/g, ' ')}". Answer it in the Stripe dashboard.`,
-      authorName: 'Stripe',
-    });
-    return first ? { jobNumber: job.jobNumber, jobId: job.id, amount: money(payment.amountCents), paymentId: payment.id } : null;
+  return withScope(ctx, CORE.paymentsWrite, async (s) => {
+    const known = await paymentByProviderRef(s, event.paymentRef);
+    if (!known) return 'refund for a payment we do not have';
+    const subject = await jobOfPayment(s, known);
+    if (subject) await takeLock(s, `hhmc-estimates:${subject.jobId}`);
+    let before = known;
+    const added = await recordProviderRefunds(s, known.id, event.refunds);
+    for (const refund of added) {
+      await applyRefund(s, before, refund.amountCents, refund.reason || 'Refunded in Authorize.net', 'Authorize.net', now);
+      before = { ...before, refundedCents: before.refundedCents + refund.amountCents };
+    }
+    return added.length ? `recorded ${added.length} refund${added.length === 1 ? '' : 's'}` : 'refunds already recorded';
   });
-  if (alert)
-    await notifyManagers(ctx, {
-      subject: `Payment dispute on ${alert.jobNumber}`,
-      body: `A customer's bank has disputed a card payment of ${alert.amount} on ${alert.jobNumber} (${event.reason.replace(/_/g, ' ')}).\n\nStripe holds the money until it is settled. Answer the dispute in the Stripe dashboard before its deadline.\n\n${siteUrl()}/console/${ctx.business.slug}/${ctx.environment}/app/jobs/${alert.jobId}`,
-      subjectType: 'core.payment',
-      subjectId: alert.paymentId,
-    });
-  return `dispute ${event.status}`;
 }
 
 // ---------------------------------------------------------------- the customer's receipt
@@ -661,4 +751,33 @@ export async function receiptByLink(ctx: BusinessContext): Promise<ReceiptLine[]
       .orderBy(payments.createdAt);
     return rows.map((p) => ({ id: p.id, paidAt: p.paidAt, amountCents: p.amountCents, feeCents: p.feeCents, refundedCents: p.refundedCents, card: p.cardLast4 ? cardLabel(p) : null, method: p.method }));
   });
+}
+
+// ---------------------------------------------------------------- the daily reconciliation
+
+/**
+ * Yesterday's card payments against what Authorize.net settled (core/payments/reconcile.ts);
+ * the managers are emailed when something does not match. Once a day: a day already checked is skipped.
+ */
+export async function reconcilePaymentsInScope(s: Scope, now: Date = new Date()): Promise<string> {
+  const day = previousDay(now);
+  const result = await reconcileDay(s, day);
+  if (result.status === 'mismatch' || result.status === 'failed') {
+    const lines = result.mismatches.slice(0, 20).map((m) => `- ${m.kind.replace('_', ' ')}: ${m.invoiceNumber ?? ''} transaction ${m.transId ?? '—'}: ours ${m.oursCents === null ? '—' : money(m.oursCents)}, Authorize.net ${m.theirsCents === null ? '—' : money(m.theirsCents)}. ${m.note}`);
+    await notifyManagers(s.ctx, {
+      subject: result.status === 'failed' ? `Payment check for ${day} could not run` : `Payments to check: ${result.mismatches.length} mismatch${result.mismatches.length === 1 ? '' : 'es'} on ${day}`,
+      body: `${result.status === 'failed' ? 'The daily check of card payments against Authorize.net could not reach Authorize.net. It will be retried tomorrow.' : `The daily check of card payments against what Authorize.net settled on ${day} found:`}\n\n${lines.join('\n')}\n\n${siteUrl()}/console/${s.ctx.business.slug}/${s.ctx.environment}/app/payment-methods`,
+      subjectType: 'core.payment',
+      subjectId: s.ctx.business.id,
+    });
+  }
+  return `${day}: ${result.status}, ${result.matched}/${result.settled} matched, ${result.mismatches.length} mismatches`;
+}
+
+export type ReconciliationRow = Awaited<ReturnType<typeof recentReconciliations>>[number];
+
+/** The last two weeks of checks, for Data › Payment methods (managers). */
+export async function reconciliationsFor(ctx: BusinessContext): Promise<ReconciliationRow[]> {
+  if (ctx.link) throw new ForbiddenError(P.paymentMethodsRead);
+  return withScope(ctx, P.paymentMethodsRead, (s) => recentReconciliations({ ...s, ctx: { ...s.ctx, permissions: new Set([...s.ctx.permissions, CORE.paymentsRead]) } }));
 }

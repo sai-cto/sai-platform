@@ -1,22 +1,22 @@
 /**
- * Cards on file. The card is held by Stripe; a row here has only what Stripe tells us about it
- * (brand, last four digits, expiry, the name and billing address the customer gave) and
- * Stripe's ids for the customer and the card, which a later charge is made with. Never a card
- * number, never a security code.
+ * Cards on file. The card is held by Authorize.net as a customer payment profile (CIM); a row
+ * here has only what Authorize.net tells us about it (brand, last four digits, expiry, the name
+ * and billing address the customer gave), whether the customer said it is a credit or debit card,
+ * and Authorize.net's profile ids, which a later charge is made with. Never a card number, never
+ * a security code. Rows from the Stripe days stay for the record and are never charged.
  *
  * - Everyone who can see a job sees one line: "Card on file: Visa •••• 4242".
  * - Managers (P.paymentMethodsRead) get the list under Data › Payment methods. The details are
  *   hidden until they press "Show payment details", and every such look is written to the
  *   activity log with who and when.
  */
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 import { logCardReveal } from '@/core/payments/payments';
 import { customers } from '@/core/db/schema/tenant';
 import { withScope, type Scope } from '@/core/db/scope';
 import { ForbiddenError, NotFoundError } from '@/core/errors';
 import { isUuid } from '@/core/ids';
 import type { CardSummary } from '@/core/payments/provider';
-import { createStripeCustomer } from '@/core/payments/stripe-gateway';
 import { MOCK_DECLINED_TOKEN } from '@/core/payments/mock-provider';
 import { customerName } from '@/core/records/core-entities';
 import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
@@ -39,13 +39,13 @@ export function cardLabel(card: { cardBrand: string | null; cardLast4: string | 
   return `${brandLabel(card.cardBrand)} •••• ${card.cardLast4 ?? '????'}`;
 }
 
-/** The card a "Charge remaining balance" would use: the one saved last. */
+/** The card a "Charge remaining balance" would use: the one saved last (never an old Stripe card). */
 export async function cardOnFile(s: Scope, customerId: string): Promise<SavedCard | null> {
   if (!isUuid(customerId)) return null;
   const [row] = await s.db
     .select()
     .from(hhmcPaymentMethods)
-    .where(and(s.where(hhmcPaymentMethods), eq(hhmcPaymentMethods.customerId, customerId)))
+    .where(and(s.where(hhmcPaymentMethods), eq(hhmcPaymentMethods.customerId, customerId), ne(hhmcPaymentMethods.provider, 'stripe')))
     .orderBy(desc(hhmcPaymentMethods.isDefault), desc(hhmcPaymentMethods.createdAt))
     .limit(1);
   return row ?? null;
@@ -76,7 +76,7 @@ export function mockCard(token: string | undefined): { provider: 'mock'; custome
 export async function saveCard(
   s: Scope,
   customerId: string,
-  input: { provider: 'stripe' | 'mock'; customerRef: string; paymentMethodRef: string; card: CardSummary },
+  input: { provider: 'authorizenet' | 'mock'; customerRef: string; paymentMethodRef: string; card: CardSummary },
 ): Promise<SavedCard> {
   const { card } = input;
   const existing = await s.db
@@ -95,9 +95,10 @@ export async function saveCard(
     cardLast4: card.last4,
     expMonth: card.expMonth,
     expYear: card.expYear,
+    funding: card.funding,
     isDefault: true,
   };
-  const same = existing.find((row) => row.stripePaymentMethodId === input.paymentMethodRef);
+  const same = existing.find((row) => row.provider === input.provider && row.paymentRef === input.paymentMethodRef);
   for (const row of existing) {
     if (row === same || row.archivedAt) continue;
     const sameCard = row.cardBrand === values.cardBrand && row.cardLast4 === values.cardLast4 && row.expMonth === values.expMonth && row.expYear === values.expYear;
@@ -109,27 +110,26 @@ export async function saveCard(
   return createRecord(s, paymentMethodEntity, {
     customerId,
     provider: input.provider,
-    stripeCustomerId: input.customerRef,
-    stripePaymentMethodId: input.paymentMethodRef,
+    customerRef: input.customerRef,
+    paymentRef: input.paymentMethodRef,
     ...values,
   });
 }
 
-/** The Stripe Customer this customer's cards are saved under: the one already used, or a new one. */
-export async function stripeCustomerFor(s: Scope, customer: typeof customers.$inferSelect): Promise<string> {
+/** The Authorize.net customer profile this customer's cards are saved under, if there is one yet. */
+export async function anetProfileFor(s: Scope, customerId: string): Promise<string | null> {
   const [known] = await s.db
-    .select({ ref: hhmcPaymentMethods.stripeCustomerId })
+    .select({ ref: hhmcPaymentMethods.customerRef })
     .from(hhmcPaymentMethods)
-    .where(and(s.where(hhmcPaymentMethods, 'include'), eq(hhmcPaymentMethods.customerId, customer.id), eq(hhmcPaymentMethods.provider, 'stripe')))
+    .where(and(s.where(hhmcPaymentMethods, 'include'), eq(hhmcPaymentMethods.customerId, customerId), eq(hhmcPaymentMethods.provider, 'authorizenet'), isNotNull(hhmcPaymentMethods.customerRef)))
     .orderBy(desc(hhmcPaymentMethods.createdAt))
     .limit(1);
-  if (known) return known.ref;
-  return createStripeCustomer({
-    name: customerName(customer),
-    email: customer.email,
-    metadata: { sai_business: s.ctx.business.id, business: s.ctx.business.code, sai_env: s.ctx.environment, customer_id: customer.id },
-    idempotencyKey: `sai-customer:${s.ctx.business.id}:${s.ctx.environment}:${customer.id}`,
-  });
+  return known?.ref ?? null;
+}
+
+/** Authorize.net's merchant customer id for a customer (20 characters at most): stable, not personal. */
+export function merchantCustomerId(customer: Pick<typeof customers.$inferSelect, 'id'>): string {
+  return `c${customer.id.replace(/-/g, '').slice(0, 19)}`;
 }
 
 // ---------------------------------------------------------------- managers: Data › Payment methods
@@ -154,8 +154,12 @@ export type CardDetails = {
   brand: string;
   last4: string;
   expiry: string;
-  stripeCustomerId: string;
-  stripePaymentMethodId: string;
+  funding: string;
+  processor: string;
+  /** Authorize.net customer profile id (or the old Stripe customer id). */
+  customerRef: string | null;
+  /** Authorize.net payment profile id (or the old Stripe payment method id). */
+  paymentRef: string | null;
 };
 
 /** "Show payment details": returns them and logs who looked, at what, and when. Managers only. */
@@ -173,8 +177,10 @@ export async function revealSavedCard(ctx: BusinessContext, id: string): Promise
       brand: brandLabel(row.cardBrand),
       last4: row.cardLast4,
       expiry: `${String(row.expMonth).padStart(2, '0')}/${row.expYear}`,
-      stripeCustomerId: row.stripeCustomerId,
-      stripePaymentMethodId: row.stripePaymentMethodId,
+      funding: row.funding === 'unknown' ? 'Not stated' : row.funding.charAt(0).toUpperCase() + row.funding.slice(1),
+      processor: row.provider === 'authorizenet' ? 'Authorize.net' : row.provider === 'stripe' ? 'Stripe (no longer connected)' : 'Test card',
+      customerRef: row.customerRef ?? row.stripeCustomerId,
+      paymentRef: row.paymentRef ?? row.stripePaymentMethodId,
     };
   });
 }

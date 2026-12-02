@@ -406,7 +406,7 @@ export async function recordInvoicePayment(
 
 /**
  * The customer pays the balance from the emailed link with a TEST card (no card processor
- * connected). With Stripe connected they pay through Stripe's card form (card-payments.ts).
+ * connected). With Authorize.net connected they pay through its hosted card form (card-payments.ts).
  */
 export async function payInvoiceByLink(ctx: BusinessContext, input: { cardToken?: string; attemptKey: string }, now: Date = new Date()) {
   const invoiceId = ctx.link?.subjectId ?? '';
