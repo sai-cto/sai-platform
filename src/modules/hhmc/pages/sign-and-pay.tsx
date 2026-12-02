@@ -57,7 +57,8 @@ const btn = 'inline-flex min-h-11 w-full items-center justify-center rounded-md 
 export function SignAndPay(p: CardFormProps) {
   const router = useRouter();
   const id = useId();
-  const [attemptKey, setAttemptKey] = useState('');
+  // One key per attempt: a double tap sends the same key, so the card is charged once.
+  const [attemptKey, setAttemptKey] = useState(() => crypto.randomUUID());
   const [consent, setConsent] = useState(false);
   const [initials, setInitials] = useState<Record<string, string>>({});
   const [name, setName] = useState('');
@@ -72,7 +73,6 @@ export function SignAndPay(p: CardFormProps) {
   const [done, setDone] = useState('');
   const acceptButton = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => setAttemptKey(crypto.randomUUID()), []);
 
   // Authorize.net's script binds to the button with class "AcceptUI" when it loads.
   const anet = p.mode === 'authorizenet' ? p.anet : null;

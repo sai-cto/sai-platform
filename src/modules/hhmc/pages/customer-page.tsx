@@ -7,7 +7,6 @@
  * confirmation, the receipt and the signed copy to download.
  * Invoice link: the invoice, then pay with a new card or the card on file.
  */
-import Link from 'next/link';
 import { TERMS_PDF_LINK_NAME } from '../services/terms-pdf';
 import type { ReactNode } from 'react';
 import { NotFoundError } from '@/core/errors';

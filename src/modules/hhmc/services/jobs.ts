@@ -32,6 +32,7 @@ import { loadSettings } from '../settings';
 import { pageOf } from './paging';
 import { cancelQueued } from './automations';
 import { releaseAppointments } from './booking';
+import { contactMatch } from './contact-search';
 import { isTruckLine, sameName } from './builder';
 import { loadCustomer, loadJob, loadLead, money, trucksOf } from './common';
 import { optionalText, parse, requiredId } from './input';
@@ -111,11 +112,7 @@ export async function listJobs(ctx: BusinessContext, filters: JobFilters = {}) {
                 .where(
                   and(
                     s.where(customers, 'include'),
-                    or(
-                      ilike(sql`${customers.firstName} || ' ' || ${customers.lastName}`, pattern),
-                      ilike(customers.email, pattern),
-                      ilike(customers.phone, pattern),
-                    ),
+                    contactMatch(customers, term),
                   ),
                 ),
             ),

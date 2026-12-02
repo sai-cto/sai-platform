@@ -25,6 +25,7 @@ import {
 } from '../rules';
 import { hhmcJobs, hhmcLeads, LEAD_SOURCES, type LeadStatus } from '../schema';
 import { cancelQueued, enqueue } from './automations';
+import { contactMatch } from './contact-search';
 import { loadLead } from './common';
 import { optionalText, parse } from './input';
 import { pageOf } from './paging';
@@ -85,9 +86,7 @@ export async function listLeads(ctx: BusinessContext, filters: LeadFilters = {})
       pattern
         ? or(
             ilike(hhmcLeads.leadNumber, pattern),
-            ilike(sql`${hhmcLeads.firstName} || ' ' || ${hhmcLeads.lastName}`, pattern),
-            ilike(hhmcLeads.email, pattern),
-            ilike(hhmcLeads.phone, pattern),
+            contactMatch(hhmcLeads, term),
           )
         : undefined,
     );
