@@ -478,3 +478,21 @@ No new dependencies.
 | FB2-10 | **Deferred: Google review alerts and a ratings graph.** Needs the Google Business Profile API (a separate Google product with its own access request and quota approval; the owner of the Hired Hands listing must verify and grant access) and a daily job storing ratings. Ongoing cost and owner action, so it waits for approval. | Rule: ask before any new Google product. |
 
 No new dependencies.
+
+
+## HHMC payments move to Authorize.net; one-page customer link; NY e-sign (1 Dec 2026)
+
+| # | Decision | Why |
+|---|---|---|
+| ANET-1 | **Authorize.net replaces Stripe.** Stripe code, settings, npm package and secrets are removed; payments taken through Stripe stay on record, read-only (a refund of one is refused with "refund it in the Stripe dashboard"). | Hired Hands' merchant account is Authorize.net (Movegistics uses it too). |
+| ANET-2 | **Two accounts, never mixed.** Test mode always uses the Authorize.net sandbox. Live mode uses the real account only when `AUTHORIZENET_LIVE_ENABLED=true` and live keys exist; until then it uses the sandbox. | No path from test mode to real money; going live is one deliberate, approved switch. |
+| ANET-3 | **Card numbers never touch our servers**: Authorize.net's hosted form (AcceptUI) returns a one-time token. We store name, billing address, brand, last 4, expiry, credit/debit and the customer/payment profile ids only. | PCI scope stays at SAQ A. |
+| ANET-4 | **Credit vs debit is the customer's choice on the page** and the 4% fee follows it. | Authorize.net does not report card type. Limitation: a customer could pick "debit" for a credit card. |
+| ANET-5 | **No idempotency key at Authorize.net**, so: a lock plus our key per attempt, Authorize.net's 2-minute duplicate window, and after a lost answer a search of unsettled transactions for our key before reporting a failure. | A double tap or a timeout must never charge twice. |
+| ANET-6 | **Refunds: void before settlement (whole payment only), refund after.** A partial refund before settlement is refused with an explanation. | That is how Authorize.net works; a void costs nothing and never reaches the card statement. |
+| ANET-7 | **Our numbers on every transaction**: invoice number `<job>/<estimate or invoice>`, a description, and merchant-defined fields (business, mode, job, estimate/invoice, customer, fee, card type, attempt key). Transactions without our fields are ignored (webhook "not ours", skipped by reconciliation). | The account is shared with Movegistics. |
+| ANET-8 | **Webhook**: HMAC-SHA512 with the Signature Key, one row per notification id, the transaction read back from Authorize.net (the notification is only a pointer). **Daily reconciliation** of settled batches, mismatches kept and emailed to managers. | Authorize.net has no signed payload content; reading back is the source of truth. |
+| ANET-9 | **E-sign record** per signed estimate: consent (versioned text), initials per clause with the clause's fingerprint, intent statement, typed name, IP, browser, time, estimate number/version, T&C version and PDF fingerprint, document fingerprint, record fingerprint chained to the previous one, and a signed HTML copy with a certificate. **Append-only** at the database (trigger) and in the app (`appendOnly` on the entity); test-mode records may be deleted by "Reset test data". The pilot copy (laptop → website) never copies or replaces them. | ESRA / E-SIGN evidence; see `docs/legal/esignature-compliance.md`. |
+| ANET-10 | **NEEDS JAI REVIEW: the 4% credit-card fee stays on as asked**, but NYSDOT's 27 Feb 2024 policy and NY GBL §518 likely restrict it for NY moves. Top item for the lawyer before live customers pay it. | Reported, not decided by us. |
+
+No new dependencies (one removed: `stripe`).
