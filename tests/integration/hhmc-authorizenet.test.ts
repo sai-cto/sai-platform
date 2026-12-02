@@ -62,7 +62,6 @@ const invoiceNow = (ctx: BusinessContext, id: string) => one(ctx, async (s) => (
 const paymentsOf = (ctx: BusinessContext, subjectId: string) => one(ctx, (s) => s.db.select().from(payments).where(and(s.where(payments), eq(payments.subjectId, subjectId))).orderBy(payments.createdAt));
 const notesOf = (ctx: BusinessContext, jobId: string) => one(ctx, async (s) => (await s.db.select().from(hhmcNotes).where(and(s.where(hhmcNotes), eq(hhmcNotes.jobId, jobId)))).map((n) => n.body).join('\n'));
 const refusedAsAppendOnly = (e: unknown) => /append-only|permission denied/.test(String((e as { cause?: Error }).cause?.message ?? (e as Error).message));
-const lastCharge = () => anet.all().filter((t) => t.type === 'charge').at(-1)!;
 
 /** The customer pays on their link with a card typed into the hosted form. */
 async function payOnLink(customer: BusinessContext, card: FakeCard, funding: 'credit' | 'debit' = 'credit') {

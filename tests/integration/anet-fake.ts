@@ -61,6 +61,7 @@ export function installFakeAnet() {
     return code === '1' ? ok(body) : err('E00027', 'The transaction was unsuccessful.', body);
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a fake reading loosely shaped Authorize.net JSON
   function handle(name: string, r: Record<string, any>): unknown {
     calls.push(name);
     switch (name) {
@@ -178,6 +179,7 @@ export function installFakeAnet() {
     const auth = request.merchantAuthentication as { name: string; transactionKey: string };
     if (auth?.name !== FAKE_KEYS.AUTHORIZENET_SANDBOX_API_LOGIN_ID || auth.transactionKey !== FAKE_KEYS.AUTHORIZENET_SANDBOX_TRANSACTION_KEY)
       return { ok: true, status: 200, text: async () => `﻿${JSON.stringify(err('E00007', 'User authentication failed due to invalid authentication values.'))}` };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see handle()
     const answer = handle(name, request as Record<string, any>);
     return { ok: true, status: 200, text: async () => `﻿${JSON.stringify(answer)}` };
   });
