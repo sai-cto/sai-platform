@@ -50,8 +50,10 @@ Both pages are built for a phone first (checked at 375px and 1440px wide).
 
 Every transaction sent to Authorize.net carries our numbers: the **invoice number** field is
 `<work request>/<estimate or invoice>` (for example `J-000123/E-000456`), the description names the
-business and the payment, and merchant-defined fields carry the business, mode, work request,
-estimate or invoice, customer, fee and card type. Charges without our fields (Movegistics, the
+business and the payment and ends with a reference (`[ref …]`). Authorize.net does not return
+custom fields when a transaction is read later, so the reference points at a row in the console
+(`payment_references`, written before the charge) holding the business, mode, work request,
+estimate or invoice, customer, fee and card type. Charges without our reference (Movegistics, the
 Authorize.net website) are ignored by the console.
 
 ## Card fee
@@ -116,7 +118,7 @@ Code: `src/core/payments/authorizenet-api.ts` (keys, the one request function),
 `authorizenet-gateway.ts` (every call to Authorize.net), `authorizenet-provider.ts`, `webhook.ts`,
 `reconcile.ts`; `src/modules/hhmc/services/card-payments.ts`, `services/esign.ts`,
 `pages/sign-and-pay.tsx`, `pages/customer-page.tsx`. Tests: `tests/integration/hhmc-authorizenet.test.ts`
-(against a stand-in for Authorize.net, `anet-fake.ts`). Decisions: `docs/DECISIONS.md` (ANET-1 to ANET-10).
+(against a stand-in for Authorize.net, `anet-fake.ts`). Decisions: `docs/DECISIONS.md` (ANET-1 to ANET-11).
 
 ## Going live (needs the CTO's written approval)
 
