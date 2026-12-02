@@ -96,6 +96,10 @@ export const hhmcLeads = tenantTable(
     bedrooms: text('bedrooms'),
     originAddress: text('origin_address'),
     destinationAddress: text('destination_address'),
+    /** Road miles × 10 and drive time between the two addresses (Google Maps), shown on the lead
+     *  with its map (managers' feedback round 2, #5). Null until looked up. */
+    distanceTenths: integer('distance_tenths'),
+    driveMinutes: integer('drive_minutes'),
     ownerName: text('owner_name'),
     rating: text('rating').$type<Rating>(),
     customerNote: text('customer_note'),

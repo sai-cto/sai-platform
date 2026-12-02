@@ -25,6 +25,20 @@ export function PageHeader({
 }
 
 /** A bordered white panel, optionally with a title bar. */
+/**
+ * Section header colours (feedback, Dec 2026: "way more color"). A tinted header with a coloured
+ * bar on the left; text stays dark on a light tint, so contrast is unchanged (AA and better).
+ */
+const CARD_TONES = {
+  neutral: 'border-l-zinc-400 bg-zinc-50',
+  sky: 'border-l-sky-600 bg-sky-50',
+  amber: 'border-l-amber-500 bg-amber-50',
+  emerald: 'border-l-emerald-600 bg-emerald-50',
+  violet: 'border-l-violet-600 bg-violet-50',
+  rose: 'border-l-rose-600 bg-rose-50',
+} as const;
+export type CardTone = keyof typeof CARD_TONES;
+
 export function Card({
   title,
   description,
@@ -32,6 +46,7 @@ export function Card({
   children,
   className,
   flush,
+  tone = 'neutral',
 }: {
   title?: string;
   description?: ReactNode;
@@ -39,14 +54,15 @@ export function Card({
   children: ReactNode;
   className?: string;
   flush?: boolean;
+  tone?: CardTone;
 }) {
   return (
     <section className={cn('min-w-0 rounded-lg border border-zinc-200 bg-white', className)}>
       {title ? (
-        <header data-card-action className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-4 py-2.5">
+        <header data-card-action className={cn('flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] border-b border-l-4 border-b-zinc-200 px-4 py-2.5', CARD_TONES[tone])}>
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-zinc-900">{title}</h2>
-            {description ? <p className="mt-0.5 text-xs text-zinc-500">{description}</p> : null}
+            <h2 className="text-base font-semibold text-zinc-900">{title}</h2>
+            {description ? <p className="mt-0.5 text-sm text-zinc-600">{description}</p> : null}
           </div>
           {actions}
         </header>

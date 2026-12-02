@@ -87,7 +87,7 @@ function NumLink({ href, value }: { href: string; value: number | null }) {
       {formatNumber(value)}
     </Link>
   ) : (
-    <span className="text-zinc-400 tabular-nums">0</span>
+    <span className="text-zinc-500 tabular-nums">0</span>
   );
 }
 
@@ -98,7 +98,7 @@ function MoneyLink({ href, value }: { href: string; value: number | null }) {
       {formatMoney(value)}
     </Link>
   ) : (
-    <span className="text-zinc-400 tabular-nums">{formatMoney(0)}</span>
+    <span className="text-zinc-500 tabular-nums">{formatMoney(0)}</span>
   );
 }
 
@@ -192,15 +192,33 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
       </div>
 
       {summary.leads ? (
-        <Section title="Leads" className="grid-cols-2 lg:grid-cols-3">
+        <Section title="Leads and new jobs" className="grid-cols-2 lg:grid-cols-4">
           <NumberCard label="Leads created" value={formatNumber(summary.leads.count)} hint="Leads entered in this range" href={listHref('leads')} active={isOpen('leads')} />
+          <NumberCard
+            label="New work requests"
+            value={formatNumber(summary.requests.count)}
+            hint="Unique moves opened in this range: each counts once, however many estimate versions it has"
+            href={listHref('requests')}
+            active={isOpen('requests')}
+          />
           <NumberCard label="Became work requests" value={formatNumber(summary.leads.converted)} hint={`${summary.leads.conversionPercent}% of ${formatNumber(summary.leads.enquiries)} enquiries (leads + work requests opened directly)`} href={listHref('converted')} active={isOpen('converted')} />
           <Stat label="Lead to first estimate" value={hoursText(summary.medianHours)} hint="Median, leads created in this range" />
+          {summary.requests.withoutLead ? (
+            <p className="col-span-full text-sm text-zinc-700" data-testid="leads-vs-requests">
+              {`Why there can be fewer leads than work requests: ${plural(summary.requests.withoutLead, 'work request')} in this range ${summary.requests.withoutLead === 1 ? 'was' : 'were'} opened without a lead (imported from Movegistics or created directly).`}
+            </p>
+          ) : null}
         </Section>
       ) : null}
 
       <Section title="Estimates and jobs">
-        <NumberCard label="Estimates sent" value={formatNumber(summary.estimates.sent)} hint="Sent in this range" href={listHref('sent')} active={isOpen('sent')} />
+        <NumberCard
+          label="Estimates sent"
+          value={formatNumber(summary.estimates.sent)}
+          hint={`Every version sent in this range, for ${plural(summary.estimates.sentJobs, 'work request')}`}
+          href={listHref('sent')}
+          active={isOpen('sent')}
+        />
         <NumberCard label="Viewed" value={formatNumber(summary.estimates.viewed)} hint="Of the estimates sent" href={listHref('viewed')} active={isOpen('viewed')} />
         <NumberCard label="Signed" value={formatNumber(summary.estimates.signed)} hint="Of the estimates sent" href={listHref('signed')} active={isOpen('signed')} />
         <NumberCard

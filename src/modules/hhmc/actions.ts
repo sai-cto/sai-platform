@@ -48,6 +48,7 @@ import {
   payInvoiceByLink,
   recordInvoicePayment,
   removeInvoiceLine,
+  updateInvoiceLine,
   sendInvoice,
   updateInvoiceOptions,
   voidInvoice,
@@ -77,6 +78,8 @@ import {
   updateQuoteLine,
 } from './services/quote';
 import { applyBuilder, lookupMileage, refreshMileage, setMileageByHand } from './services/builder';
+import { teamMemberOrSelf } from './services/team';
+import { leadRouteStops, leadStops, refreshLeadRoute } from './services/lead-route';
 import { createCatalogItem, updateCatalogItem, updateTemplate } from './services/settings';
 import { chargeBalance, finishPayByLink, payByLink, quoteCardByLink, refundJobPayment, type CardQuote } from './services/card-payments';
 import { revealSavedCard, type CardDetails } from './services/saved-cards';
@@ -123,13 +126,19 @@ function leadFields(form: FormData) {
 export async function createLeadAction(slug: string, mode: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
     const lead = await createLead(ctx, leadFields(form));
+    // Miles and map on the lead (#5); best effort, the lead is already saved.
+    await refreshLeadRoute(ctx, lead.id).catch(() => null);
     redirect(`${portalPath(ctx)}/leads/${lead.id}`);
   });
 }
 
 export async function updateLeadAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
-    await updateLead(ctx, id, leadFields(form));
+    const fields = leadFields(form);
+    const before = await leadRouteStops(ctx, id);
+    await updateLead(ctx, id, fields);
+    const changed = before.join('\n') !== leadStops({ originAddress: fields.originAddress ?? null, destinationAddress: fields.destinationAddress ?? null }).join('\n');
+    if (changed) await refreshLeadRoute(ctx, id, { addressesChanged: true }).catch(() => null);
     return 'Saved.';
   });
 }
@@ -143,6 +152,13 @@ export async function disqualifyLeadAction(slug: string, mode: string, id: strin
 
 export async function reopenLeadAction(slug: string, mode: string, id: string) {
   return run(slug, mode, (ctx) => reopenLead(ctx, id));
+}
+
+export async function lookupLeadRouteAction(slug: string, mode: string, id: string) {
+  return run(slug, mode, async (ctx) => {
+    const route = await refreshLeadRoute(ctx, id, { force: true });
+    return route ? `${(route.distanceTenths / 10).toFixed(1)} miles, about ${route.driveMinutes} minutes' drive.` : 'Done.';
+  });
 }
 
 export async function noContactAction(slug: string, mode: string, id: string) {
@@ -163,6 +179,8 @@ export async function convertLeadAction(slug: string, mode: string, id: string, 
         crewSize: text(form, 'crewSize') || 2,
         trucks: text(form, 'trucks') || 1,
         truckIds: all(form, 'truckIds'),
+        // Who the new work request is assigned to (#12); the log records who converted it.
+        ownerName: await teamMemberOrSelf(ctx, text(form, 'ownerName')),
       },
       { confirmNewCustomer: ticked(form, 'confirmNewCustomer') },
     );
@@ -367,6 +385,14 @@ export async function sendEstimateAction(slug: string, mode: string, jobId: stri
   });
 }
 
+/** "Make estimate" with who is sending it (#12). */
+export async function makeEstimateAction(slug: string, mode: string, jobId: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    const e = await sendEstimate(ctx, jobId, new Date(), { sentByName: text(form, 'sentByName') ?? undefined });
+    return `Made ${e.estimateNumber} v${e.version} (sent by ${e.createdByName}). Now press "Email estimate to customer" to send it.`;
+  });
+}
+
 export async function resendEstimateAction(slug: string, mode: string, estimateId: string) {
   return run(slug, mode, async (ctx) => {
     await resendEstimate(ctx, estimateId);
@@ -477,6 +503,13 @@ export async function addInvoiceLineAction(slug: string, mode: string, id: strin
   return run(slug, mode, async (ctx) => {
     await addInvoiceLine(ctx, id, { section: text(form, 'section'), name: text(form, 'name'), unit: text(form, 'unit'), qty: text(form, 'qty'), rate: text(form, 'rate') });
     return 'Line added.';
+  });
+}
+
+export async function updateInvoiceLineAction(slug: string, mode: string, id: string, lineId: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    await updateInvoiceLine(ctx, id, lineId, { section: text(form, 'section'), name: text(form, 'name'), unit: text(form, 'unit'), qty: text(form, 'qty'), rate: text(form, 'rate') });
+    return 'Line saved.';
   });
 }
 

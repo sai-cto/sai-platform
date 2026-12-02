@@ -20,7 +20,7 @@ type Automation = { name: string; active: boolean; type: string; templateName?: 
 
 const SECTION: Record<string, { category: CatalogCategory; section: SectionKey }> = {
   'Move Charges': { category: 'Move Charges', section: 'transportation_labor' },
-  Equipment: { category: 'Equipment', section: 'transportation_labor' },
+  Equipment: { category: 'Equipment', section: 'equipment' },
   'Packing Materials': { category: 'Packing Materials', section: 'packing_materials' },
   'Additional Services': { category: 'Additional Services', section: 'additional_services' },
 };
@@ -90,7 +90,7 @@ function catalogOf(items: LineItem[], skipped: NPricing['skipped']): NCatalogIte
   if (!out.some((c) => c.isDefaultForLocal)) refuse(`no "${DEFAULT_FOR_LOCAL}" line item.`);
   const all = [...out, ...SAI_ONLY.filter((x) => !out.some((c) => c.name === x.name)).map((x) => ({ ...x, sortOrder: 0 }))];
   // Same order as the estimate builder lists them: by section, then name.
-  const order: SectionKey[] = ['transportation_labor', 'packing_labor', 'packing_materials', 'additional_services', 'valuation'];
+  const order: SectionKey[] = ['transportation_labor', 'equipment', 'packing_labor', 'packing_materials', 'additional_services', 'valuation'];
   return all
     .sort((a, b) => order.indexOf(a.section) - order.indexOf(b.section) || a.name.localeCompare(b.name, 'en', { numeric: true }))
     .map((c, i) => ({ ...c, sortOrder: i }));

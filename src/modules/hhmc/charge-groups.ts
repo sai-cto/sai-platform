@@ -10,6 +10,7 @@
  * Every catalog item gets exactly one group. Groups only change how items are found; the
  * estimate sections and prices are unchanged.
  */
+import type { CatalogCategory } from './schema';
 import type { SectionKey } from './services/pricing';
 
 export const CHARGE_GROUPS = ['Moving', 'Storage', 'Packing', 'Equipment', 'Additional Services'] as const;
@@ -31,6 +32,7 @@ export const CATEGORY_GROUPS: Record<string, ChargeGroup> = {
 
 const SECTION_GROUPS: Record<SectionKey, ChargeGroup> = {
   transportation_labor: 'Moving',
+  equipment: 'Equipment',
   valuation: 'Moving',
   packing_materials: 'Packing',
   packing_labor: 'Packing',
@@ -44,9 +46,31 @@ export const GROUP_SECTION: Record<ChargeGroup, SectionKey> = {
   Moving: 'transportation_labor',
   Storage: 'storage',
   Packing: 'packing_materials',
-  Equipment: 'transportation_labor',
+  Equipment: 'equipment',
   'Additional Services': 'additional_services',
 };
+
+/** Cost categories (the managers' dropdowns) and the estimate section each lands in. */
+export const CATEGORY_SECTIONS: Record<CatalogCategory, SectionKey> = {
+  'Move Charges': 'transportation_labor',
+  Equipment: 'equipment',
+  'Packing Materials': 'packing_materials',
+  'Packing Labor': 'packing_labor',
+  Crating: 'crating',
+  'Additional Services': 'additional_services',
+  'Storage Charges': 'storage',
+  Valuation: 'valuation',
+};
+
+/**
+ * The section a catalog item's line lands in: by its cost category, so a line always totals
+ * under its own group (managers' feedback round 2). The stored section is the fallback for an
+ * item whose category is unknown. Items saved before the Equipment section existed still say
+ * "transportation_labor" in the database; the category wins, so they land under Equipment.
+ */
+export function sectionOfItem(item: { category?: string | null; section: SectionKey }): SectionKey {
+  return (item.category && CATEGORY_SECTIONS[item.category as CatalogCategory]) || item.section;
+}
 
 export function chargeGroupOf(item: { name: string; category: string; section: SectionKey }): ChargeGroup {
   return ITEM_GROUPS[item.name] ?? CATEGORY_GROUPS[item.category] ?? SECTION_GROUPS[item.section] ?? 'Additional Services';

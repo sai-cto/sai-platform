@@ -16,6 +16,7 @@ import { loadCustomer, loadEstimate, loadJob, personName } from '../services/com
 import { balanceOf } from '../services/invoices';
 import { computeDeposit, formatQty, lineTotalCents, SECTIONS, type SectionKey } from '../services/pricing';
 import { invoicePage } from '../services/views';
+import { previewEstimate } from '../services/estimates';
 import { PrintButton } from './print-button';
 
 type Line = { section: SectionKey; name: string; unit: string; qtyHundredths: number; rateCents: number; totalCents: number; description?: string | null };
@@ -121,22 +122,15 @@ function Parties({ customer, from, to, extra }: { customer: { name: string; emai
   );
 }
 
-/** /estimates/:id/print — the estimate exactly as sent (its frozen snapshot). */
-export async function EstimatePrintPage({ ctx, params, basePath }: PortalPageProps) {
-  if (!isUuid(params.id)) throw new NotFoundError();
-  const settings = await loadSettings(ctx);
-  const brand = brandOf(settings, ctx.business.name);
-  const { e, customer } = await withScope(ctx, P.jobsRead, async (s) => {
-    const e = await loadEstimate(s, params.id);
-    const job = await loadJob(s, e.jobId);
-    return { e, customer: await loadCustomer(s, job.customerId) };
-  });
-  const snap = e.snapshot;
-  const deposit = computeDeposit(e, snap.depositBp, { byCard: snap.convenienceFeeOn, convenienceFeeBp: snap.convenienceFeeBp });
+type EstimateNumbers = { subtotalCents: number; serviceTaxCents: number; totalCents: number; depositCents: number };
+type Snapshot = Awaited<ReturnType<typeof loadEstimate>>['snapshot'];
+
+/** The body of an estimate (the same for the sent copy and the preview before sending). */
+function EstimateBody({ snap, money, customer, extra, signature }: { snap: Snapshot; money: EstimateNumbers; customer: { name: string; email: string | null; phone: string | null }; extra: [string, string][]; signature: ReactNode }) {
   return (
-    <Sheet brand={brand} title="Estimate" number={`${e.estimateNumber} · version ${e.version}`} back={`${basePath}/jobs/${e.jobId}`}>
+    <>
       <Parties
-        customer={{ name: snap.customerName || personName(customer), email: snap.customerEmail ?? customer.email, phone: customer.phone }}
+        customer={customer}
         from={snap.originAddress}
         to={snap.destinationAddress}
         extra={[
@@ -144,18 +138,17 @@ export async function EstimatePrintPage({ ctx, params, basePath }: PortalPagePro
           ['Move date', snap.moveDate ? formatDay(snap.moveDate) : 'To be set'],
           ['Arrival window', snap.arrivalWindow ?? '—'],
           ['Service', `${SERVICE_TYPE_LABELS[snap.serviceType]} · ${snap.jobType} · ${snap.crewSize} movers, ${snap.trucks} truck${snap.trucks === 1 ? '' : 's'}`],
-          ['Sent', e.sentAt ? formatDateTime(e.sentAt) : 'Not sent'],
-          ...(e.expiresAt && !e.signedAt ? ([['Valid until', formatDateTime(e.expiresAt)]] as [string, string][]) : []),
+          ...extra,
         ]}
       />
       <Lines lines={snap.lines} />
       <Totals
         rows={[
-          ['Subtotal', formatMoney(e.subtotalCents)],
-          ...(snap.serviceTaxOn ? ([[`Service tax ${pct(snap.serviceTaxBp)}`, formatMoney(e.serviceTaxCents)]] as [string, string][]) : []),
-          ['Total', formatMoney(e.subtotalCents + e.serviceTaxCents), true],
-          ...(snap.convenienceFeeOn ? ([[`If paid by credit card (+${pct(snap.convenienceFeeBp)}; debit: no fee)`, formatMoney(e.totalCents)]] as [string, string][]) : []),
-          [`Deposit (${pct(snap.depositBp)})`, formatMoney(deposit.depositCents)],
+          ['Subtotal', formatMoney(money.subtotalCents)],
+          ...(snap.serviceTaxOn ? ([[`Service tax ${pct(snap.serviceTaxBp)}`, formatMoney(money.serviceTaxCents)]] as [string, string][]) : []),
+          ['Total', formatMoney(money.subtotalCents + money.serviceTaxCents), true],
+          ...(snap.convenienceFeeOn ? ([[`If paid by credit card (+${pct(snap.convenienceFeeBp)}; debit: no fee)`, formatMoney(money.totalCents)]] as [string, string][]) : []),
+          [`Deposit (${pct(snap.depositBp)})`, formatMoney(money.depositCents)],
         ]}
       />
       {snap.scopeOfWork ? (
@@ -174,16 +167,69 @@ export async function EstimatePrintPage({ ctx, params, basePath }: PortalPagePro
           <p className="text-xs whitespace-pre-wrap text-zinc-700">{snap.termsBody}</p>
         </section>
       ) : null}
-      <section className="mt-5 break-inside-avoid border-t border-zinc-200 pt-3">
-        {e.signedAt ? (
-          <p>
-            Signed by <strong>{e.signatureName}</strong> on {formatDateTime(e.signedAt)}
-            {e.valuationInitials ? ` · valuation initialed ${e.valuationInitials}` : ''}.
-          </p>
-        ) : (
-          <p className="text-zinc-500">Not signed yet.</p>
-        )}
-      </section>
+      <section className="mt-5 break-inside-avoid border-t border-zinc-200 pt-3">{signature}</section>
+    </>
+  );
+}
+
+/** /estimates/:id/print — the estimate exactly as sent (its frozen snapshot). */
+export async function EstimatePrintPage({ ctx, params, basePath }: PortalPageProps) {
+  if (!isUuid(params.id)) throw new NotFoundError();
+  const settings = await loadSettings(ctx);
+  const brand = brandOf(settings, ctx.business.name);
+  const { e, customer } = await withScope(ctx, P.jobsRead, async (s) => {
+    const e = await loadEstimate(s, params.id);
+    const job = await loadJob(s, e.jobId);
+    return { e, customer: await loadCustomer(s, job.customerId) };
+  });
+  const snap = e.snapshot;
+  const deposit = computeDeposit(e, snap.depositBp, { byCard: snap.convenienceFeeOn, convenienceFeeBp: snap.convenienceFeeBp });
+  return (
+    <Sheet brand={brand} title="Estimate" number={`${e.estimateNumber} · version ${e.version}`} back={`${basePath}/jobs/${e.jobId}`}>
+      <EstimateBody
+        snap={snap}
+        money={{ subtotalCents: e.subtotalCents, serviceTaxCents: e.serviceTaxCents, totalCents: e.totalCents, depositCents: deposit.depositCents }}
+        customer={{ name: snap.customerName || personName(customer), email: snap.customerEmail ?? customer.email, phone: customer.phone }}
+        extra={[
+          ['Sent', e.sentAt ? formatDateTime(e.sentAt) : 'Not sent'],
+          ...(e.expiresAt && !e.signedAt ? ([['Valid until', formatDateTime(e.expiresAt)]] as [string, string][]) : []),
+        ]}
+        signature={
+          e.signedAt ? (
+            <p>
+              Signed by <strong>{e.signatureName}</strong> on {formatDateTime(e.signedAt)}
+              {e.valuationInitials ? ` · valuation initialed ${e.valuationInitials}` : ''}.
+            </p>
+          ) : (
+            <p className="text-zinc-500">Not signed yet.</p>
+          )
+        }
+      />
+    </Sheet>
+  );
+}
+
+/**
+ * /jobs/:id/estimate-preview — the estimate as it would be made from the quote right now
+ * (managers' feedback round 2, #10: preview the PDF before sending). Nothing is saved or sent.
+ */
+export async function EstimatePreviewPage({ ctx, params, basePath }: PortalPageProps) {
+  if (!isUuid(params.id)) throw new NotFoundError();
+  const settings = await loadSettings(ctx);
+  const brand = brandOf(settings, ctx.business.name);
+  const { job, customer, snapshot, totals, deposit } = await previewEstimate(ctx, params.id);
+  return (
+    <Sheet brand={brand} title="Estimate" number="PREVIEW · not sent yet" back={`${basePath}/jobs/${job.id}`}>
+      <p data-testid="estimate-preview-banner" className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 print:border-amber-500">
+        Preview: this is what the customer will get once you press &quot;Make estimate&quot;. It has no number yet and nothing was sent.
+      </p>
+      <EstimateBody
+        snap={snapshot}
+        money={{ subtotalCents: totals.subtotalCents, serviceTaxCents: totals.serviceTaxCents, totalCents: totals.totalCents, depositCents: deposit.depositCents }}
+        customer={{ name: snapshot.customerName, email: snapshot.customerEmail, phone: customer.phone }}
+        extra={[]}
+        signature={<p className="text-zinc-500">The customer signs online after it is sent.</p>}
+      />
     </Sheet>
   );
 }

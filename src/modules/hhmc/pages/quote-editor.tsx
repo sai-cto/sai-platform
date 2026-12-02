@@ -22,11 +22,12 @@ import {
   type SectionKey,
 } from '../services/pricing';
 import { formatMoney } from '@/ui/format';
-import { CHARGE_GROUPS, chargeGroupOf, GROUP_SECTION, type ChargeGroup } from '../charge-groups';
+import { LineEditButton } from './line-edit';
+import { CHARGE_GROUPS, chargeGroupOf, GROUP_SECTION, sectionOfItem, type ChargeGroup } from '../charge-groups';
 
 type Action = (previous: ActionResult | null, formData: FormData) => Promise<ActionResult>;
 
-export type EditorLine = PriceLine & { id: string; name: string; unit: string; description: string | null };
+export type EditorLine = PriceLine & { id: string; name: string; unit: string; description: string | null; catalogItemId?: string | null };
 export type EditorItem = { id: string; name: string; section: SectionKey; unit: string; rateCents: number; category: string };
 
 const usd = formatMoney;
@@ -39,6 +40,8 @@ export function QuoteEditor({
   editable,
   addLine,
   removeLine,
+  editLine = null,
+  routeMiles = null,
   saveOptions,
 }: {
   lines: EditorLine[];
@@ -48,6 +51,10 @@ export function QuoteEditor({
   addLine: Action;
   /** One bound server action per line id (functions cannot cross to the browser otherwise). */
   removeLine: Record<string, () => Promise<ActionResult>> | null;
+  /** One bound "save this line" action per line id. */
+  editLine?: Record<string, Action> | null;
+  /** The route's miles ("212.4"), filled into a per-mile item's quantity when it is picked. */
+  routeMiles?: string | null;
   saveOptions: Action;
 }) {
   const [group, setGroup] = useState<ChargeGroup>('Moving');
@@ -68,7 +75,7 @@ export function QuoteEditor({
   const draftDiscount = discountType ? (discountType === 'percent' ? parseQty(discount || '0') : parseMoney(discount || '0')) : null;
   const draft: PriceLine | null =
     draftQty && draftRate !== null
-      ? { section: item?.section ?? section, qtyHundredths: draftQty, rateCents: draftRate, discountType: (discountType || null) as PriceLine['discountType'], discountValue: draftDiscount }
+      ? { section: item ? sectionOfItem(item) : section, qtyHundredths: draftQty, rateCents: draftRate, discountType: (discountType || null) as PriceLine['discountType'], discountValue: draftDiscount }
       : null;
   const priced = { ...options, serviceTaxOn: taxOn, convenienceFeeOn: feeOn };
   const totals = computeTotals(draft ? [...lines, draft] : lines, priced);
@@ -80,7 +87,7 @@ export function QuoteEditor({
         <table className="w-full border-collapse text-left text-sm">
           <thead>
             <tr className="text-xs text-zinc-500">
-              <th className="border-b border-zinc-200 px-3 py-2 font-medium">Item</th>
+              <th className="min-w-40 border-b border-zinc-200 px-3 py-2 font-medium">Item</th>
               <th className="border-b border-zinc-200 px-3 py-2 text-right font-medium">Qty</th>
               <th className="border-b border-zinc-200 px-3 py-2 text-right font-medium">Rate</th>
               <th className="border-b border-zinc-200 px-3 py-2 text-right font-medium">Total</th>
@@ -107,8 +114,24 @@ export function QuoteEditor({
                     <td className="border-b border-zinc-100 px-3 py-2 text-right tabular-nums">{usd(l.rateCents)}</td>
                     <td className="border-b border-zinc-100 px-3 py-2 text-right tabular-nums">{usd(lineTotalCents(l))}</td>
                     {editable && removeLine ? (
-                      <td className="sticky right-0 border-b border-zinc-100 bg-white px-3 py-2 text-right">
+                      <td className="border-b border-zinc-100 bg-white px-3 py-2 text-right whitespace-nowrap sm:sticky sm:right-0">
+                        <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:justify-end">
+                        {editLine?.[l.id] ? (
+                          <LineEditButton
+                            idPrefix="qled"
+                            line={{ id: l.id, name: l.name, section: l.section, unit: l.unit, qty: formatQty(l.qtyHundredths), rate: (l.rateCents / 100).toFixed(2) }}
+                            action={editLine[l.id]}
+                            hidden={{
+                              catalogItemId: l.catalogItemId ?? '',
+                              description: l.description ?? '',
+                              discountType: l.discountType && l.discountValue ? l.discountType : '',
+                              discount: l.discountType && l.discountValue ? (l.discountValue / 100).toFixed(2) : '',
+                            }}
+                            help={l.unit === 'mile' ? `Per-mile line: it follows the route${routeMiles ? ` (${routeMiles} mi)` : ''}. Changing the miles here is logged on the work request.` : undefined}
+                          />
+                        ) : null}
                         <ConfirmButton action={removeLine[l.id]} variant="ghost" title={`Remove ${l.name}`}>Remove</ConfirmButton>
+                        </div>
                       </td>
                     ) : null}
                   </tr>
@@ -157,7 +180,18 @@ export function QuoteEditor({
                 </select>
               </Field>
               <Field label="Item" htmlFor="ql-item" className="sm:col-span-7">
-                <select id="ql-item" name="catalogItemId" value={itemId} onChange={(e) => setItemId(e.target.value)} className={inputClass}>
+                <select
+                  id="ql-item"
+                  name="catalogItemId"
+                  value={itemId}
+                  onChange={(e) => {
+                    setItemId(e.target.value);
+                    // A per-mile item starts at the route's miles (Google Maps); it can be changed.
+                    const picked = catalog.find((c) => c.id === e.target.value);
+                    if (picked?.unit === 'mile' && routeMiles && !qty) setQty(routeMiles);
+                  }}
+                  className={inputClass}
+                >
                   <option value="">Type my own…</option>
                   {groupItems.map((c) => (
                     <option key={c.id} value={c.id}>{`${c.name} · ${usd(c.rateCents)}/${c.unit}`}</option>
@@ -165,7 +199,7 @@ export function QuoteEditor({
                 </select>
               </Field>
               {item ? (
-                <input type="hidden" name="section" value={item.section} />
+                <input type="hidden" name="section" value={sectionOfItem(item)} />
               ) : (
                 <>
                   <Field label="Name" htmlFor="ql-name" className="sm:col-span-7"><input id="ql-name" name="name" placeholder="What the customer sees on the estimate" className={inputClass} /></Field>

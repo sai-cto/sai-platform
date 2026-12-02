@@ -172,25 +172,45 @@ const lineInput = z.object({
   rate: z.string().trim(),
 });
 
-export async function addInvoiceLine(ctx: BusinessContext, invoiceId: string, raw: unknown) {
+/** A typed invoice line, checked: the values to save. */
+function invoiceLineValues(raw: unknown) {
   const parsed = lineInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError(parsed.error.issues[0].message);
   const qty = parseQty(parsed.data.qty);
   const rate = parseMoney(parsed.data.rate);
   if (qty === null) throw new ValidationError('Enter the quantity as a number.');
   if (rate === null) throw new ValidationError('Enter the rate in dollars.');
+  if (qty > 10_000_000 || rate > 10_000_000) throw new ValidationError('That amount is too large.');
+  return {
+    section: parsed.data.section as (typeof SECTION_KEYS)[number],
+    name: parsed.data.name,
+    unit: parsed.data.unit || 'each',
+    qtyHundredths: qty,
+    rateCents: rate,
+  };
+}
+
+export async function addInvoiceLine(ctx: BusinessContext, invoiceId: string, raw: unknown) {
+  const values = invoiceLineValues(raw);
   return withScope(ctx, P.invoicesWrite, async (s) => {
     const invoice = await draftInvoice(s, invoiceId);
     const existing = await invoiceLines(s, invoiceId);
-    await createRecord(s, invoiceLineEntity, {
-      invoiceId,
-      section: parsed.data.section as (typeof SECTION_KEYS)[number],
-      name: parsed.data.name,
-      unit: parsed.data.unit || 'each',
-      qtyHundredths: qty,
-      rateCents: rate,
-      sortOrder: existing.length,
-    });
+    await createRecord(s, invoiceLineEntity, { invoiceId, ...values, sortOrder: existing.length });
+    return recalculate(s, invoice);
+  });
+}
+
+/**
+ * Changes one line of a draft invoice in place (managers' feedback round 2: "edit line items on
+ * invoices instead of removing and re-adding them"). The line keeps its place and any discount;
+ * the change is in the activity log like every record change, and the invoice is priced again.
+ */
+export async function updateInvoiceLine(ctx: BusinessContext, invoiceId: string, lineId: string, raw: unknown) {
+  const values = invoiceLineValues(raw);
+  return withScope(ctx, P.invoicesWrite, async (s) => {
+    const invoice = await draftInvoice(s, invoiceId);
+    if (!isUuid(lineId) || !(await invoiceLines(s, invoiceId)).some((l) => l.id === lineId)) throw new NotFoundError();
+    await updateRecord(s, invoiceLineEntity, lineId, values);
     return recalculate(s, invoice);
   });
 }

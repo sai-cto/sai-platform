@@ -15,6 +15,7 @@ import {
   invoiceOptionsAction,
   invoicePaymentAction,
   removeInvoiceLineAction,
+  updateInvoiceLineAction,
   sendInvoiceAction,
   voidInvoiceAction,
 } from '../actions';
@@ -32,6 +33,7 @@ import { ManualPaymentFields } from './payment-fields';
 import { cardOnFileLabel } from '../services/saved-cards';
 import { ChargeBalance, PaymentList } from './payments-panel';
 import { SourceRecords } from './source-records';
+import { LineEditButton } from './line-edit';
 
 export async function InvoicesPage({ ctx, searchParams, basePath }: PortalPageProps) {
   const choices = ['open', 'past_due', 'paid', 'all', 'draft', 'sent', 'partially_paid', 'void'] as const;
@@ -169,7 +171,7 @@ export async function InvoicePage({ ctx, params, basePath }: PortalPageProps) {
                   <Th className="text-right">Qty</Th>
                   <Th className="text-right">Rate</Th>
                   <Th className="text-right">Amount</Th>
-                  {canWrite && draft ? <Th className="relative"><span className="sr-only">Remove</span></Th> : null}
+                  {canWrite && draft ? <Th className="relative"><span className="sr-only">Edit or remove</span></Th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -179,7 +181,16 @@ export async function InvoicePage({ ctx, params, basePath }: PortalPageProps) {
                     <Td className="text-right whitespace-nowrap tabular-nums">{`${formatQty(l.qtyHundredths)} ${l.unit}`}</Td>
                     <Td className="text-right tabular-nums">{formatMoney(l.rateCents)}</Td>
                     <Td className="text-right tabular-nums">{formatMoney(lineTotalCents(l))}</Td>
-                    {canWrite && draft ? <Td className="text-right"><ConfirmButton action={removeInvoiceLineAction.bind(null, slug, mode, invoice.id, l.id)} variant="ghost">Remove</ConfirmButton></Td> : null}
+                    {canWrite && draft ? (
+                      <Td className="text-right whitespace-nowrap">
+                        <LineEditButton
+                          idPrefix="iled"
+                          line={{ id: l.id, name: l.name, section: l.section, unit: l.unit, qty: formatQty(l.qtyHundredths), rate: (l.rateCents / 100).toFixed(2) }}
+                          action={updateInvoiceLineAction.bind(null, slug, mode, invoice.id, l.id)}
+                        />
+                        <ConfirmButton action={removeInvoiceLineAction.bind(null, slug, mode, invoice.id, l.id)} variant="ghost">Remove</ConfirmButton>
+                      </Td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>

@@ -14,9 +14,12 @@
  * The three worked examples in ref §4.2 are acceptance tests (tests/integration/hhmc-pricing.test.ts).
  */
 
-/** The seven quote sections, in the order the customer sees them (ref §3.4). */
+/** The quote sections, in the order the customer sees them (ref §3.4). */
 export const SECTIONS = [
   { key: 'transportation_labor', label: 'Transportation Labor' },
+  // Equipment (trucks, dollies, blankets…) has its own section and total (managers' feedback
+  // round 2: every line totals under its own group, not under Transportation Labor).
+  { key: 'equipment', label: 'Equipment' },
   { key: 'valuation', label: 'Valuation' },
   { key: 'packing_materials', label: 'Packing Materials' },
   { key: 'packing_labor', label: 'Packing Labor' },

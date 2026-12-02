@@ -461,3 +461,20 @@ a short name is easier to type when installing).
 
 No new dependencies.
 
+
+## HHMC managers' feedback, round 2 (1 Dec 2026)
+
+| # | Decision | Why |
+|---|---|---|
+| FB2-1 | **"New work requests"** on the dashboard counts work requests created in the range (one per move, never per estimate version). "Estimates sent" still counts every version, and now says how many work requests they belong to. A line explains why leads can be fewer: requests entered directly or from the website form skip the lead stage. | Managers read "estimates sent" as new jobs and saw it above the lead count. |
+| FB2-2 | **Every priced line totals under its own group.** New section **Equipment** (trucks); a catalog item's section follows its category (`sectionOfItem` in `charge-groups.ts`), so old lines saved under Transportation/labor show under the right group without a data migration. | Lines all summed into Transportation/labor. |
+| FB2-3 | **Route miles fill the per-mile lines.** When the route changes, a line priced per mile follows it if its quantity is still a whole multiple of the route (1 or N trucks); a quantity typed by hand is kept and a note says so. Changing a mile line by hand logs "overridden: a → b mi (the route is N mi)". | Long-distance mileage was typed by hand from Google Maps. No schema change: the override is inferred and logged. |
+| FB2-4 | **Maps:** when Google Routes cannot place a stop, each stop is geocoded (US, biased to Ithaca); exact matches are retried by place id, otherwise the error says "Did you mean …?". Every address box (extra stops too) suggests addresses (Places, under the existing key and its daily caps: Autocomplete 300, Place details 300, Geocoding 330, Routes 100). Leads store miles and drive minutes (migration 0022, additive) and show a map. | "Sometimes it can't find the address or a route." |
+| FB2-5 | **"Sent by" / "Assigned to"** pickers list the business's active people and default to the signed-in manager. The choice is a label on the estimate or work request; the activity log still records who pressed the button. | Managers send for each other. |
+| FB2-6 | **Materials are added only as line items** (Charge type "Packing"); the builder's materials box is replaced by a pointer. | Two places for the same thing gave double charges. |
+| FB2-7 | **Calendar:** the crew count is gone; trucks stay (Settings "Trucks available per day" or the trucks list). Sold out can be set and lifted from the Month view. | Crew capacity was never used to plan. |
+| FB2-8 | **Estimate PDF preview** (`jobs/:id/estimate-preview`) renders the quote as the customer would get it and saves nothing. | Check before sending. |
+| FB2-9 | **Website reviews are real only**: copied word for word, with the reviewer's name, from the reviews already on hiredhandsmoving.com, plus a link to Google. Never write, edit or invent one. | Managers asked for a reviews banner. |
+| FB2-10 | **Deferred: Google review alerts and a ratings graph.** Needs the Google Business Profile API (a separate Google product with its own access request and quota approval; the owner of the Hired Hands listing must verify and grant access) and a daily job storing ratings. Ongoing cost and owner action, so it waits for approval. | Rule: ask before any new Google product. |
+
+No new dependencies.

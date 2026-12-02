@@ -78,7 +78,9 @@ mock card provider (see "Before going live").
 ### Quote and pricing (`services/pricing.ts`)
 | Rule | Source |
 |---|---|
-| Exactly one quote per job, 7 sections: Transportation Labor, Valuation, Packing Materials, Packing Labor, Crating, Additional Services, Storage | ref §3.4; prompt |
+| Exactly one quote per job, 8 sections: Transportation Labor, Equipment, Valuation, Packing Materials, Packing Labor, Crating, Additional Services, Storage. A catalog item's section follows its category, so every line totals under its own group | ref §3.4; prompt; managers' feedback round 2 (FB2-2) |
+| Per-mile lines follow the route miles unless a manager typed the quantity; overrides are logged | FB2-3 |
+| Lines on the quote and on a draft invoice are edited in place (Edit on the line) | FB2 #11 |
 | Line = Qty × Rate − discount (% or $); section = Σ lines; subtotal = Σ sections | ref §4.2 |
 | Total = subtotal + Service Tax (if on). The Card Convenience Fee (if on) is added **only when paying by card**: "paid by card" = total + fee on (subtotal + tax). New quotes: tax OFF, card fee ON (manager settings) | ref §4.2; H4 / P5-15 (NEEDS JAI REVIEW) |
 | Deposit = 20% × (subtotal + tax); paid by card + the fee % on the deposit (only when the estimate has the card fee on) | ref §4.2; prompt |
@@ -102,6 +104,7 @@ mock card provider (see "Before going live").
 | E-sign: initial Valuation, typed final signature, agree box; time, IP and browser stored | ref §7.3 step 3; prompt |
 | After signing the customer gets "Estimate … has been signed by you" | ref §7.3 |
 | Signing + deposit shows "Ready to book"; booking stays a staff action | ref §11 Q3; prompt |
+| "Preview estimate PDF" shows the estimate before sending; "Make estimate" asks who is sending it (default: you) | FB2-5, FB2-8 |
 
 ### Booking and schedule
 | Rule | Source |
@@ -109,7 +112,7 @@ mock card provider (see "Before going live").
 | Book needs a signed estimate and at least one job day; it books one core appointment per truck per day, picking free trucks | ref §2.1 step 9; prompt (trucks as resources) |
 | A sold-out date refuses booking (core unavailability) | ref §3.13 "Mark as Sold Out" |
 | Release Booking cancels the appointments and returns the job to Estimate Sent | ref §3.3 header |
-| One calendar, Day / Week / Month, "time · customer · M:crew / T:trucks", crew and truck capacity vs booked | ref §3.12, §10; prompt |
+| One calendar, Day / Week / Month, "time · customer · N trucks", trucks booked vs available (no crew count); sold out can be set from the Month or Day view | ref §3.12, §10; prompt; FB2-7 |
 
 ### Invoices and payments
 | Rule | Source |

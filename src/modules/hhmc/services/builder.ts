@@ -28,16 +28,17 @@ import { P } from '../permissions';
 import { ACCESS_FLAGS, hhmcCatalogItems, hhmcEstimates, type AccessFlag, type Stage } from '../schema';
 import { loadSettings, type HhmcSettings } from '../settings';
 import { optionalText, parse } from './input';
-import { formatRoute, routeStops, routeThrough, type Route } from './maps';
+import { formatRoute, routeStops, routeThrough, type Route, type Unmatched } from './maps';
 import { loadJob, trucksOf } from './common';
 import { parseQty, type SectionKey } from './pricing';
-import { editableQuote, quoteLines } from './quote';
+import { editableQuote, quoteLines, syncMileageLines } from './quote';
 import { refreshServiceType } from './jobs';
+import { sectionOfItem } from '../charge-groups';
 
 import { quoteEditable, TRUCK_SIZES, truckSizeOf, type TruckSize } from '../rules';
 export { TRUCK_SIZES, type TruckSize };
 
-export type CatalogRow = { id: string; name: string; section: SectionKey; unit: string; rateCents: number; isActive: boolean };
+export type CatalogRow = { id: string; name: string; section: SectionKey; category?: string | null; unit: string; rateCents: number; isActive: boolean };
 
 export type BuilderInput = {
   crewSize: number;
@@ -100,7 +101,7 @@ function find(catalog: CatalogRow[], name: string): CatalogRow {
 
 function line(item: CatalogRow, qtyHundredths: number, extra: Partial<BuiltLine> = {}): BuiltLine {
   return {
-    section: item.section,
+    section: sectionOfItem(item),
     catalogItemId: item.id,
     name: item.name,
     unit: item.unit,
@@ -233,7 +234,7 @@ export type BuilderForm = z.input<typeof builderForm>;
 
 async function activeCatalog(s: Scope): Promise<CatalogRow[]> {
   return s.db
-    .select({ id: hhmcCatalogItems.id, name: hhmcCatalogItems.name, section: hhmcCatalogItems.section, unit: hhmcCatalogItems.unit, rateCents: hhmcCatalogItems.rateCents, isActive: hhmcCatalogItems.isActive })
+    .select({ id: hhmcCatalogItems.id, name: hhmcCatalogItems.name, section: hhmcCatalogItems.section, category: hhmcCatalogItems.category, unit: hhmcCatalogItems.unit, rateCents: hhmcCatalogItems.rateCents, isActive: hhmcCatalogItems.isActive })
     .from(hhmcCatalogItems)
     .where(and(s.where(hhmcCatalogItems), eq(hhmcCatalogItems.isActive, true)))
     .orderBy(asc(hhmcCatalogItems.sortOrder));
@@ -346,11 +347,7 @@ export async function refreshMileage(ctx: BusinessContext, jobId: string, option
   const route = await routeThrough(stops);
   if (route === 'not_configured') return fail('not_configured', 'Automatic mileage is not set up yet (no Google Maps key). Enter the miles by hand.');
   if (!route) return fail('no_route', 'Google Maps could not find a driving route through those addresses. Check them, or enter the miles by hand.');
-  if ('unmatched' in route)
-    return fail(
-      'unmatched',
-      `Google Maps could not match ${route.unmatched.map((a) => `"${a}"`).join(' or ')} exactly, so the miles were not filled in. Check the street number, town and ZIP, or a manager can enter the miles by hand.`,
-    );
+  if ('unmatched' in route) return fail('unmatched', unmatchedMessage(route));
   return withScope(ctx, P.jobsWrite, async (s) => {
     const now = await loadJob(s, jobId);
     if (routeStops(now).join('\n') !== stops.join('\n')) return fail('changed', 'The addresses changed while looking up the mileage. Try again.');
@@ -363,10 +360,33 @@ export async function refreshMileage(ctx: BusinessContext, jobId: string, option
       routeStates: route.states ?? [],
       routeChecked: route.states !== null && route.states !== undefined,
     });
+    // Google routed to the address its geocoder found for a stop it could not match as typed:
+    // say so on the work request, so staff can check it is the right place.
+    if (route.corrected?.length)
+      await createRecord(s, noteEntity, {
+        jobId,
+        kind: 'note',
+        body: `Google Maps did not recognise ${route.corrected.map((c) => `"${c.typed}"`).join(', ')} exactly; the miles go to ${route.corrected.map((c) => `"${c.found}"`).join(', ')}. Check it is the right place, or fix the address.`,
+        authorName: s.ctx.actor.name,
+      });
+    // The per-mile lines follow the route (only while the price is open).
+    if (await mileageChangeable(s, now)) await syncMileageLines(s, jobId, now.distanceTenths, route.distanceTenths);
     // The route may cross another state (Interstate) or be longer than a local move.
     await refreshServiceType(s, jobId);
     return { status: 'updated', route } as MileageResult;
   });
+}
+
+/** What staff are told when Google could not match an address: which one, and what Google
+ *  thinks was meant (managers' feedback round 2, #5). */
+export function unmatchedMessage(route: Unmatched): string {
+  const which = route.unmatched.map((a) => `"${a}"`).join(' or ');
+  const meant = Object.values(route.suggestions ?? {});
+  return [
+    `Google Maps could not match ${which} exactly, so the miles were not filled in.`,
+    meant.length ? `Did you mean ${meant.map((m) => `"${m}"`).join(' or ')}? Edit the address and pick it from the suggestions.` : 'Check the street number, town and ZIP (pick the address from the suggestions while typing),',
+    meant.length ? 'Or a manager can enter the miles by hand.' : 'or a manager can enter the miles by hand.',
+  ].join(' ');
 }
 
 /** Staff may replace the miles only while the price is still open: the quote can be edited and
@@ -408,6 +428,7 @@ export async function setMileageByHand(ctx: BusinessContext, jobId: string, inpu
     const before = formatRoute(job.distanceTenths, job.driveMinutes);
     const source = job.distanceSource === 'maps' ? ' (Google Maps)' : job.distanceSource === 'manual' ? ' (typed in)' : '';
     await updateRecord(s, jobEntity, jobId, { distanceTenths, driveMinutes, distanceSource: 'manual' });
+    await syncMileageLines(s, jobId, job.distanceTenths, distanceTenths);
     await createRecord(s, noteEntity, {
       jobId,
       kind: 'note',

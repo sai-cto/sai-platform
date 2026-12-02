@@ -25,7 +25,7 @@ export function estimateDocument(businessName: string, e: typeof hhmcEstimates.$
             `<tr><td>${esc(l.name)}${l.description ? `<br><small>${esc(l.description)}</small>` : ''}</td><td>${formatQty(l.qtyHundredths)}</td><td>${esc(l.unit)}</td><td>${usd(l.rateCents)}</td><td>${usd(l.totalCents)}</td></tr>`,
         )
         .join('');
-      return `<h3>${esc(sec.label)}</h3><table><tr><th>Description</th><th>Qty</th><th>Unit</th><th>Rate</th><th>Total</th></tr>${rows}<tr><td colspan="4"><b>${esc(sec.label)} total</b></td><td><b>${usd(snap.sections[sec.key])}</b></td></tr></table>`;
+      return `<h3>${esc(sec.label)}</h3><table><tr><th>Description</th><th>Qty</th><th>Unit</th><th>Rate</th><th>Total</th></tr>${rows}<tr><td colspan="4"><b>${esc(sec.label)} total</b></td><td><b>${usd(snap.sections[sec.key] ?? 0)}</b></td></tr></table>`;
     })
     .join('');
   const signature = e.signedAt

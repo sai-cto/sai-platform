@@ -17,11 +17,19 @@ import { stateCode } from './us-states';
 
 /** `states`: the US states the route passes through (two-letter codes), or null when they could
  *  not be checked (the route was found but the state lookup failed). */
-export type Route = { distanceTenths: number; driveMinutes: number; states?: string[] | null };
+export type Route = {
+  distanceTenths: number;
+  driveMinutes: number;
+  states?: string[] | null;
+  /** Stops Google's router could not match as typed, that the Geocoding API found exactly: the
+   *  route went to the address Google found (shown to staff so they can check it). */
+  corrected?: { typed: string; found: string }[];
+};
 
 /** Stops Google could not match exactly. Google then guesses (a "partial match": e.g. the same
- *  street name in another town) and routes to the guess, so its miles would price the wrong move. */
-export type Unmatched = { unmatched: string[] };
+ *  street name in another town) and routes to the guess, so its miles would price the wrong move.
+ *  `suggestions`: the address Google's geocoder thinks was meant, when it has one. */
+export type Unmatched = { unmatched: string[]; suggestions?: Record<string, string> };
 
 /** At most this many points along the route are looked up for their state (Geocoding API). */
 export const ROUTE_STATE_SAMPLES = 25;
@@ -35,13 +43,54 @@ export function routeStops(job: { originAddress: string | null; extraStops: stri
   return [job.originAddress, ...job.extraStops, job.destinationAddress].map((a) => (a ?? '').trim()).filter(Boolean);
 }
 
+/** One stop for the router: the address as typed, or the exact place the geocoder found. */
+type Waypoint = { address: string } | { placeId: string };
+
 /** Road distance and drive time through every stop, in order (at most 10 stops).
  *  Google Routes API "computeRoutes": one route through the stops, billed once. (The older
- *  Distance Matrix API is "Legacy" since March 2025 and cannot be enabled in new projects.) */
-export async function routeThrough(stops: string[]): Promise<Route | Unmatched | null | 'not_configured'> {
+ *  Distance Matrix API is "Legacy" since March 2025 and cannot be enabled in new projects.)
+ *
+ *  When the router cannot match a stop exactly (managers' feedback round 2, #5: "Google Maps
+ *  sometimes can't find addresses"), each such stop is looked up once with the Geocoding API
+ *  (same key, US only, near Ithaca first). If every one is found exactly, the route is asked
+ *  again through those places and the corrections are returned with it; otherwise the stops are
+ *  reported unmatched, with what Google thinks was meant.
+ *
+ *  `states: false` skips the state lookup along the route (leads: miles and map only). */
+export async function routeThrough(stops: string[], options: { states?: boolean } = {}): Promise<Route | Unmatched | null | 'not_configured'> {
   const key = process.env.GOOGLE_MAPS_API_KEY;
   if (!key) return 'not_configured';
   if (stops.length < 2 || stops.length > 10) return null;
+  const first = await computeRoute(key, stops.map((address) => ({ address })));
+  if (!first) return null;
+  let body = first;
+  let corrected: Route['corrected'];
+  const unmatched = unmatchedStops(stops, first.geocodingResults);
+  if (unmatched.length) {
+    const found = await Promise.all(unmatched.map((stop) => geocodeExact(key, stop)));
+    const suggested = Object.fromEntries(unmatched.flatMap((stop, i) => (found[i] ? [[stop, found[i]!.formatted]] : [])));
+    const notFound: Unmatched = Object.keys(suggested).length ? { unmatched, suggestions: suggested } : { unmatched };
+    if (found.some((f) => !f?.exact)) return notFound;
+    const waypoints: Waypoint[] = stops.map((address) => {
+      const i = unmatched.indexOf(address);
+      return i >= 0 ? { placeId: found[i]!.placeId } : { address };
+    });
+    const retry = await computeRoute(key, waypoints);
+    if (!retry || unmatchedStops(stops, retry.geocodingResults).some((stop) => !unmatched.includes(stop))) return notFound;
+    body = retry;
+    corrected = unmatched.map((typed, i) => ({ typed, found: found[i]!.formatted }));
+  }
+  const route = body.routes?.[0];
+  const seconds = route?.duration ? Number(/^(\d+(?:\.\d+)?)s$/.exec(route.duration)?.[1]) : NaN;
+  if (!route || typeof route.distanceMeters !== 'number' || !Number.isFinite(seconds)) return null;
+  const instructions = (route.legs ?? []).flatMap((l) => l.steps ?? []).map((st) => st.navigationInstruction?.instructions ?? '');
+  const states = options.states === false ? undefined : await statesAlong(key, route.polyline?.encodedPolyline ?? null, instructions);
+  // metres → tenths of a mile; seconds → minutes (rounded up).
+  return { distanceTenths: Math.round(route.distanceMeters / 160.9344), driveMinutes: Math.ceil(seconds / 60), states, ...(corrected ? { corrected } : {}) };
+}
+
+/** One computeRoutes call; null when Google could not be reached or answered with an error. */
+async function computeRoute(key: string, waypoints: Waypoint[]): Promise<RoutesBody | null> {
   const response = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
     method: 'POST',
     headers: {
@@ -53,9 +102,9 @@ export async function routeThrough(stops: string[]): Promise<Route | Unmatched |
       'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.steps.navigationInstruction.instructions,geocodingResults',
     },
     body: JSON.stringify({
-      origin: { address: stops[0] },
-      destination: { address: stops[stops.length - 1] },
-      intermediates: stops.slice(1, -1).map((address) => ({ address })),
+      origin: waypoints[0],
+      destination: waypoints[waypoints.length - 1],
+      intermediates: waypoints.slice(1, -1),
       travelMode: 'DRIVE',
       units: 'IMPERIAL',
     }),
@@ -63,16 +112,35 @@ export async function routeThrough(stops: string[]): Promise<Route | Unmatched |
     signal: AbortSignal.timeout(8000),
   }).catch(() => null);
   if (!response?.ok) return null;
-  const body = (await response.json().catch(() => null)) as RoutesBody | null;
-  const unmatched = unmatchedStops(stops, body?.geocodingResults);
-  if (unmatched.length) return { unmatched };
-  const route = body?.routes?.[0];
-  const seconds = route?.duration ? Number(/^(\d+(?:\.\d+)?)s$/.exec(route.duration)?.[1]) : NaN;
-  if (!route || typeof route.distanceMeters !== 'number' || !Number.isFinite(seconds)) return null;
-  const instructions = (route.legs ?? []).flatMap((l) => l.steps ?? []).map((st) => st.navigationInstruction?.instructions ?? '');
-  const states = await statesAlong(key, route.polyline?.encodedPolyline ?? null, instructions);
-  // metres → tenths of a mile; seconds → minutes (rounded up).
-  return { distanceTenths: Math.round(route.distanceMeters / 160.9344), driveMinutes: Math.ceil(seconds / 60), states };
+  return (await response.json().catch(() => null)) as RoutesBody | null;
+}
+
+/** The Ithaca area, where most moves start: geocoding prefers it (any US address still works). */
+const ITHACA_BOUNDS = '42.30,-76.70|42.60,-76.30';
+
+/**
+ * The Geocoding API's best match for a typed address (US only, Ithaca area first). `exact` when
+ * Google did not have to guess (no partial match) and it is a real street address or place, not
+ * just a town or a street.
+ */
+export async function geocodeExact(key: string, address: string): Promise<{ placeId: string; formatted: string; exact: boolean } | null> {
+  const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
+  url.searchParams.set('address', address);
+  url.searchParams.set('components', 'country:US');
+  url.searchParams.set('bounds', ITHACA_BOUNDS);
+  url.searchParams.set('key', key);
+  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) }).catch(() => null);
+  if (!response?.ok) return null;
+  const body = (await response.json().catch(() => null)) as {
+    status?: string;
+    results?: { place_id?: string; formatted_address?: string; partial_match?: boolean; types?: string[]; geometry?: { location_type?: string } }[];
+  } | null;
+  const result = body?.status === 'OK' ? body.results?.[0] : undefined;
+  if (!result?.place_id || !result.formatted_address) return null;
+  const precise = ['ROOFTOP', 'RANGE_INTERPOLATED'].includes(result.geometry?.location_type ?? '') || (result.types ?? []).some((t) => ['street_address', 'premise', 'subpremise', 'establishment', 'point_of_interest'].includes(t));
+  // Several matches = Google is not sure which one was meant.
+  const exact = precise && !result.partial_match && (body?.results?.length ?? 0) === 1;
+  return { placeId: result.place_id, formatted: result.formatted_address.replace(/, USA$/, ''), exact };
 }
 
 type Geocoded = { partialMatch?: boolean; geocoderStatus?: { code?: number } };

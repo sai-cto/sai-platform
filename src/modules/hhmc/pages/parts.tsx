@@ -12,10 +12,10 @@ import {
 import type { EstimateStatus, InvoiceStatus, LeadStatus, Stage } from '../schema';
 
 const STAGE_TONES: Record<Stage, BadgeTone> = {
-  qualified: 'neutral',
+  qualified: 'amber',
   estimate_sent: 'blue',
   booked: 'green',
-  completed: 'amber',
+  completed: 'violet',
   closed: 'neutral',
   lost: 'red',
   cancelled: 'red',
