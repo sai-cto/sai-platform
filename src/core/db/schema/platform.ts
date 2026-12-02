@@ -258,5 +258,19 @@ export const paymentReferences = pgTable(
     metadata: jsonb('metadata').$type<Record<string, string>>().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('payment_references_business_idx').on(t.businessId, t.environment)],
+  (t) => [
+    index('payment_references_business_idx').on(t.businessId, t.environment),
+    // Read by reference from the webhook and the daily check (platform scope) or by its own business.
+    pgPolicy('payment_references_read', {
+      for: 'select',
+      to: appRole,
+      using: sql`current_setting('app.scope', true) = 'platform' or (business_id = nullif(current_setting('app.business_id', true), '')::uuid and environment::text = current_setting('app.environment', true))`,
+    }),
+    // Written only for the business and mode being charged. No UPDATE or DELETE policy.
+    pgPolicy('payment_references_insert', {
+      for: 'insert',
+      to: appRole,
+      withCheck: sql`business_id = nullif(current_setting('app.business_id', true), '')::uuid and environment::text = current_setting('app.environment', true)`,
+    }),
+  ],
 );

@@ -1,0 +1,3 @@
+ALTER TABLE "payment_references" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE POLICY "payment_references_read" ON "payment_references" AS PERMISSIVE FOR SELECT TO "sai_app" USING (current_setting('app.scope', true) = 'platform' or (business_id = nullif(current_setting('app.business_id', true), '')::uuid and environment::text = current_setting('app.environment', true)));--> statement-breakpoint
+CREATE POLICY "payment_references_insert" ON "payment_references" AS PERMISSIVE FOR INSERT TO "sai_app" WITH CHECK (business_id = nullif(current_setting('app.business_id', true), '')::uuid and environment::text = current_setting('app.environment', true));

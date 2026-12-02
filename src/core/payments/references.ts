@@ -6,7 +6,7 @@
  * "[ref <id>]" and the id points at the row written here before the charge was sent.
  */
 import crypto from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import { paymentReferences } from '../db/schema';
 import { isUuid } from '../ids';
@@ -40,7 +40,10 @@ export async function rememberPayment(provider: string, metadata: Record<string,
   const environment = metadata.sai_env;
   if (!isUuid(businessId) || (environment !== 'live' && environment !== 'sandbox')) throw new Error('A card charge must name its business and mode.');
   const ref = newReference();
-  await getDb().insert(paymentReferences).values({ ref, provider, businessId, environment, metadata });
+  await getDb().transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.scope', 'business', true), set_config('app.business_id', ${businessId}, true), set_config('app.environment', ${environment}, true)`);
+    await tx.insert(paymentReferences).values({ ref, provider, businessId, environment, metadata });
+  });
   return ref;
 }
 
@@ -48,6 +51,10 @@ export async function rememberPayment(provider: string, metadata: Record<string,
 export async function metadataForReference(description: string | null | undefined): Promise<Record<string, string>> {
   const ref = referenceIn(description);
   if (!ref) return {};
-  const [row] = await getDb().select({ metadata: paymentReferences.metadata }).from(paymentReferences).where(eq(paymentReferences.ref, ref)).limit(1);
+  // A lookup by an unguessable reference, before the business is known: platform scope, read only.
+  const [row] = await getDb().transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.scope', 'platform', true), set_config('app.business_id', '', true), set_config('app.environment', '', true)`);
+    return tx.select({ metadata: paymentReferences.metadata }).from(paymentReferences).where(eq(paymentReferences.ref, ref)).limit(1);
+  });
   return row?.metadata ?? {};
 }
