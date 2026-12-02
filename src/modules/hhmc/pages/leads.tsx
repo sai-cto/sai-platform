@@ -27,8 +27,10 @@ import { listTrucks } from '../services/booking';
 import { ServiceTypeFields, TruckPicker } from './jobs';
 import { CORE, P } from '../permissions';
 import { BEDROOMS, CALL_OUTCOME_LABELS, LEAD_STATUS_LABELS } from '../rules';
-import { LEAD_SOURCES, type hhmcLeads, type LeadStatus } from '../schema';
+import { LEAD_SOURCES, type hhmcLeads } from '../schema';
 import { conversionPreview, LEADS_PAGE_SIZE, listLeads } from '../services/leads';
+import { LEAD_STATUS_CHOICES, leadQuery } from '../services/list-params';
+import { ExportButton } from './export-button';
 import { leadPage } from '../services/views';
 import { Disclosure } from './disclosure';
 import { areaClass } from './jobs';
@@ -39,22 +41,22 @@ import { formatPhone } from '@/ui/format';
 type Lead = typeof hhmcLeads.$inferSelect;
 
 export async function LeadsPage({ ctx, searchParams, basePath }: PortalPageProps) {
-  const statuses = ['all', 'new', 'disqualified', 'converted'] as const;
-  const status = statuses.find((s) => s === searchParams.status) ?? 'all';
-  const page = Math.max(1, Number.parseInt(searchParams.page ?? '1', 10) || 1);
-  const { rows, total } = await listLeads(ctx, {
-    status: status as LeadStatus | 'all',
-    source: searchParams.source,
-    q: searchParams.q,
-    page,
-  });
+  const statuses = LEAD_STATUS_CHOICES;
+  const filters = leadQuery(searchParams);
+  const { status, page } = filters;
+  const { rows, total } = await listLeads(ctx, filters);
   const base = `${basePath}/leads`;
   return (
     <>
       <PageHeader
         title="Leads"
         description="Inquiries before a job exists. Convert a lead to start its job."
-        actions={can(ctx, P.leadsWrite) ? <Link href={`${base}/new`} className={buttonClass({ variant: 'primary' })}>Add lead</Link> : null}
+        actions={
+          <>
+            <ExportButton ctx={ctx} list="leads" searchParams={searchParams} />
+            {can(ctx, P.leadsWrite) ? <Link href={`${base}/new`} className={buttonClass({ variant: 'primary' })}>Add lead</Link> : null}
+          </>
+        }
       />
       <Card flush>
         <form className="flex flex-wrap items-end gap-3 border-b border-zinc-200 p-3" action={base}>

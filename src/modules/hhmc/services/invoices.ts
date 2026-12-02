@@ -43,6 +43,7 @@ import {
 import { jobDaysOf } from './booking';
 import { moveStage } from './jobs';
 import { describeManual, manualDetails, type ManualPaymentInput } from './manual-payment';
+import { pageOf } from './paging';
 import { balanceDueCents, baseTotalCents, cardChargeCents, minutesToQtyHundredths, parseMoney, parseQty, SECTION_KEYS } from './pricing';
 
 export const INVOICES_PAGE_SIZE = 25;
@@ -454,7 +455,8 @@ export async function voidInvoice(ctx: BusinessContext, invoiceId: string, now: 
 
 // ---------------------------------------------------------------- list
 
-export type InvoiceFilters = { status?: InvoiceStatus | 'open' | 'past_due' | 'all'; page?: number };
+/** `all`: every matching row, no page (CSV export). */
+export type InvoiceFilters = { status?: InvoiceStatus | 'open' | 'past_due' | 'all'; page?: number; all?: boolean };
 
 export async function listInvoices(ctx: BusinessContext, filters: InvoiceFilters = {}, now: Date = new Date()) {
   return withScope(ctx, P.invoicesRead, async (s) => {
@@ -472,15 +474,18 @@ export async function listInvoices(ctx: BusinessContext, filters: InvoiceFilters
             : eq(hhmcInvoices.status, status),
     );
     const page = Math.max(1, filters.page ?? 1);
-    const rows = await s.db
-      .select({ invoice: hhmcInvoices, job: hhmcJobs, customer: customers })
-      .from(hhmcInvoices)
-      .innerJoin(hhmcJobs, eq(hhmcJobs.id, hhmcInvoices.jobId))
-      .innerJoin(customers, eq(customers.id, hhmcInvoices.customerId))
-      .where(where)
-      .orderBy(desc(hhmcInvoices.invoiceDate), desc(hhmcInvoices.createdAt))
-      .limit(INVOICES_PAGE_SIZE)
-      .offset((page - 1) * INVOICES_PAGE_SIZE);
+    const rows = await pageOf(
+      s.db
+        .select({ invoice: hhmcInvoices, job: hhmcJobs, customer: customers })
+        .from(hhmcInvoices)
+        .innerJoin(hhmcJobs, eq(hhmcJobs.id, hhmcInvoices.jobId))
+        .innerJoin(customers, eq(customers.id, hhmcInvoices.customerId))
+        .where(where)
+        .orderBy(desc(hhmcInvoices.invoiceDate), desc(hhmcInvoices.createdAt), desc(hhmcInvoices.id))
+        .$dynamic(),
+      page,
+      filters.all ? null : INVOICES_PAGE_SIZE,
+    );
     return { rows, total: await s.db.$count(hhmcInvoices, where), page, today };
   });
 }

@@ -28,6 +28,7 @@ import { CORE, P, permissions } from './permissions';
 import { seedDemoData } from './seed';
 import { processDueAutomationsInScope } from './services/automations';
 import { estimateFunnel, invoiceTotals, leadsThisMonth, upcomingMoves } from './services/dashboard';
+import { exportList } from './services/exports';
 import { searchHhmc } from './services/search';
 import { submitWebsiteLead } from './services/website-intake';
 import { settingsDefaults, settingsFields, settingsSchema } from './settings';
@@ -196,6 +197,9 @@ export const hhmcModule = defineModule({
     const m = /^email-preview\/(estimate|invoice|booking)\/([0-9a-f-]{36})\/(estimate|invoice|terms)\.pdf$/.exec(name);
     return m ? draftAttachment(ctx, m[1] as 'estimate' | 'invoice' | 'booking', m[2], m[3]) : null;
   },
+
+  // "Export CSV" on the lists and under the dashboard's numbers (managers; every export is logged).
+  staffExports: (ctx, list, query) => exportList(ctx, list, query),
 
   settings: { schema: settingsSchema, defaults: settingsDefaults, fields: settingsFields },
   // HHMC's admins run everything from inside the app (managers' feedback round 1, Nov 2026):

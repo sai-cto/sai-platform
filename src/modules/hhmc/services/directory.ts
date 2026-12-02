@@ -14,6 +14,7 @@ import { CORE, P } from '../permissions';
 import { hhmcEstimates, hhmcInvoices, hhmcJobs, hhmcLeads, type EstimateStatus } from '../schema';
 import { sourceRecordsFor } from './source';
 import { balanceOf } from './invoices';
+import { pageOf } from './paging';
 
 export const CONTACTS_PAGE_SIZE = 50;
 export const ESTIMATES_PAGE_SIZE = 50;
@@ -24,7 +25,7 @@ function like(q: string | undefined) {
 }
 
 /** HHMC's contacts (the business's core customers) with how many work requests each has. */
-export async function listContacts(ctx: BusinessContext, options: { q?: string; page?: number }) {
+export async function listContacts(ctx: BusinessContext, options: { q?: string; page?: number; all?: boolean }) {
   return withScope(ctx, CORE.customersRead, async (s) => {
     const page = Math.max(1, options.page ?? 1);
     const term = like(options.q);
@@ -48,14 +49,17 @@ export async function listContacts(ctx: BusinessContext, options: { q?: string; 
       .groupBy(hhmcJobs.customerId)
       .as('j');
     const [{ total }] = await s.db.select({ total: count() }).from(customers).where(filter);
-    const rows = await s.db
-      .select({ customer: customers, jobs: jobs.jobs, lastMove: jobs.lastMove })
-      .from(customers)
-      .leftJoin(jobs, eq(jobs.customerId, customers.id))
-      .where(filter)
-      .orderBy(desc(sql`coalesce(${jobs.lastMove}, '0001-01-01')`), asc(customers.lastName), asc(customers.firstName))
-      .limit(CONTACTS_PAGE_SIZE)
-      .offset((page - 1) * CONTACTS_PAGE_SIZE);
+    const rows = await pageOf(
+      s.db
+        .select({ customer: customers, jobs: jobs.jobs, lastMove: jobs.lastMove })
+        .from(customers)
+        .leftJoin(jobs, eq(jobs.customerId, customers.id))
+        .where(filter)
+        .orderBy(desc(sql`coalesce(${jobs.lastMove}, '0001-01-01')`), asc(customers.lastName), asc(customers.firstName), asc(customers.id))
+        .$dynamic(),
+      page,
+      options.all ? null : CONTACTS_PAGE_SIZE,
+    );
     // Work-request numbers only for people who may see work requests.
     const seesJobs = can(ctx, P.jobsRead);
     return { rows: rows.map((r) => ({ ...r, jobs: seesJobs ? Number(r.jobs ?? 0) : null, lastMove: seesJobs ? r.lastMove : null })), total: Number(total) };
@@ -92,7 +96,7 @@ export async function contactPage(ctx: BusinessContext, customerId: string) {
 export type EstimateFilter = EstimateStatus | 'open' | 'all';
 
 /** Every estimate version, newest first, with its work request and customer. */
-export async function listEstimates(ctx: BusinessContext, options: { status?: EstimateFilter; q?: string; page?: number }) {
+export async function listEstimates(ctx: BusinessContext, options: { status?: EstimateFilter; q?: string; page?: number; all?: boolean }) {
   return withScope(ctx, P.jobsRead, async (s) => {
     const page = Math.max(1, options.page ?? 1);
     const status = options.status ?? 'open';
@@ -122,7 +126,7 @@ export async function listEstimates(ctx: BusinessContext, options: { status?: Es
       .innerJoin(hhmcJobs, and(eq(hhmcJobs.id, hhmcEstimates.jobId), s.where(hhmcJobs, 'include')))
       .innerJoin(customers, and(eq(customers.id, hhmcJobs.customerId), s.where(customers, 'include')))
       .where(filter);
-    const rows = await base.orderBy(desc(hhmcEstimates.sentAt), desc(hhmcEstimates.version)).limit(ESTIMATES_PAGE_SIZE).offset((page - 1) * ESTIMATES_PAGE_SIZE);
+    const rows = await pageOf(base.orderBy(desc(hhmcEstimates.sentAt), desc(hhmcEstimates.version), desc(hhmcEstimates.id)).$dynamic(), page, options.all ? null : ESTIMATES_PAGE_SIZE);
     return { rows, total: Number(total) };
   });
 }

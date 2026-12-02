@@ -30,6 +30,7 @@ export const P = {
   paymentsCharge: 'hhmc.payments.charge',
   paymentsRefund: 'hhmc.payments.refund',
   paymentMethodsRead: 'hhmc.payment_methods.read',
+  exports: 'hhmc.exports',
   customerEstimate: 'hhmc.customer.estimate',
   customerInvoice: 'hhmc.customer.invoice',
 } as const;
@@ -65,6 +66,7 @@ export const permissions: PermissionDef[] = [
   { key: P.paymentsCharge, label: 'Charge a customer\'s saved card for the remaining balance (managers)', kind: 'write', defaultForStaff: false },
   { key: P.paymentsRefund, label: 'Refund a payment, in full or in part (managers)', kind: 'write', defaultForStaff: false },
   { key: P.paymentMethodsRead, label: 'See customers\' saved payment details: every look is logged (managers)', kind: 'read', defaultForStaff: false },
+  { key: P.exports, label: 'Export lists and the dashboard\'s lists to CSV: every export is logged (managers)', kind: 'read', defaultForStaff: false },
   { key: P.customerEstimate, label: 'Customer link only: review, sign and pay the deposit on one estimate', kind: 'write', defaultForStaff: false },
   { key: P.customerInvoice, label: 'Customer link only: pay one invoice', kind: 'write', defaultForStaff: false },
 ];

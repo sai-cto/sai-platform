@@ -27,6 +27,7 @@ import { hhmcJobs, hhmcLeads, LEAD_SOURCES, type LeadStatus } from '../schema';
 import { cancelQueued, enqueue } from './automations';
 import { loadLead } from './common';
 import { optionalText, parse } from './input';
+import { pageOf } from './paging';
 import { createJobInScope, jobDetailsInput } from './jobs';
 
 export const LEADS_PAGE_SIZE = 25;
@@ -67,7 +68,8 @@ function checkContact(input: { firstName: string; lastName: string; email: strin
   if (!input.email && !input.phone) throw new ValidationError('Enter an email address or a phone number.');
 }
 
-export type LeadFilters = { status?: LeadStatus | 'all'; source?: string; q?: string; page?: number };
+/** `all`: every matching row, no page (CSV export). */
+export type LeadFilters = { status?: LeadStatus | 'all'; source?: string; q?: string; page?: number; all?: boolean };
 
 export async function listLeads(ctx: BusinessContext, filters: LeadFilters = {}) {
   return withScope(ctx, P.leadsRead, async (s) => {
@@ -90,13 +92,11 @@ export async function listLeads(ctx: BusinessContext, filters: LeadFilters = {})
         : undefined,
     );
     const page = Math.max(1, filters.page ?? 1);
-    const rows = await s.db
-      .select()
-      .from(hhmcLeads)
-      .where(where)
-      .orderBy(desc(hhmcLeads.createdAt))
-      .limit(LEADS_PAGE_SIZE)
-      .offset((page - 1) * LEADS_PAGE_SIZE);
+    const rows = await pageOf(
+      s.db.select().from(hhmcLeads).where(where).orderBy(desc(hhmcLeads.createdAt), desc(hhmcLeads.id)).$dynamic(),
+      page,
+      filters.all ? null : LEADS_PAGE_SIZE,
+    );
     return { rows, total: await s.db.$count(hhmcLeads, where), page };
   });
 }

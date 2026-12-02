@@ -181,3 +181,34 @@ test('test mode has its own jobs; a live job is "not found" there', async ({ pag
   await expect(page.locator('tbody tr').first()).toBeVisible();
   expect((await page.request.get(`/console/hhmc/sandbox/app/jobs/${jobId}`)).status()).toBe(404);
 });
+
+test('managers export the list behind a dashboard number to CSV; staff get no button', async ({ page }) => {
+  await loginAs(page, SEED.hhmcAdmin);
+  // A phone: the button must fit next to Close.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${APP}?list=requests&range=all`);
+  const records = page.locator('#records');
+  const button = records.getByTestId('export-dashboard');
+  await expect(button).toHaveText('Export CSV');
+  const box = (await button.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(375);
+  const count = Number(((await records.getByText(/\d+ records?$/).first().textContent()) ?? '').match(/([\d,]+) records?$/)![1].replace(/,/g, ''));
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  expect(download.suggestedFilename()).toMatch(/^hhmc-dashboard-requests-live-\d{4}-\d{2}-\d{2}\.csv$/);
+  const fs = await import('node:fs/promises');
+  const text = await fs.readFile((await download.path())!, 'utf8');
+  expect(text.charCodeAt(0)).toBe(0xfeff);
+  const lines = text.slice(1).trim().split('\r\n');
+  expect(lines[0]).toBe('Customer,Record,Move date,Created,Source,Amount,Paid,Balance,Status');
+  expect(lines.length - 1).toBe(count);
+
+  // The Leads list has the same button; staff without the permission see none and are refused.
+  await page.goto(`${APP}/leads`);
+  await expect(page.getByTestId('export-leads')).toBeVisible();
+  await loginAs(page, 'hhmc.staff@sai.example');
+  await page.goto(`${APP}/leads`);
+  await expect(page.getByRole('heading', { name: 'Leads', level: 1 })).toBeVisible();
+  await expect(page.getByTestId('export-leads')).toHaveCount(0);
+  expect((await page.request.get('/console/hhmc/live/app-export/leads')).status()).toBe(404);
+});

@@ -9,36 +9,34 @@ import { buttonClass } from '@/ui/button';
 import { formatDateTime, formatMoney } from '@/ui/format';
 import { Card, EmptyState, Field, PageHeader, Table, Td, Th, inputClass } from '@/ui/layout';
 import { Pagination } from '@/ui/pagination';
-import { ESTIMATES_PAGE_SIZE, listEstimates, type EstimateFilter } from '../services/directory';
+import { ESTIMATES_PAGE_SIZE, listEstimates } from '../services/directory';
+import { ESTIMATE_FILTERS, estimateQuery } from '../services/list-params';
+import { ExportButton } from './export-button';
 import { baseTotalCents } from '../services/pricing';
 import { EstimateStatusBadge, Select, formatDay, hrefWith } from './parts';
 
-const FILTERS: { value: EstimateFilter; label: string }[] = [
-  { value: 'open', label: 'In force (sent, viewed, signed)' },
-  { value: 'sent', label: 'Sent' },
-  { value: 'viewed', label: 'Viewed' },
-  { value: 'signed', label: 'Signed' },
-  { value: 'void', label: 'Void' },
-  { value: 'all', label: 'All' },
-];
-
 export async function EstimatesPage({ ctx, searchParams, basePath }: PortalPageProps) {
-  const status = FILTERS.find((f) => f.value === searchParams.status)?.value ?? 'open';
-  const page = Math.max(1, Number.parseInt(searchParams.page ?? '1', 10) || 1);
-  const { rows, total } = await listEstimates(ctx, { status, q: searchParams.q, page });
+  const filters = estimateQuery(searchParams);
+  const { status, page } = filters;
+  const { rows, total } = await listEstimates(ctx, filters);
   const base = `${basePath}/estimates`;
   return (
     <>
       <PageHeader
         title="Estimates"
         description="Every estimate sent, newest first. To make one, open a work request (or start one from a contact) and use “Build the estimate”."
-        actions={<Link href={`${basePath}/jobs`} className={buttonClass({ variant: 'secondary' })}>Work requests</Link>}
+        actions={
+          <>
+            <ExportButton ctx={ctx} list="estimates" searchParams={searchParams} />
+            <Link href={`${basePath}/jobs`} className={buttonClass({ variant: 'secondary' })}>Work requests</Link>
+          </>
+        }
       />
       <Card flush>
         <form className="flex flex-wrap items-end gap-3 border-b border-zinc-200 p-3" action={base}>
           <Field label="Status" htmlFor="e-status">
             <Select id="e-status" name="status" defaultValue={status}>
-              {FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+              {ESTIMATE_FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
             </Select>
           </Field>
           <Field label="Search" htmlFor="e-q">
