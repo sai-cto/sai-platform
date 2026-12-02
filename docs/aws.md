@@ -86,8 +86,9 @@ secret value in a file in this repository.
 | `EMAIL_PROVIDER` (`ses`), `EMAIL_FROM`, `EMAIL_ALLOWED_RECIPIENTS` | service settings (docs/hhmc-emails.md) |
 | `HHMC_MAIL_PROVIDER` (`graph`), `HHMC_MAIL_CLIENT_ID`, `HHMC_MAIL_FROM`; `HHMC_MAIL_CLIENT_SECRET` | service settings; secret `sai/console/hhmc-mail-client-secret` (HHMC customer emails through Microsoft 365: `scripts/aws/hhmc-mail-setup.sh <client-id>`, docs/hhmc-emails.md) |
 | `GOOGLE_MAPS_API_KEY` (server), `GOOGLE_MAPS_EMBED_KEY` (browser) | secrets `sai/console/google-maps-server-key`, `sai/console/google-maps-browser-key` (optional) |
-| `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | secrets `sai/console/stripe-secret-key`, `sai/console/stripe-publishable-key`, `sai/console/stripe-webhook-secret` (Stripe TEST keys only; docs/hhmc-payments.md) |
-| `PAYMENT_PROVIDER` (`stripe`) | set by `scripts/aws/console-service.sh` once the three Stripe secrets exist |
+| `AUTHORIZENET_SANDBOX_API_LOGIN_ID`, `AUTHORIZENET_SANDBOX_TRANSACTION_KEY`, `AUTHORIZENET_SANDBOX_SIGNATURE_KEY` | secrets `sai/console/authorizenet-sandbox-{api-login-id,transaction-key,signature-key}` (docs/hhmc-payments.md) |
+| `AUTHORIZENET_LIVE_*` and `AUTHORIZENET_LIVE_ENABLED` | secrets `sai/console/authorizenet-live-…`; passed only when `.env.aws` has `AUTHORIZENET_LIVE=true` (CTO approval) |
+| `PAYMENT_PROVIDER` (`authorizenet`) | set by `scripts/aws/console-service.sh` once the three sandbox secrets exist |
 
 To change a secret: `scripts/aws/set-secret.sh <name>` (it reads the value from your keyboard,
 never from the command line), then redeploy.
