@@ -9,7 +9,7 @@ One page: what runs at the console's AWS address right now. Update it with every
 | Production commit | The commit on `main` that last changed this file: `git log -1 --format='%h %s' origin/main -- docs/RELEASE.md`. The matching green run is under Actions › *Deploy to AWS*. |
 | Previous production commit | `f1942da` (Dec 3, 2026, migration level 0025) |
 | Migration level | **0026** `db/migrations/0026_hhmc_booking_time_delivery.sql`: additive only (new columns on `hhmc_jobs`, `hhmc_job_days`, `hhmc_estimates`; a backfill of booking and delivery state). Nothing dropped, no data or payment history removed. Applied by the container on start (`scripts/aws/start.sh`). |
-| Deploy gate | `checks` job: typecheck, lint, secret scan, integration tests, end-to-end tests. Deploy jobs `needs: checks`. |
+| Deploy gate | `.github/workflows/checks.yml`: typecheck, lint, secret scan, integration tests, end-to-end tests. Deploy jobs `needs: checks`; the same checks run on every branch push. |
 | Address | <https://sa-c95d7b62b8154ff2a92f661e2c28a8a2.ecs.us-east-1.on.aws> (health: `/api/health`) |
 
 ## Provider modes

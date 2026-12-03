@@ -1,0 +1,41 @@
+# The checks every deploy waits for (launch review, Dec 3, 2026): typecheck, lint, the secret and
+# personal-data scan, every integration test (a real PostgreSQL in Docker, the fake Authorize.net
+# and the fake mail channel: nothing leaves the runner) and the end-to-end suite in a real browser
+# (test database, test card, fake inbox). Deploy to AWS calls this for main; it also runs on every
+# other branch so a branch is known green before it is merged.
+name: Checks
+
+on:
+  workflow_call:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Secret and personal-data scan
+        run: npm run secret-scan
+      - name: Local database (Docker), migrations and seed data
+        run: npm run setup
+      - name: Integration tests
+        run: npm test
+      - name: Browser for the end-to-end tests
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end tests
+        run: npx playwright test --trace off

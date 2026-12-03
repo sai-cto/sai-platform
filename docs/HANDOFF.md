@@ -15,7 +15,7 @@ rewrite: December 3, 2026 (launch review, `docs/LAUNCH-REVIEW.md`).
 | HHMC customer email | **Microsoft 365 / Graph** `sendMail` as hiredhands@studentagencies.com | `docs/hhmc-emails.md` |
 | Staff sign-in | Microsoft 365 (Entra) | `docs/aws.md` |
 | Scheduler (automatic emails, payment check) | EventBridge → `/api/cron/scheduled` every 15 minutes | `docs/aws.md` |
-| Deploys | GitHub Actions on every push to `main`: checks first, then AWS | `.github/workflows/deploy-aws.yml` |
+| Deploys | GitHub Actions on every push to `main`: checks first (`checks.yml`, also run on every other branch), then AWS | `.github/workflows/deploy-aws.yml` |
 
 The current production release, its migration level and provider modes: `docs/RELEASE.md`.
 

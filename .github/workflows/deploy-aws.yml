@@ -22,36 +22,11 @@ env:
   DEPLOY_ROLE: arn:aws:iam::960129066398:role/sai-github-deploy
 
 jobs:
-  # Launch review (Dec 3, 2026): main cannot deploy unless the checks pass. Typecheck, lint, the
-  # secret and personal-data scan, every integration test (a real PostgreSQL in Docker, the fake
-  # Authorize.net and the fake mail channel: nothing leaves the runner) and the end-to-end suite in
-  # a real browser (test database, test card, fake inbox).
+  # Launch review (Dec 3, 2026): main cannot deploy unless the checks pass (checks.yml).
   checks:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    uses: ./.github/workflows/checks.yml
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Typecheck
-        run: npm run typecheck
-      - name: Lint
-        run: npm run lint
-      - name: Secret and personal-data scan
-        run: npm run secret-scan
-      - name: Local database (Docker), migrations and seed data
-        run: npm run setup
-      - name: Integration tests
-        run: npm test
-      - name: Browser for the end-to-end tests
-        run: npx playwright install --with-deps chromium
-      - name: End-to-end tests
-        run: npx playwright test --trace off
 
   console:
     needs: checks
