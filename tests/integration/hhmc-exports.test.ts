@@ -154,7 +154,7 @@ describe('HHMC CSV exports: the rows are the list’s rows', () => {
     const range = { from: inside, to: inside };
     const file = await exportList(ctx, 'dashboard', { list: 'moves', ...range });
     const [header, ...rows] = parse(file!.csv);
-    expect(header).toEqual(['Customer', 'Record', 'Move date', 'Move date', 'Source', 'Amount', 'Paid', 'Balance', 'Status']);
+    expect(header).toEqual(['Customer', 'Record', 'Move date', 'Move day', 'Source', 'Amount', 'Paid', 'Balance', 'Status']);
     const detail = await withScope(ctx, P.jobsRead, (s) => dashboardList(s, 'moves', range));
     expect(rows.map((r) => r[1])).toEqual(detail.rows.map((r) => r.reference));
     expect(rows.map((r) => r[1])).toContain(a.job.jobNumber);
