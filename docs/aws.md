@@ -1,11 +1,13 @@
 # Running on AWS
 
 The SAI Console and the Hired Hands website run on AWS in account `960129066398`, region
-`us-east-1` (N. Virginia). This replaced Vercel + Neon in November 2026.
+`us-east-1` (N. Virginia). It is the only hosting the deploy workflow targets; the earlier Vercel + Neon setup is not deployed to.
+HHMC card payments go through Authorize.net (`docs/hhmc-payments.md`) and HHMC customer email
+through Microsoft 365 / Graph (`docs/hhmc-emails.md`). The release in production: `docs/RELEASE.md`.
 
 - SAI Console: <https://sa-c95d7b62b8154ff2a92f661e2c28a8a2.ecs.us-east-1.on.aws>
 - Hired Hands website: <https://d19nd4qfh33bnj.cloudfront.net> (the deploy points its quote form at the
-  AWS console; the file in the repository keeps the Vercel address until Vercel is switched off)
+  AWS console, whatever address `hiredhands-site/free-quote.html` holds in the repository)
 - Microsoft sign-in redirect URI (registered in Entra):
   `https://sa-c95d7b62b8154ff2a92f661e2c28a8a2.ecs.us-east-1.on.aws/api/auth/microsoft/callback`
 
@@ -35,8 +37,7 @@ reachable from the internet, low cost at our size, and simple enough for a stude
 - **Lightsail containers + database**: about half the price, but PostgreSQL only up to 16 (we
   run 18) and no documented private path from containers to the database. Rejected.
 - **Database: RDS PostgreSQL vs Aurora Serverless v2**: Aurora's minimum capacity costs more than
-  a db.t4g.micro at our size, and we don't need its scaling. RDS chosen, same major version (18)
-  as Neon.
+  a db.t4g.micro at our size, and we don't need its scaling. RDS chosen (PostgreSQL 18).
 
 ## Monthly cost (estimate, us-east-1)
 
@@ -113,7 +114,9 @@ aws sso login --profile sai
 
 ## Deploying
 
-Push to `main`. GitHub Actions builds the image, pushes it to ECR and updates the service; then it
+Push to `main`. GitHub Actions first runs the **checks** (typecheck, lint, secret scan, every
+integration test against PostgreSQL in Docker, and the end-to-end browser suite, about 20–30
+minutes); only if they pass does it deploy. Then it builds the image, pushes it to ECR and updates the service; then it
 uploads `hiredhands-site/` to S3 and clears CloudFront's cache. GitHub signs in to AWS with a
 short-lived OIDC token; the role `sai-github-deploy` only accepts `main` of `sai-cto/sai-platform`.
 
@@ -137,16 +140,9 @@ start (ECS rolls back) and the running one would not restart.
   secrets.
 - For a portable copy, take a manual snapshot in the RDS console (*Actions → Take snapshot*).
 
-## Moving from Vercel + Neon (November 2026)
+## History
 
-1. The Neon database was dumped (`pg_dump`), restored into RDS with `scripts/aws/restore-db.sh`
-   (row counts matched exactly), then the Movegistics history was imported with
-   `scripts/aws/import-movegistics.sh`.
-2. Vercel and Neon were left running and unchanged until AWS was confirmed working.
-3. Anything entered on the Vercel console after the dump is not in AWS. If that happened, take a
-   fresh Neon dump and restore it into a new, empty database before switching people over (the
-   restore refuses a database that already has tables).
-4. `LINK_SIGNING_SECRET` and `MICROSOFT_CLIENT_SECRET` could not be read back from Vercel. A new
-   link secret was generated (estimate links sent from Vercel stop working; there were none
-   outstanding), and the Microsoft secret must be a new client secret from Entra
-   (`scripts/aws/set-secret.sh microsoft-client-secret`, then redeploy).
+The console moved here from Vercel + Neon in November 2026 (a `pg_dump` restored with
+`scripts/aws/restore-db.sh`, row counts matched). The deploy workflow no longer targets them. If
+the old Vercel project is still connected to this repository, disconnect it in Vercel so it stops
+building `main`, and delete the Neon database once nobody needs its copy.

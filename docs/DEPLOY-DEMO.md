@@ -1,5 +1,7 @@
 # Put the Hired Hands site online (pilot, Microsoft sign-in)
 
+> **Retired (Dec 2026).** This describes the Vercel + Neon pilot, which no longer runs. The console is on AWS: see `docs/aws.md` (deploys, secrets, the Movegistics import with `scripts/aws/import-movegistics.sh`). Kept for history only; do not follow these steps.
+
 This puts the platform on the internet as a **pilot**: HHMC's managers use it with real jobs and
 sign in with their **SAI Microsoft 365 account**. Nobody else can get in.
 

@@ -14,7 +14,7 @@ never overwrites their changes.
 | Where | Button | Attachments | Link in the body |
 | --- | --- | --- | --- |
 | Work request › Estimates (and the page header) | **Email estimate to customer** | The estimate PDF, and the Terms & Conditions PDF | Review, sign and pay the deposit |
-| Work request › Invoices, and the Invoice page | **Email invoice to customer** | The invoice PDF | Pay by card (Stripe), while a balance is due |
+| Work request › Invoices, and the Invoice page | **Email invoice to customer** | The invoice PDF | Pay by card (Authorize.net), while a balance is due |
 | Work request (a confirmed move) | **Email booking confirmation + calendar invite** | The signed estimate PDF | Their signed estimate and deposit |
 
 - The preview has To (the customer's email, editable), an optional CC, and the subject and body from

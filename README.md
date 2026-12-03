@@ -6,7 +6,9 @@ One proprietary software platform for Student Agencies Inc. (SAI) and its nine s
 - **Shared core** — login, users, roles, customers, payments, scheduling, notifications, files, the activity log and analytics.
 - **Business modules** — one per business, built on the core, with each business's data kept strictly separate.
 
-**Where things stand right now:** see [`docs/PROGRESS.md`](docs/PROGRESS.md).
+**Where things stand right now:** see [`docs/PROGRESS.md`](docs/PROGRESS.md). **In production:** [`docs/RELEASE.md`](docs/RELEASE.md).
+
+**Hosting:** AWS (`docs/aws.md`), deployed automatically from `main` once the checks pass. Hired Hands takes cards through Authorize.net and emails customers through Microsoft 365 (Graph).
 
 ## Set up (about 10 minutes)
 
@@ -46,7 +48,7 @@ Dev login only exists when `AUTH_DEV_LOGIN=true` and the app is not running in p
 | Command | What it does |
 |---|---|
 | `npm run dev` | Start the app at <http://localhost:3000> |
-| `npm run check` | Typecheck, lint, integration tests and secret scan — run before every commit |
+| `npm run check` | Typecheck, lint, integration tests and secret scan — run before every commit (the deploy runs these and the browser tests, and refuses to deploy if any fail) |
 | `npm test` | Integration tests (need the database running) |
 | `npm run test:e2e` | Browser tests (first time: `npx playwright install chromium`) |
 | `npm run db:up` / `npm run db:down` | Start / stop the local database |
@@ -60,7 +62,7 @@ Dev login only exists when `AUTH_DEV_LOGIN=true` and the app is not running in p
 | `npm run test:e2e:demo` | Browser tests of the hosted demo, locally (production build in demo mode) |
 | `npm run hhmc:import` | Hired Hands only, local only: import Movegistics' exports into the local live data and reconcile (see `docs/hhmc-analysis/PLAN.md`, Phase 5C) |
 | `npm run hhmc:import:real` | Hired Hands, local only: put Movegistics' seven list exports in `data/movegistics/` (git-ignored) and run this. Loads them into the local database's HHMC **live** data (the first run replaces the fake demo moves), re-runnable after every fresh export without duplicates, and prints the reconciliation (full report in `data/movegistics-reports/`). Optional: `data/movegistics/refund-amounts.csv` ("Payment ID","Refunded Amount") for partial refunds the export has no amount for |
-| `npm run hhmc:import:pilot -- --confirm-host <host>` | Hired Hands: the same exports into the hosted pilot (Neon), after a `pg_dump` backup of it; needs `.env.pilot`. Runbook: [`docs/HHMC-PILOT-REFRESH.md`](docs/HHMC-PILOT-REFRESH.md) |
+| `npm run hhmc:import:pilot -- --confirm-host <host>` | Hired Hands: the same exports into a hosted database after a backup of it. On AWS use `scripts/aws/import-movegistics.sh` (docs/aws.md) |
 | `npm run hhmc:perf` | Hired Hands: how long each screen takes to load its data from the local database (median of 5), flagging anything over 500 ms. Fake full-scale data for it: `npx tsx scripts/hhmc-import/generate-fake-exports.ts --out <dir> --scale 2`, then `npm run hhmc:import -- --dir <dir> --clear-live-demo` |
 | `npm run hhmc:automations` | Send Hired Hands' due automatic emails (no scheduler yet) |
 | `npm run demo:seed` | Hosted demo only: wipe and re-seed the demo database (see `docs/DEPLOY-DEMO.md`) |
@@ -84,7 +86,11 @@ Dev login only exists when `AUTH_DEV_LOGIN=true` and the app is not running in p
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | You wonder why something is the way it is |
 | [`docs/HANDOFF.md`](docs/HANDOFF.md) | You are taking over the project |
 | [`docs/pwa.md`](docs/pwa.md) | You are changing the installable app: the service worker, what it may store, the manifest, install, updates |
-| [`docs/DEPLOY-DEMO.md`](docs/DEPLOY-DEMO.md) | You want to put the HHMC site online (pilot with Microsoft sign-in, or fake-data demo) |
+| [`docs/aws.md`](docs/aws.md) | You deploy, change hosting settings or secrets (AWS: ECS, RDS, S3, CloudFront; deploys from `main`) |
+| [`docs/RELEASE.md`](docs/RELEASE.md) | You want to know what is in production: commit, migration level, payment and email modes |
+| [`docs/hhmc-payments.md`](docs/hhmc-payments.md) | You touch HHMC card payments (Authorize.net) |
+| [`docs/hhmc-emails.md`](docs/hhmc-emails.md) | You touch HHMC customer email (Microsoft 365 / Graph) |
+| [`docs/LAUNCH-REVIEW.md`](docs/LAUNCH-REVIEW.md) | You want the Dec 2026 launch review: each finding, what changed, the evidence |
 | [`src/modules/hhmc/README.md`](src/modules/hhmc/README.md) | You are working on Hired Hands (rules with sources) |
 | [`src/modules/brss/README.md`](src/modules/brss/README.md) | You are working on the BRSS module (the first real one) |
 | [`docs/brss-analysis/`](docs/brss-analysis/) | You want to know how the old BRSS Salesforce system behaves |

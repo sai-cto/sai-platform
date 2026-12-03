@@ -1,5 +1,7 @@
 # Refreshing HHMC's data from Movegistics (laptop and pilot site)
 
+> **Retired (Dec 2026).** This describes the Vercel + Neon pilot, which no longer runs. The console is on AWS: see `docs/aws.md` (deploys, secrets, the Movegistics import with `scripts/aws/import-movegistics.sh`). Kept for history only; do not follow these steps.
+
 One set of Movegistics exports feeds both the local database (`localhost:3000`) and the hosted
 pilot (Neon, behind `sai-platform-nu.vercel.app`). Run the same folder into both and their HHMC
 dashboards show the same numbers. Every run is safe to repeat: records already imported are
