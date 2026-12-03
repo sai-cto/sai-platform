@@ -149,7 +149,7 @@ describe('calendar: confirmed moves only', () => {
     const job = await newJob(ctx);
     await signed(ctx, job.id);
     await bookJob(ctx, job.id);
-    const invoice = await createInvoice(ctx, job.id);
+    const invoice = await createInvoice(ctx, job.id, { missingTime: 'bill_estimate' });
     await sendInvoice(ctx, invoice.id);
     expect((await eventsOf(ctx, job.id)).map((e) => e.kind)).toEqual(['booked']);
     const { balanceOf } = await import('@/modules/hhmc/services/invoices');

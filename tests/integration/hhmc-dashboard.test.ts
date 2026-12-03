@@ -127,7 +127,7 @@ async function knownMove(ctx: BusinessContext) {
   const deposit = await payDepositByLink(customer, { attemptKey: `d${tag()}x` });
   if (!deposit.ok) throw new Error(deposit.message);
   await bookJob(ctx, job.id);
-  const invoice = await createInvoice(ctx, job.id);
+  const invoice = await createInvoice(ctx, job.id, { missingTime: 'bill_estimate' });
   await sendInvoice(ctx, invoice.id);
   const cash = await recordInvoicePayment(ctx, invoice.id, { amount: '100', method: 'cash', attemptKey: `c${tag()}x` });
   if (!cash.ok) throw new Error(cash.message);

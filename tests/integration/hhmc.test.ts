@@ -480,7 +480,7 @@ describe('invoices', () => {
     const dep = await payDepositByLink(customer, { attemptKey: `t${tag()}` });
     expect(dep.ok && dep.payment.amountCents).toBe(4056);
     await bookJob(ctx, job.id);
-    const invoice = await createInvoice(ctx, job.id);
+    const invoice = await createInvoice(ctx, job.id, { missingTime: 'bill_estimate' });
     expect(invoice.totalCents).toBe(20280);
     // H4: credits are in base money; the card fee is added to card payments only.
     const { balanceOf, cardBalanceOf } = await import('@/modules/hhmc/services/invoices');
@@ -639,7 +639,7 @@ describe('review gate round 1: regressions', () => {
     await signEstimateByLink(customer, sig);
     // A move booked before deposits were required (P5-11; existing data): set the stage directly.
     await withScope(ctx, P.jobsWrite, (s) => moveStage(s, job.id, 'booked'));
-    await createInvoice(ctx, job.id);
+    await createInvoice(ctx, job.id, { missingTime: 'bill_estimate' });
     await expect(payDepositByLink(customer, { attemptKey: `t${tag()}x` })).rejects.toThrow(/invoiced|no longer be taken/);
     expect(est.id).toBeTruthy();
   });
@@ -721,7 +721,7 @@ describe('review gate round 2: regressions', () => {
     await signEstimateByLink(customer, sig);
     await payDepositByLink(customer, { attemptKey: `t${tag()}d` });
     await bookJob(ctx, job.id);
-    const invoice = await createInvoice(ctx, job.id, { terms: 'net_30' });
+    const invoice = await createInvoice(ctx, job.id, { terms: 'net_30', missingTime: 'bill_estimate' });
     const sent = await sendInvoice(ctx, invoice.id);
     const reminder = (await queueOf(ctx, job.id)).find((r) => r.trigger === 'invoice_sent')!;
     expect(reminder.q.dueAt.getTime()).toBeGreaterThan(sent.sentAt!.getTime() + 30 * DAY);
@@ -776,7 +776,7 @@ describe('review gate round 3: regressions', () => {
     await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     await payDepositByLink(customer, { attemptKey: `t${tag()}d` });
     await bookJob(ctx, job.id);
-    const invoice = await createInvoice(ctx, job.id, { terms: 'net_60' });
+    const invoice = await createInvoice(ctx, job.id, { terms: 'net_60', missingTime: 'bill_estimate' });
     const sent = await sendInvoice(ctx, invoice.id);
     // A reminder queued the old way (8 days after sending, ignoring the terms). Queuing it again
     // is refused (nothing is queued twice), so the queued one is moved back to that time.
