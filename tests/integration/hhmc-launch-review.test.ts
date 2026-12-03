@@ -47,9 +47,9 @@ const appointmentsOf = (ctx: BusinessContext, jobId: string) =>
   });
 /** Live fleet size (the seed has three trucks; tests may add more). */
 const fleet = (ctx: BusinessContext) => read(ctx, async (s) => (await trucksOf(s)).length);
-/** A date far out, unused by other tests. */
-let far = 2000;
-const freshDate = () => dayFromNow((far += 3) + Math.floor(Math.random() * 200) * 3);
+/** A date far out, unused by other tests: a random start per run, then every test its own day (no repeats). */
+let far = 4000 + Math.floor(Math.random() * 100) * 10;
+const freshDate = () => dayFromNow((far += 3));
 
 /** The customer pays the deposit on their link with the test card (no card processor). */
 const customerPays = async (ctx: BusinessContext, estimateId: string) => payDepositAndConfirmByLink(await linkOf(ctx, estimateId), { attemptKey: `dep${tag()}` });
