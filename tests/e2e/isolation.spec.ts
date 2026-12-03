@@ -50,6 +50,8 @@ for (const [label, email, own] of [
   ['HHMC admin', SEED.hhmcAdmin, 'hhmc'],
 ] as const) {
   test(`${label}: every URL of every other business is "not found"`, async ({ page }) => {
+    // About 75 requests; on a fresh dev server each route compiles on its first hit (CI).
+    test.slow();
     await loginAs(page, email);
     for (const slug of ALL_SLUGS.filter((s) => s !== own)) {
       const id = await someCustomerId(slug);
@@ -66,6 +68,7 @@ for (const [label, email, own] of [
   });
 
   test(`${label}: the Platform section and executive view are "not found"`, async ({ page }) => {
+    test.slow();
     await loginAs(page, email);
     for (const path of PLATFORM_PATHS) {
       expect((await page.request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
