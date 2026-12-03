@@ -22,7 +22,10 @@ import { loadPayment, settledTransactions, transactionDetails, type SettledTrans
 
 const DAY_MS = 86_400_000;
 
-export type ReconcileResult = { status: 'ok' | 'mismatch' | 'failed' | 'skipped'; mismatches: ReconciliationMismatch[]; settled: number; matched: number };
+export type ReconcileResult = { status: 'ok' | 'mismatch' | 'failed' | 'incomplete' | 'skipped'; mismatches: ReconciliationMismatch[]; settled: number; matched: number };
+
+/** A run that finished: every settled transaction was read and compared ("failed" and "incomplete" are run again). */
+export const COMPLETE_STATUSES = ['ok', 'mismatch'] as const;
 
 /** "yyyy-mm-dd" of the UTC day before `now`. */
 export function previousDay(now: Date): string {
@@ -35,15 +38,16 @@ export async function reconcileDay(s: Scope, day: string, options: { force?: boo
   const account = anetAccountFor(s.ctx.environment);
   if (!account) return { status: 'skipped', mismatches: [], settled: 0, matched: 0 };
   const [done] = await s.db
-    .select({ id: paymentReconciliations.id })
+    .select({ id: paymentReconciliations.id, status: paymentReconciliations.status })
     .from(paymentReconciliations)
     .where(and(s.where(paymentReconciliations, 'include'), eq(paymentReconciliations.provider, 'authorizenet'), eq(paymentReconciliations.account, account), eq(paymentReconciliations.day, day)))
     .limit(1);
-  if (done && !options.force) return { status: 'skipped', mismatches: [], settled: 0, matched: 0 };
+  // A day that was checked completely is not checked again; a failed or incomplete one is retried.
+  if (done && !options.force && (COMPLETE_STATUSES as readonly string[]).includes(done.status)) return { status: 'skipped', mismatches: [], settled: 0, matched: 0 };
 
   const windowStart = new Date(`${day}T00:00:00Z`);
   const windowEnd = new Date(windowStart.getTime() + DAY_MS);
-  const record = async (result: Omit<ReconcileResult, 'status'> & { status: 'ok' | 'mismatch' | 'failed'; error?: string }) => {
+  const record = async (result: Omit<ReconcileResult, 'status'> & { status: 'ok' | 'mismatch' | 'failed' | 'incomplete'; error?: string }) => {
     const values = {
       provider: 'authorizenet',
       account,
@@ -89,7 +93,14 @@ export async function reconcileDay(s: Scope, day: string, options: { force?: boo
     if (t.type === 'charge') {
       const p = byRef.get(t.transId);
       if (!p) {
-        const found = await loadPayment(account, t.transId).catch(() => null);
+        // A transaction we cannot read is NOT assumed to be someone else's: the run stays incomplete.
+        let found: Awaited<ReturnType<typeof loadPayment>>;
+        try {
+          found = await loadPayment(account, t.transId);
+        } catch {
+          mismatches.push({ kind: 'unreadable', transId: t.transId, paymentId: null, invoiceNumber: t.invoiceNumber || null, oursCents: null, theirsCents: t.amountCents, note: 'Authorize.net did not answer when asked for this transaction, so it is not known whose it is. The check runs again.' });
+          continue;
+        }
         if (found && mine(found.metadata))
           mismatches.push({ kind: 'missing_here', transId: t.transId, paymentId: null, invoiceNumber: t.invoiceNumber || null, oursCents: null, theirsCents: t.amountCents, note: 'Settled at Authorize.net, but there is no payment for it here.' });
         continue;
@@ -108,8 +119,15 @@ export async function reconcileDay(s: Scope, day: string, options: { force?: boo
         matched++;
         continue;
       }
-      const details = await transactionDetails(account, t.transId).catch(() => null);
-      const original = details?.refTransId ? await loadPayment(account, details.refTransId).catch(() => null) : null;
+      let details: Awaited<ReturnType<typeof transactionDetails>>;
+      let original: Awaited<ReturnType<typeof loadPayment>> = null;
+      try {
+        details = await transactionDetails(account, t.transId);
+        original = details?.refTransId ? await loadPayment(account, details.refTransId) : null;
+      } catch {
+        mismatches.push({ kind: 'unreadable', transId: t.transId, paymentId: null, invoiceNumber: t.invoiceNumber || null, oursCents: null, theirsCents: t.amountCents, note: 'A refund Authorize.net settled could not be read. The check runs again.' });
+        continue;
+      }
       if (original && mine(original.metadata))
         mismatches.push({ kind: 'refund', transId: t.transId, paymentId: null, invoiceNumber: t.invoiceNumber || null, oursCents: null, theirsCents: t.amountCents, note: `A refund of payment ${details?.refTransId} settled at Authorize.net, but it is not recorded here.` });
     }
@@ -128,7 +146,74 @@ export async function reconcileDay(s: Scope, day: string, options: { force?: boo
     mismatches.push({ kind: 'missing_there', transId: p.providerRef, paymentId: p.id, invoiceNumber: null, oursCents: p.amountCents, theirsCents: null, note: 'Recorded here as paid, but not in any settled Authorize.net batch a day later.' });
   }
 
-  return record({ status: mismatches.length ? 'mismatch' : 'ok', mismatches, settled: settled.length, matched });
+  const unreadable = mismatches.some((m) => m.kind === 'unreadable');
+  return record({ status: unreadable ? 'incomplete' : mismatches.length ? 'mismatch' : 'ok', mismatches, settled: settled.length, matched });
+}
+
+/** "yyyy-mm-dd" + n days. */
+function shiftDay(day: string, n: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * The days to check now, oldest first: every day since the last one checked completely, up to
+ * yesterday (a day missed while the scheduler was down is backfilled), at most `maxDays` back.
+ * Days that failed or were incomplete are among them, so they are retried until they finish.
+ */
+export async function daysToReconcile(s: Scope, now: Date, maxDays = 14): Promise<string[]> {
+  authorize(s.ctx, 'payments.read');
+  const account = anetAccountFor(s.ctx.environment);
+  if (!account) return [];
+  const yesterday = previousDay(now);
+  const earliest = shiftDay(yesterday, -(maxDays - 1));
+  const rows = await s.db
+    .select({ day: paymentReconciliations.day, status: paymentReconciliations.status })
+    .from(paymentReconciliations)
+    .where(and(s.where(paymentReconciliations, 'include'), eq(paymentReconciliations.provider, 'authorizenet'), eq(paymentReconciliations.account, account), gte(paymentReconciliations.day, earliest)));
+  const complete = new Set(rows.filter((r) => (COMPLETE_STATUSES as readonly string[]).includes(r.status)).map((r) => r.day));
+  // Backfill only from the first day ever checked (before any run: just yesterday).
+  const [first] = await s.db
+    .select({ day: paymentReconciliations.day })
+    .from(paymentReconciliations)
+    .where(and(s.where(paymentReconciliations, 'include'), eq(paymentReconciliations.provider, 'authorizenet'), eq(paymentReconciliations.account, account)))
+    .orderBy(paymentReconciliations.day)
+    .limit(1);
+  if (!first) return [yesterday];
+  const out: string[] = [];
+  for (let d = first.day > earliest ? first.day : earliest; d <= yesterday; d = shiftDay(d, 1)) if (!complete.has(d)) out.push(d);
+  return out;
+}
+
+export type ReconcileHealth = {
+  /** The latest day checked completely (ok or mismatch), or null. */
+  lastCompleteDay: string | null;
+  /** True when no complete check covers the day before yesterday or later: payments are not being verified. */
+  stale: boolean;
+  /** Days that failed or are incomplete, newest first. */
+  failedDays: { day: string; status: string; error: string | null; updatedAt: Date }[];
+  /** Complete days that found mismatches still to look at, newest first. */
+  mismatchDays: { day: string; count: number }[];
+};
+
+/** How the payment checks stand, for the managers' Today view and the alert. */
+export async function reconcileHealth(s: Scope, now: Date, windowDays = 14): Promise<ReconcileHealth | null> {
+  authorize(s.ctx, 'payments.read');
+  const account = anetAccountFor(s.ctx.environment);
+  if (!account) return null;
+  const since = shiftDay(previousDay(now), -(windowDays - 1));
+  const rows = await s.db
+    .select()
+    .from(paymentReconciliations)
+    .where(and(s.where(paymentReconciliations, 'include'), eq(paymentReconciliations.provider, 'authorizenet'), eq(paymentReconciliations.account, account), gte(paymentReconciliations.day, since)))
+    .orderBy(sql`${paymentReconciliations.day} desc`);
+  const complete = rows.filter((r) => (COMPLETE_STATUSES as readonly string[]).includes(r.status));
+  const lastCompleteDay = complete[0]?.day ?? null;
+  return {
+    lastCompleteDay,
+    stale: !lastCompleteDay || lastCompleteDay < shiftDay(previousDay(now), -1),
+    failedDays: rows.filter((r) => !(COMPLETE_STATUSES as readonly string[]).includes(r.status)).map((r) => ({ day: r.day, status: r.status, error: r.error, updatedAt: r.updatedAt })),
+    mismatchDays: rows.filter((r) => r.status === 'mismatch').map((r) => ({ day: r.day, count: r.mismatches.length })),
+  };
 }
 
 /** The latest runs, newest first, for the managers' page. */

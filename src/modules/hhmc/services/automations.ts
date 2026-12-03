@@ -46,6 +46,17 @@ export async function automaticEmailsOn(s: Scope): Promise<boolean> {
   return (await loadSettings(s.ctx)).automaticCustomerEmails === true;
 }
 
+/** True only when a receipt email will actually go out for a payment (automatic emails on and the receipt rule active). */
+export async function receiptWillBeEmailed(s: Scope): Promise<boolean> {
+  if (!(await automaticEmailsOn(s))) return false;
+  const [rule] = await s.db
+    .select({ id: hhmcAutomationRules.id })
+    .from(hhmcAutomationRules)
+    .where(and(s.where(hhmcAutomationRules), eq(hhmcAutomationRules.trigger, 'payment_received'), eq(hhmcAutomationRules.isActive, true)))
+    .limit(1);
+  return Boolean(rule);
+}
+
 export type QueueRefs = {
   leadId?: string | null;
   jobId?: string | null;

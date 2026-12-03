@@ -52,7 +52,9 @@ export function createAuthorizeNetProvider(account: AnetAccount): PaymentProvide
         return result.ok ? { ok: true, providerRef: result.ref, voided: result.voided } : { ok: false, failureReason: result.failureReason };
       } catch (error) {
         if (!(error instanceof AnetUnreachableError)) throw error;
-        return { ok: false, failureReason: 'Authorize.net could not be reached. Nothing was refunded; try again in a few minutes.' };
+        // The request may have reached Authorize.net before the answer was lost: never "nothing was refunded".
+        console.error('Authorize.net refund: no answer:', error.message);
+        return { ok: false, unknown: true, failureReason: 'Authorize.net did not answer, so it is not known yet whether the refund went through.' };
       }
     },
   };

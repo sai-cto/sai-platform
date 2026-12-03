@@ -259,6 +259,16 @@ export async function refundPayment(
   if (payment.status !== 'succeeded' || payment.kind !== 'charge')
     throw new ValidationError('Only a completed charge can be refunded.');
   const already = payment.refundedCents;
+  // A refund whose answer was lost may have gone through: it is checked before anything else is sent.
+  const [pending] = await s.db
+    .select({ amountCents: refunds.amountCents })
+    .from(refunds)
+    .where(and(s.where(refunds, 'include'), eq(refunds.paymentId, payment.id), eq(refunds.status, 'unknown')))
+    .limit(1);
+  if (pending)
+    throw new ValidationError(
+      `A refund of ${(pending.amountCents / 100).toFixed(2)} on this payment is pending verification (the card company did not answer). Press "Check with Authorize.net" before trying again.`,
+    );
   if (already + input.amountCents > payment.amountCents) {
     throw new ValidationError(
       `Only ${((payment.amountCents - already) / 100).toFixed(2)} is left to refund on this payment.`,
@@ -267,6 +277,7 @@ export async function refundPayment(
 
   let providerRef: string | null = null;
   let failure: string | null = null;
+  let unknown = false;
   let voided = false;
   // Stripe is no longer connected: its past payments stay on record, read-only.
   if (payment.provider === 'stripe')
@@ -290,7 +301,21 @@ export async function refundPayment(
     if (result.ok) {
       providerRef = result.providerRef;
       voided = result.voided === true;
-    } else failure = result.failureReason;
+    } else {
+      failure = result.failureReason;
+      unknown = result.unknown === true;
+    }
+  }
+
+  if (unknown) {
+    // Not counted as refunded, and not as failed: "Pending verification" until checked (verifyPendingRefunds).
+    return createRecord(s, refundEntity, {
+      paymentId: payment.id,
+      amountCents: input.amountCents,
+      reason: `${input.reason} — PENDING VERIFICATION: ${failure}`.slice(0, 500),
+      status: 'unknown',
+      providerRef: null,
+    });
   }
 
   if (failure === null) {
@@ -415,6 +440,11 @@ export async function recordProviderRefunds(
     .from(refunds)
     .where(and(s.where(refunds, 'include'), eq(refunds.paymentId, paymentId)));
   const have = new Set(known.map((r) => r.providerRef));
+  // Refunds sent from here whose answer was lost: one the provider now reports is THAT refund.
+  const pending = await s.db
+    .select()
+    .from(refunds)
+    .where(and(s.where(refunds, 'include'), eq(refunds.paymentId, paymentId), eq(refunds.status, 'unknown')));
   const added: Row<typeof refunds>[] = [];
   let total = payment.refundedCents;
   for (const refund of reported) {
@@ -423,6 +453,18 @@ export async function recordProviderRefunds(
     if (amountCents <= 0) continue;
     total += amountCents;
     await updateRecord(s, paymentEntity, payment.id, { refundedCents: total });
+    const mine = pending.find((p) => p.amountCents === amountCents);
+    if (mine) {
+      pending.splice(pending.indexOf(mine), 1);
+      added.push(
+        await updateRecord(s, refundEntity, mine.id, {
+          status: 'succeeded',
+          providerRef: refund.ref,
+          reason: `${mine.reason.split(' — PENDING VERIFICATION')[0]} (verified with the card company)`.slice(0, 500),
+        }),
+      );
+      continue;
+    }
     added.push(
       await createRecord(s, refundEntity, {
         paymentId: payment.id,
@@ -434,6 +476,36 @@ export async function recordProviderRefunds(
     );
   }
   return added;
+}
+
+/**
+ * "Check with Authorize.net" for refunds pending verification on one payment: what the provider
+ * holds is recorded (once), and a pending refund it does not hold is marked as not refunded, so
+ * a new refund may be sent. Returns the refunds now recorded and how many were cleared.
+ * Throws when the provider cannot be asked (the refund stays pending).
+ */
+export async function verifyPendingRefunds(
+  s: Scope,
+  paymentId: string,
+  lookup: (providerRef: string) => Promise<{ ref: string; amountCents: number; reason: string | null }[]>,
+  now: Date = new Date(),
+): Promise<{ recorded: Row<typeof refunds>[]; cleared: number }> {
+  authorize(s.ctx, 'payments.write');
+  const [payment] = await txOf(s).select().from(payments).where(and(s.where(payments, 'include'), eq(payments.id, paymentId))).for('update');
+  if (!payment) throw new NotFoundError();
+  if (!payment.providerRef) throw new ValidationError('This payment has no card-company reference to check.');
+  const reported = await lookup(payment.providerRef);
+  const recorded = await recordProviderRefunds(s, paymentId, reported);
+  const still = await s.db
+    .select()
+    .from(refunds)
+    .where(and(s.where(refunds, 'include'), eq(refunds.paymentId, paymentId), eq(refunds.status, 'unknown')));
+  for (const r of still)
+    await updateRecord(s, refundEntity, r.id, {
+      status: 'failed',
+      reason: `${r.reason.split(' — PENDING VERIFICATION')[0]} — NOT REFUNDED: the card company shows no such refund (checked ${now.toISOString().slice(0, 16).replace('T', ' ')} UTC)`.slice(0, 500),
+    });
+  return { recorded, cleared: still.length };
 }
 
 /** Notes a dispute (chargeback) on the payment. `status` is the provider's own word for it. */

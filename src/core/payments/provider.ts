@@ -63,7 +63,10 @@ export type RefundRequest = {
   metadata?: Record<string, string>;
 };
 /** voided: cancelled before it settled, so the customer is never charged at all. */
-export type RefundResult = { ok: true; providerRef: string; voided?: boolean } | { ok: false; failureReason: string };
+export type RefundResult =
+  | { ok: true; providerRef: string; voided?: boolean }
+  /** unknown: the provider did not answer, so the refund may or may not have gone through. */
+  | { ok: false; failureReason: string; unknown?: boolean };
 
 export interface PaymentProvider {
   name: 'mock' | 'authorizenet';

@@ -71,8 +71,9 @@
         return ZIP.test(v) ? "" : "Enter a 5-digit zip code, like 14850";
       }
     },
-    "referral-source": { empty: "Tell us how you heard about us" },
-    "customer-note": { empty: "Enter a note about your move or your question" }
+    // Optional: never block a quote request for skipping marketing attribution or a note.
+    "referral-source": { optional: true },
+    "customer-note": { optional: true }
   };
 
   var ids = Object.keys(rules);
@@ -81,7 +82,7 @@
     var rule = rules[el.id];
     var value = el.value.trim();
     // A date input reports "" for partial entries, so check badInput before treating it as empty.
-    if (!value && !(el.validity && el.validity.badInput)) return rule.empty;
+    if (!value && !(el.validity && el.validity.badInput)) return rule.optional ? "" : rule.empty;
     return rule.check ? rule.check(value, el) : "";
   }
 

@@ -1412,3 +1412,9 @@ address {
   margin-top: var(--space-4);
   justify-content: center;
 }
+
+/* "(optional)" next to a label: quieter than the label itself. */
+.optional {
+  font-weight: 400;
+  color: #4a5560;
+}

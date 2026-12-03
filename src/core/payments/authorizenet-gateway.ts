@@ -343,6 +343,31 @@ export async function findRecentCharge(account: AnetAccount, invoiceNumber: stri
 
 // ---------------------------------------------------------------- refunds and voids
 
+/**
+ * The refunds and void Authorize.net holds against one charge (to check a refund whose answer
+ * was lost): a void of the charge itself, and refund transactions pointing at it in the unsettled
+ * list and the batches of the last few days. Throws AnetUnreachableError when it cannot be asked.
+ */
+export async function refundsOf(account: AnetAccount, transId: string, days = 5): Promise<{ ref: string; amountCents: number; reason: string | null }[]> {
+  const t = await transactionDetails(account, transId);
+  if (!t) return [];
+  if (t.transactionStatus === 'voided') return [{ ref: `void:${transId}`, amountCents: toCents(t.authAmount), reason: 'Voided in Authorize.net before it settled' }];
+  const invoiceNumber = t.order?.invoiceNumber ?? '';
+  const unsettled = await anetRequest(account, 'getUnsettledTransactionListRequest', { sorting: { orderBy: 'submitTimeUTC', orderDescending: true }, paging: { limit: 1000, offset: 1 } });
+  const candidates = ((unsettled.transactions as { transId: string; transactionStatus?: string; invoiceNumber?: string }[]) ?? [])
+    .filter((x) => /^refund/.test(x.transactionStatus ?? '') && (x.invoiceNumber ?? '') === invoiceNumber)
+    .map((x) => x.transId);
+  const now = Date.now();
+  for (const x of await settledTransactions(account, new Date(now - days * 86_400_000), new Date(now)))
+    if (x.type === 'refund' && x.invoiceNumber === invoiceNumber) candidates.push(x.transId);
+  const out: { ref: string; amountCents: number; reason: string | null }[] = [];
+  for (const id of [...new Set(candidates)]) {
+    const r = await transactionDetails(account, id);
+    if (r?.refTransId === transId) out.push({ ref: id, amountCents: toCents(r.settleAmount ?? r.authAmount), reason: fieldsOf(r as unknown as Record<string, unknown>).reason || null });
+  }
+  return out;
+}
+
 export type RefundOutcome = { ok: true; ref: string; voided: boolean } | { ok: false; failureReason: string };
 
 const UNSETTLED = new Set(['capturedPendingSettlement', 'authorizedPendingCapture', 'FDSPendingReview', 'FDSAuthorizedPendingReview', 'underReview', 'approvedReview']);

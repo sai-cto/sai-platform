@@ -24,7 +24,7 @@
  */
 import { and, eq, ne } from 'drizzle-orm';
 import { isPilotMode, siteUrl } from '@/core/demo/pilot';
-import { payments } from '@/core/db/schema/tenant';
+import { payments, refunds } from '@/core/db/schema/tenant';
 import { withScope, type Scope } from '@/core/db/scope';
 import { takeLock } from '@/core/db/lock';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/core/errors';
@@ -39,6 +39,7 @@ import {
   recordProviderRefunds,
   refundPayment,
   takePayment,
+  verifyPendingRefunds,
 } from '@/core/payments/payments';
 import type { CardFunding } from '@/core/payments/provider';
 import { ACCEPT_UI_SCRIPT } from '@/core/payments/authorizenet-api';
@@ -49,13 +50,14 @@ import {
   findRecentCharge,
   isOpaque,
   paymentProfileCard,
+  refundsOf,
   saveCardFromTransaction,
   type Opaque,
   type PaymentOutcome,
   type ProviderEvent,
 } from '@/core/payments/authorizenet-gateway';
 import { authorize, can } from '@/core/rbac/permissions';
-import { previousDay, reconcileDay, recentReconciliations } from '@/core/payments/reconcile';
+import { daysToReconcile, reconcileDay, reconcileHealth, recentReconciliations, type ReconcileHealth } from '@/core/payments/reconcile';
 import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { estimateEntity, invoiceEntity, jobEntity, noteEntity } from '../entities';
@@ -63,7 +65,7 @@ import { CORE, P } from '../permissions';
 import { invoiceStatusAfterPayment } from '../rules';
 import { hhmcEstimates, hhmcInvoices } from '../schema';
 import { loadSettings } from '../settings';
-import { cancelQueued } from './automations';
+import { cancelQueued, receiptWillBeEmailed } from './automations';
 import { confirmAfterDeposit, depositCovered, releaseAppointments } from './booking';
 import { loadCustomer, loadEstimate, loadInvoice, loadJob, money, personName, PURPOSE } from './common';
 import { applyDeposit, depositJob, estimateForDeposit } from './estimates';
@@ -281,7 +283,10 @@ export async function payByLink(ctx: BusinessContext, input: PayByLinkInput, now
     const idempotencyKey = `${p.keyPrefix}:${input.attemptKey}`;
     // The same attempt sent twice (a double tap), or already recorded by the webhook: done.
     const [already] = await s.db.select().from(payments).where(and(s.where(payments, 'include'), eq(payments.idempotencyKey, idempotencyKey))).limit(1);
-    if (already?.status === 'succeeded') return { result: { status: 'succeeded', message: 'Your payment was received. Thank you!' } as PayResult, confirmJobId: null };
+    if (already?.status === 'succeeded') {
+      const booked = p.kind === 'deposit' && p.job.stage === 'booked';
+      return { result: { status: 'succeeded', message: p.kind === 'deposit' ? depositMessage(booked, false) : 'Your payment was received. Thank you!' } as PayResult, confirmJobId: null, receipt: false };
+    }
     const invoiceNumber = anetInvoiceNumber(p);
     const metadata = metadataFor(s, p, { baseCents: quote.baseCents, feeCents: quote.feeCents, idempotencyKey, source: 'customer_link', funding });
     let outcome: PaymentOutcome;
@@ -306,13 +311,21 @@ export async function payByLink(ctx: BusinessContext, input: PayByLinkInput, now
     }
     return settlePayment(s, outcome, now);
   });
-  if (done.confirmJobId) await confirmAfterDeposit(ctx, done.confirmJobId, now);
+  if (done.confirmJobId) return { ...done.result, message: depositMessage(await confirmAfterDeposit(ctx, done.confirmJobId, now), done.receipt) };
   return done.result;
+}
+
+/**
+ * What the customer is told after paying a deposit: the date is "booked" ONLY when the booking
+ * went through; otherwise the office confirms it. A receipt is promised only if one will be sent.
+ */
+export function depositMessage(booked: boolean, receipt: boolean): string {
+  return `${booked ? 'Thank you! Your deposit is paid and your move date is booked.' : 'Thank you! Your deposit is paid. Our office will confirm your move date with you shortly.'}${receipt ? ' A receipt is on its way by email.' : ''}`;
 }
 
 // ---------------------------------------------------------------- recording what Authorize.net did
 
-type Settled = { result: PayResult; confirmJobId: string | null };
+type Settled = { result: PayResult; confirmJobId: string | null; receipt: boolean };
 
 const cents = (text: string | undefined): number => (/^\d{1,10}$/.test(text ?? '') ? Number(text) : 0);
 
@@ -350,7 +363,7 @@ export async function settlePayment(s: Scope, outcome: PaymentOutcome, now: Date
   const m = outcome.metadata;
   if (m.sai_business !== s.ctx.business.id || m.sai_env !== s.ctx.environment || m.sai_module !== 'hhmc') throw new NotFoundError();
   if (outcome.status === 'held')
-    return { result: { status: 'processing', message: 'Your payment is being reviewed by the card company. We will email your receipt as soon as it is approved.' }, confirmJobId: null };
+    return { result: { status: 'processing', message: 'Your payment is being reviewed by the card company. This page will show it once it is approved.' }, confirmJobId: null, receipt: false };
   if (!m.idempotency_key || !isUuid(m.job_id ?? '')) throw new NotFoundError();
   // The job's lock first, then the invoice's: the same order as everything else that touches them.
   await takeLock(s, `hhmc-estimates:${m.job_id}`);
@@ -373,9 +386,10 @@ export async function settlePayment(s: Scope, outcome: PaymentOutcome, now: Date
     cardLast4: outcome.card?.last4 ?? null,
     failureReason: outcome.failureReason,
   });
-  if (!succeeded) return { result: { status: 'failed', message: outcome.failureReason ?? 'The card was declined. Please try another card.' }, confirmJobId: null };
-  const thanks = m.kind === 'deposit' ? 'Thank you! Your deposit is paid and your move is confirmed. A receipt is on its way.' : 'Thank you! Your payment was received. A receipt is on its way.';
-  if (!created) return { result: { status: 'succeeded', message: thanks }, confirmJobId: null };
+  if (!succeeded) return { result: { status: 'failed', message: outcome.failureReason ?? 'The card was declined. Please try another card.' }, confirmJobId: null, receipt: false };
+  const receipt = await receiptWillBeEmailed(s);
+  const thanks = m.kind === 'deposit' ? depositMessage((await loadJob(s, m.job_id)).stage === 'booked', receipt) : `Thank you! Your payment was received.${receipt ? ' A receipt is on its way by email.' : ''}`;
+  if (!created) return { result: { status: 'succeeded', message: thanks }, confirmJobId: null, receipt };
 
   const note = (body: string) => createRecord(s, noteEntity, { jobId: m.job_id, kind: 'note', body, authorName: 'System' });
   if (isUuid(m.customer_id ?? '') && !(await keepCard(s, m.customer_id, outcome)))
@@ -386,10 +400,10 @@ export async function settlePayment(s: Scope, outcome: PaymentOutcome, now: Date
     const job = await loadJob(s, estimate.jobId);
     if (estimate.depositPaymentId || estimate.depositPaidCents > 0) {
       await note(`A second card payment of ${money(payment.amountCents)} arrived for a deposit that was already paid. Refund it from Payments if it was not meant.`);
-      return { result: { status: 'succeeded', message: thanks }, confirmJobId: null };
+      return { result: { status: 'succeeded', message: thanks }, confirmJobId: null, receipt };
     }
     await applyDeposit(s, estimate, job, payment, now);
-    return { result: { status: 'succeeded', message: thanks }, confirmJobId: job.id };
+    return { result: { status: 'succeeded', message: thanks }, confirmJobId: job.id, receipt };
   }
 
   const invoice = await loadInvoice(s, m.invoice_id);
@@ -398,7 +412,7 @@ export async function settlePayment(s: Scope, outcome: PaymentOutcome, now: Date
   if (credit < payment.amountCents - payment.feeCents)
     await note(`A card payment of ${money(payment.amountCents)} arrived on ${invoice.invoiceNumber} for more than its balance. Refund the difference from Payments.`);
   if (credit > 0) await creditInvoice(s, invoice, payment, credit, now);
-  return { result: { status: 'succeeded', message: thanks }, confirmJobId: null };
+  return { result: { status: 'succeeded', message: thanks }, confirmJobId: null, receipt };
 }
 
 // ---------------------------------------------------------------- a manager charges the balance
@@ -476,7 +490,7 @@ export async function chargeBalance(
     const idempotencyKey = `${p.keyPrefix}:${input.attemptKey}`;
     // The same attempt sent twice (a double click), or already recorded by the webhook: done.
     const [already] = await s.db.select().from(payments).where(and(s.where(payments, 'include'), eq(payments.idempotencyKey, idempotencyKey))).limit(1);
-    if (already?.status === 'succeeded') return { ok: true as const, total: already.amountCents };
+    if (already?.status === 'succeeded') return { ok: true as const, total: already.amountCents, receipt: false };
     const payment = await takePayment(s, {
       amountCents: quote.totalCents,
       feeCents: quote.feeCents,
@@ -501,9 +515,9 @@ export async function chargeBalance(
       return { ok: false as const, reason, alert: { invoiceNumber: invoice.invoiceNumber, jobNumber: p.job.jobNumber, jobId: p.job.id, customer: personName(customer), card: quote.card, total: money(quote.totalCents) } };
     }
     await creditInvoice(s, invoice, payment, quote.baseCents, now);
-    return { ok: true as const, total: quote.totalCents };
+    return { ok: true as const, total: quote.totalCents, receipt: await receiptWillBeEmailed(s) };
   });
-  if (done.ok) return { ok: true, message: `Charged ${money(done.total)}. The receipt is on its way to the customer.` };
+  if (done.ok) return { ok: true, message: `Charged ${money(done.total)}.${done.receipt ? ' The receipt is on its way to the customer.' : ' No receipt email is sent (automatic customer emails are off): send one from the invoice if needed.'}` };
   const a = done.alert;
   await notifyManagers(ctx, {
     subject: `Card declined: ${a.invoiceNumber} (${a.customer})`,
@@ -557,7 +571,7 @@ export async function paySavedCardByLink(ctx: BusinessContext, input: { attemptK
     });
     if (payment.status !== 'succeeded') return { status: 'failed', message: `${payment.failureReason ?? 'The card was declined.'} Please enter another card.` };
     await creditInvoice(s, invoice, payment, quote.baseCents, now);
-    return { status: 'succeeded', message: 'Thank you! Your payment was received. A receipt is on its way.' };
+    return { status: 'succeeded', message: `Thank you! Your payment was received.${(await receiptWillBeEmailed(s)) ? ' A receipt is on its way by email.' : ''}` };
   });
 }
 
@@ -700,12 +714,64 @@ export async function refundJobPayment(
         refunded_by: ctx.actor.name.slice(0, 100),
       },
     });
+    if (refund.status === 'unknown') {
+      await createRecord(s, noteEntity, { jobId: job.id, kind: 'note', body: `Refund of ${money(amountCents)} pending verification: Authorize.net did not answer, so it is not known whether the money went back. Press "Check with Authorize.net" on the payment before refunding again. Reason given: ${reason}`, authorName: ctx.actor.name });
+      return { ok: false as const, message: `Pending verification: Authorize.net did not answer, so it is not known yet whether the ${money(amountCents)} refund went through. Do not refund again: press "Check with Authorize.net" on this payment in a few minutes.` };
+    }
     if (refund.status !== 'succeeded') return { ok: false as const, message: `The refund did not go through. ${refund.reason.split('FAILED: ')[1] ?? ''}`.trim() };
     await applyRefund(s, payment, amountCents, reason, ctx.actor.name, now);
     if (refund.providerRef?.startsWith('void:'))
       return { ok: true as const, message: `Cancelled (voided) ${money(amountCents)} before it settled: the customer's card is not charged at all.` };
     return { ok: true as const, message: `Refunded ${money(amountCents)}${payment.provider === 'authorizenet' ? ' to the card. It usually reaches the customer in 5 to 10 days.' : '.'}` };
   });
+}
+
+/**
+ * "Check with Authorize.net" (managers) for a payment with a refund pending verification: asks
+ * Authorize.net what it holds against the charge, records a refund that went through exactly
+ * once (and updates the deposit or invoice), or clears one that did not so it can be sent again.
+ */
+export async function verifyRefund(ctx: BusinessContext, paymentId: string, now: Date = new Date()): Promise<{ ok: boolean; message: string }> {
+  if (ctx.link) throw new ForbiddenError(P.paymentsRefund);
+  if (!isUuid(paymentId)) throw new NotFoundError();
+  return withScope(ctx, P.paymentsRefund, async (s) => {
+    authorize(ctx, CORE.paymentsWrite);
+    authorize(ctx, P.jobsWrite);
+    const [found] = await s.db.select().from(payments).where(and(s.where(payments), eq(payments.id, paymentId))).limit(1);
+    if (!found) throw new NotFoundError();
+    const subject = await jobOfPayment(s, found);
+    if (subject) await takeLock(s, `hhmc-estimates:${subject.jobId}`);
+    if (subject?.invoice) await takeLock(s, `hhmc-invoice-pay:${subject.invoice.id}`);
+    const account = anetAccountFor(ctx.environment);
+    const lookup = async (ref: string) => {
+      if (found.provider !== 'authorizenet' || !account) throw new ValidationError('Only a payment taken through Authorize.net can be checked.');
+      try {
+        return await refundsOf(account, ref);
+      } catch (error) {
+        if (error instanceof AnetUnreachableError) throw new ValidationError('Authorize.net still does not answer. The refund stays "Pending verification"; try again in a few minutes.');
+        throw error;
+      }
+    };
+    const before = found;
+    const { recorded, cleared } = await verifyPendingRefunds(s, paymentId, lookup, now);
+    let running = before;
+    for (const r of recorded) {
+      await applyRefund(s, running, r.amountCents, r.reason || 'Refunded in Authorize.net', ctx.actor.name, now);
+      running = { ...running, refundedCents: running.refundedCents + r.amountCents };
+    }
+    if (recorded.length) return { ok: true, message: `Verified: Authorize.net shows ${recorded.length === 1 ? 'the refund' : `${recorded.length} refunds`} of ${money(recorded.reduce((t, r) => t + r.amountCents, 0))}. It is recorded once.` };
+    if (cleared) return { ok: true, message: 'Verified: Authorize.net shows no refund, so nothing went back to the customer. You can refund again.' };
+    return { ok: true, message: 'Nothing is pending verification on this payment.' };
+  });
+}
+
+/** Refunds still pending verification (for the Today view). */
+export async function pendingRefunds(s: Scope) {
+  return s.db
+    .select({ id: refunds.id, paymentId: refunds.paymentId, amountCents: refunds.amountCents, createdAt: refunds.createdAt, subjectType: payments.subjectType, subjectId: payments.subjectId })
+    .from(refunds)
+    .innerJoin(payments, eq(payments.id, refunds.paymentId))
+    .where(and(s.where(refunds), eq(refunds.status, 'unknown')));
 }
 
 // ---------------------------------------------------------------- the Authorize.net webhook
@@ -756,22 +822,47 @@ export async function receiptByLink(ctx: BusinessContext): Promise<ReceiptLine[]
 // ---------------------------------------------------------------- the daily reconciliation
 
 /**
- * Yesterday's card payments against what Authorize.net settled (core/payments/reconcile.ts);
- * the managers are emailed when something does not match. Once a day: a day already checked is skipped.
+ * Card payments against what Authorize.net settled (core/payments/reconcile.ts), run by the
+ * scheduler: every day since the last complete check up to yesterday (a failed or incomplete day
+ * is retried, a missed day is backfilled). The managers are emailed when something does not match
+ * or a check cannot finish; the Today view shows the same, with a Retry button.
  */
 export async function reconcilePaymentsInScope(s: Scope, now: Date = new Date()): Promise<string> {
-  const day = previousDay(now);
-  const result = await reconcileDay(s, day);
-  if (result.status === 'mismatch' || result.status === 'failed') {
+  const days = await daysToReconcile(s, now);
+  const out: string[] = [];
+  for (const day of days) out.push(await reconcileOneDay(s, day, false));
+  return out.join('; ') || 'nothing to check';
+}
+
+async function reconcileOneDay(s: Scope, day: string, force: boolean): Promise<string> {
+  const result = await reconcileDay(s, day, { force });
+  if (result.status === 'mismatch' || result.status === 'failed' || result.status === 'incomplete') {
     const lines = result.mismatches.slice(0, 20).map((m) => `- ${m.kind.replace('_', ' ')}: ${m.invoiceNumber ?? ''} transaction ${m.transId ?? '—'}: ours ${m.oursCents === null ? '—' : money(m.oursCents)}, Authorize.net ${m.theirsCents === null ? '—' : money(m.theirsCents)}. ${m.note}`);
     await notifyManagers(s.ctx, {
-      subject: result.status === 'failed' ? `Payment check for ${day} could not run` : `Payments to check: ${result.mismatches.length} mismatch${result.mismatches.length === 1 ? '' : 'es'} on ${day}`,
-      body: `${result.status === 'failed' ? 'The daily check of card payments against Authorize.net could not reach Authorize.net. It will be retried tomorrow.' : `The daily check of card payments against what Authorize.net settled on ${day} found:`}\n\n${lines.join('\n')}\n\n${siteUrl()}/console/${s.ctx.business.slug}/${s.ctx.environment}/app/payment-methods`,
+      subject: result.status === 'mismatch' ? `Payments to check: ${result.mismatches.length} mismatch${result.mismatches.length === 1 ? '' : 'es'} on ${day}` : `Payment check for ${day} could not finish`,
+      body: `${result.status === 'mismatch' ? `The check of card payments against what Authorize.net settled on ${day} found:` : `The check of card payments for ${day} could not finish (Authorize.net did not answer, or a transaction could not be read). It is retried automatically every time the scheduler runs; you can also press Retry on the Today page.`}\n\n${lines.join('\n')}\n\n${siteUrl()}/console/${s.ctx.business.slug}/${s.ctx.environment}/app`,
       subjectType: 'core.payment',
       subjectId: s.ctx.business.id,
     });
   }
   return `${day}: ${result.status}, ${result.matched}/${result.settled} matched, ${result.mismatches.length} mismatches`;
+}
+
+/** "Retry" on one day's payment check (managers): runs it again now, whatever it found before. */
+export async function retryReconciliation(ctx: BusinessContext, day: string): Promise<string> {
+  if (ctx.link) throw new ForbiddenError(P.paymentMethodsRead);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new ValidationError('Choose a day.');
+  const system: BusinessContext = { ...ctx, permissions: new Set([...ctx.permissions, CORE.paymentsRead, CORE.notificationsWrite]) };
+  return withScope(system, P.paymentMethodsRead, async (s) => {
+    authorize(ctx, P.jobsWrite);
+    return reconcileOneDay(s, day, true);
+  });
+}
+
+/** The payment checks' state for the Today view (null when no card processor is connected). */
+export async function reconciliationHealth(ctx: BusinessContext, now: Date = new Date()): Promise<ReconcileHealth | null> {
+  if (ctx.link || !can(ctx, P.paymentMethodsRead)) return null;
+  return withScope(ctx, P.paymentMethodsRead, (s) => reconcileHealth({ ...s, ctx: { ...s.ctx, permissions: new Set([...s.ctx.permissions, CORE.paymentsRead]) } }, now));
 }
 
 export type ReconciliationRow = Awaited<ReturnType<typeof recentReconciliations>>[number];

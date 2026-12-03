@@ -73,7 +73,7 @@
 
     <!-- Submitting creates a lead in SAI Console (POST /api/public/website-lead on the platform). The address is data-endpoint, read by js/quote-form.js. -->
     <form id="quote-form" action="#" method="post" novalidate data-endpoint="https://sai-platform-nu.vercel.app/api/public/website-lead">
-      <p class="required-note"><span class="req" aria-hidden="true">*</span> All fields are required.</p>
+      <p class="required-note">Fields marked <span class="req" aria-hidden="true">*</span><span class="visually-hidden">with an asterisk</span> are required.</p>
 
       <fieldset>
         <legend>Your contact details</legend>
@@ -159,15 +159,15 @@
       <fieldset>
         <legend>Anything else</legend>
         <div class="field">
-            <label for="referral-source">Referral Source <span class="req" aria-hidden="true">*</span></label>
-            <span class="field-hint" id="referral-source-hint">How did you hear about us?</span>
-            <input id="referral-source" name="referral-source" type="text" autocomplete="off" required aria-required="true" aria-describedby="referral-source-hint referral-source-error">
+            <label for="referral-source">How did you hear about us? <span class="optional">(optional)</span></label>
+            <span class="field-hint" id="referral-source-hint">For example: a friend, Google, a flyer on campus.</span>
+            <input id="referral-source" name="referral-source" type="text" autocomplete="off" aria-describedby="referral-source-hint referral-source-error">
             <span class="field-error" id="referral-source-error"></span>
           </div>
         <div class="field">
-            <label for="customer-note">Customer Note <span class="req" aria-hidden="true">*</span></label>
+            <label for="customer-note">Notes about your move <span class="optional">(optional)</span></label>
             <span class="field-hint" id="customer-note-hint">Tell us about your move, or ask us a question.</span>
-            <textarea id="customer-note" name="customer-note" rows="5" autocomplete="off" required aria-required="true" aria-describedby="customer-note-hint customer-note-error"></textarea>
+            <textarea id="customer-note" name="customer-note" rows="5" autocomplete="off" aria-describedby="customer-note-hint customer-note-error"></textarea>
             <span class="field-error" id="customer-note-error"></span>
           </div>
       </fieldset>
