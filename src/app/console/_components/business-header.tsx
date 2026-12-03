@@ -2,7 +2,7 @@
 
 import { FlaskConical } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { cn } from '@/ui/cn';
 import { Monogram } from '@/ui/monogram';
 
@@ -17,14 +17,18 @@ export function BusinessHeader({
   roleLabel,
   tabs,
   canUseSandbox,
+  appSections = [],
 }: {
   business: { slug: string; code: string; name: string; description: string; accentColor: string };
   roleLabel: string;
   tabs: HeaderTab[];
   canUseSandbox: boolean;
+  /** The app's sections with one page in each mode ("jobs", "schedule" …). */
+  appSections?: string[];
 }) {
   const pathname = usePathname();
-  const [, , , second, third] = pathname.split('/');
+  const search = useSearchParams().toString();
+  const [, , , second, third, fourth, fifth] = pathname.split('/');
   const mode: 'live' | 'sandbox' = second === 'sandbox' ? 'sandbox' : 'live';
   const activeKey = second === 'live' || second === 'sandbox' ? third : second;
   const activeTab = tabs.find((t) => t.key === activeKey);
@@ -32,10 +36,15 @@ export function BusinessHeader({
     tab.usesMode
       ? `/console/${business.slug}/${m}/${tab.key}`
       : `/console/${business.slug}/${tab.key}`;
-  // Switching mode keeps you on the same tab when that tab has a live and a sandbox version.
+  // Switching mode keeps you where you are: the same tab, and in the App the same section with
+  // its filters (a record's own page goes to its section's list: the record is in one mode only).
   const switchTarget = (m: 'live' | 'sandbox') => {
     const tab = activeTab?.usesMode ? activeTab : (tabs.find((t) => t.usesMode) ?? tabs[0]);
-    return tab ? href(tab, m) : `/console/${business.slug}`;
+    if (!tab) return `/console/${business.slug}`;
+    if (tab !== activeTab || !fourth) return href(tab, m);
+    if (tab.key === 'app' && appSections.includes(fourth)) return `${href(tab, m)}/${fourth}${!fifth && search ? `?${search}` : ''}`;
+    if (tab.key === 'data') return `${href(tab, m)}/${fourth}`;
+    return href(tab, m);
   };
 
   return (

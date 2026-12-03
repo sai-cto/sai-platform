@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { getModule } from '@/core/modules/registry';
 import { ROLE_LABELS } from '@/core/rbac/roles';
 import { requireBusinessContext } from '@/server/session';
 import { BusinessHeader } from '../_components/business-header';
@@ -14,6 +15,9 @@ export default async function BusinessLayout({
 }) {
   const { business: slug } = await params;
   const ctx = await requireBusinessContext(slug, 'live');
+  // The app's sections (work requests, calendar …): switching mode keeps you in the same one.
+  const routes = ctx.business.moduleKey ? (getModule(ctx.business.moduleKey)?.portals.staff.routes ?? []) : [];
+  const appSections = routes.map((r) => r.path).filter((path) => path !== '' && !path.includes('/') && !path.includes(':'));
   return (
     <>
       <BusinessHeader
@@ -32,6 +36,7 @@ export default async function BusinessLayout({
           shortcut,
         }))}
         canUseSandbox={ctx.permissions.has('business.sandbox.use')}
+        appSections={appSections}
       />
       {children}
     </>
