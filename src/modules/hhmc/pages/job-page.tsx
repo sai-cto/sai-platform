@@ -530,7 +530,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                         <Td className="whitespace-nowrap">{formatClock(d.startTime)}</Td>
                         <Td>{(d.durationMinutes / 60).toFixed(1)}</Td>
                         <Td className="whitespace-nowrap">{`M:${d.crewSize} / T:${d.trucks}`}</Td>
-                        <Td>{appts.length ? appts.map((a) => `${formatTime(a.appointment.startsAt, tz)} ${a.truck ?? 'no truck free'}`).join(', ') : '—'}</Td>
+                        <Td>{appts.length ? appts.map((a) => `${formatTime(a.appointment.startsAt, tz)} ${a.truck ?? (d.trucks === 0 ? 'labor only' : 'no truck free')}`).join(', ') : '—'}</Td>
                         <Td>{timeText(d)}</Td>
                         <Td className="sticky right-0 bg-white text-right">
                           {canWrite && quoteEditable(job.stage) ? <ConfirmButton action={removeJobDayAction.bind(null, slug, mode, job.id, d.id)} variant="ghost">Remove</ConfirmButton> : null}

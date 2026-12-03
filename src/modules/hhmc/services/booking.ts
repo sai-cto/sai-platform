@@ -198,7 +198,7 @@ async function bookDays(s: Scope, job: typeof hhmcJobs.$inferSelect, days: (type
     const taken = new Set<string>();
     for (const truck of picked) {
       if ((await findConflicts(s, { startsAt, endsAt, resourceId: truck.id })).length > 0)
-        throw new ValidationError(`${truck.name} is already booked on ${day.dayDate}. Pick another truck on the work request, or change the day.`);
+        throw new ValidationError(`${truck.name} is already booked on ${formatDay(day.dayDate)}. Pick another truck on the work request, or change the day.`);
     }
     for (let i = 0; i < count; i++) {
       let resourceId: string | null = null;
@@ -212,7 +212,7 @@ async function bookDays(s: Scope, job: typeof hhmcJobs.$inferSelect, days: (type
       // A labor-only day (no truck needed) is fine without one; a day that needs one is not.
       if (!resourceId && i < needed && fleet.length > 0 && !options.allowNoTruck) {
         const free = i === 0 ? 'No truck is free' : `Only ${i} of the ${needed} trucks needed ${i === 1 ? 'is' : 'are'} free`;
-        throw new ValidationError(`${free} on ${day.dayDate} at that time. Change the day or time, free a truck, or book it without a truck for now.`);
+        throw new ValidationError(`${free} on ${formatDay(day.dayDate)} at that time. Change the day or time, free a truck, or book it without a truck for now.`);
       }
       if (resourceId) taken.add(resourceId);
       await bookAppointment(s, {

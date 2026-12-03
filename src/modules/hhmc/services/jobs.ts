@@ -376,9 +376,12 @@ export async function updateJob(ctx: BusinessContext, jobId: string, raw: unknow
     const routeChanged = stops(job) !== stops(input);
     // Picked trucks also set the truck count of the move days (until the move is booked; a booked
     // move's days are changed by releasing the booking first).
-    if (picked.length && job.stage !== 'booked' && job.stage !== 'completed') {
+    // Without picked trucks, a changed truck count (0 for labor only) reaches the days the same way
+    // (QA, Dec 3 2026: Trucks 0 left the day at 1, and the deposit booked a truck).
+    const dayTrucks = picked.length ? picked.length : input.trucks !== undefined && input.trucks !== job.trucks ? input.trucks : null;
+    if (dayTrucks !== null && job.stage !== 'booked' && job.stage !== 'completed') {
       const days = await s.db.select().from(hhmcJobDays).where(and(s.where(hhmcJobDays), eq(hhmcJobDays.jobId, jobId)));
-      for (const d of days) if (d.trucks !== picked.length) await updateRecord(s, jobDayEntity, d.id, { trucks: picked.length });
+      for (const d of days) if (d.trucks !== dayTrucks) await updateRecord(s, jobDayEntity, d.id, { trucks: dayTrucks });
     }
     // Not booked yet: the day on the old move date moves with it (or one is added).
     if (newDate && newDate !== job.moveDate && (job.stage === 'qualified' || job.stage === 'estimate_sent')) {

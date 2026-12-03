@@ -55,6 +55,17 @@ describe('booking when no truck is free (OPS-4)', () => {
   });
 });
 
+describe('labor only from the work request (QA, Dec 3 2026)', () => {
+  it('setting Trucks to 0 under Edit reaches the move days, so the deposit books no truck', async () => {
+    const ctx = await gm();
+    const j = await newJob(ctx);
+    const before = await job(ctx, j.id);
+    expect((await daysOf(ctx, j.id)).map((d) => d.trucks)).toEqual([1]);
+    await updateJob(ctx, j.id, detailsOf(before, { trucks: 0 }));
+    expect((await daysOf(ctx, j.id)).map((d) => d.trucks)).toEqual([0]);
+  });
+});
+
 describe('reschedule a booked move (OPS-2) and the move date (OPS-MD)', () => {
   it('moves every day by the same amount, re-books the trucks, updates the move date and leaves a note', async () => {
     const ctx = await gm();
