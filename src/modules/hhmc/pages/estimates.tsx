@@ -68,7 +68,7 @@ export async function EstimatesPage({ ctx, searchParams, basePath }: PortalPageP
                   <Td className="whitespace-nowrap">{formatDay(job.moveDate)}</Td>
                   <Td className="tabular-nums">{formatMoney(baseTotalCents(e))}</Td>
                   <Td className="tabular-nums">{e.depositPaidCents > 0 ? formatMoney(e.depositPaidCents) : <span className="text-zinc-500">{e.status === 'signed' ? 'Not paid' : '—'}</span>}</Td>
-                  <Td><EstimateStatusBadge status={e.status} /></Td>
+                  <Td><EstimateStatusBadge status={e.status} delivery={e.deliveryStatus} /></Td>
                   <Td>{e.createdByName ?? '—'}</Td>
                   <Td className="whitespace-nowrap text-xs">{formatDateTime(e.sentAt)}</Td>
                 </tr>

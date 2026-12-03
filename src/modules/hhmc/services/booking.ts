@@ -23,7 +23,8 @@ import type { BusinessContext } from '@/core/tenancy/context';
 import { jobDayEntity, jobEntity, noteEntity } from '../entities';
 import { CORE, P } from '../permissions';
 import { addDays, isDateText, isTimeText, localDate, localTime, STAGE_LABELS } from '../rules';
-import { hhmcEstimates, hhmcJobDays, hhmcJobs } from '../schema';
+import { hhmcEstimates, hhmcJobDays, hhmcJobs, type TimeDecision, type TimeEntry } from '../schema';
+import { parseMoney } from './pricing';
 import { loadSettings } from '../settings';
 import { cancelQueued, enqueue, queueMoveReminders } from './automations';
 import { loadCustomer, loadJob, money, personName, trucksOf } from './common';
@@ -106,17 +107,52 @@ export async function removeJobDay(ctx: BusinessContext, jobId: string, dayId: s
   });
 }
 
-/** Actual time worked on a day (entered after the move; it feeds the invoice). */
+/** Actual time worked on a day at the estimate's hourly rate (entered after the move; it feeds the invoice). */
 export async function setActualTime(ctx: BusinessContext, jobId: string, dayId: string, hours: string) {
-  const value = Number(hours);
-  if (!Number.isFinite(value) || value < 0 || value > 24) throw new ValidationError('Enter the hours worked, from 0 to 24.');
+  return setDayTime(ctx, jobId, dayId, [{ hours, rate: '' }]);
+}
+
+/**
+ * Actual time worked on a day, by rate: e.g. 2 hours at $100 and 3 hours at $200 (the crew grew
+ * at noon). An empty rate means the estimate's hourly rate for that day. No rows clears the time.
+ */
+export async function setDayTime(ctx: BusinessContext, jobId: string, dayId: string, rows: { hours: string; rate: string }[]) {
+  const entries: TimeEntry[] = [];
+  for (const row of rows) {
+    if (!String(row.hours ?? '').trim() && !String(row.rate ?? '').trim()) continue;
+    const value = Number(String(row.hours).trim());
+    if (!Number.isFinite(value) || value < 0 || value > 24) throw new ValidationError('Enter the hours worked, from 0 to 24.');
+    const rateText = String(row.rate ?? '').trim();
+    const rateCents = rateText ? parseMoney(rateText) : null;
+    if (rateText && (rateCents === null || rateCents > 10_000_000)) throw new ValidationError('Enter the hourly rate in dollars, or leave it empty for the estimate\'s rate.');
+    entries.push({ minutes: Math.round(value * 60), rateCents });
+  }
+  const total = entries.reduce((t, e) => t + e.minutes, 0);
+  if (total > 24 * 60) throw new ValidationError('A day has at most 24 hours.');
   return withScope(ctx, P.jobsWrite, async (s) => {
     const job = await loadJob(s, jobId);
     if (job.stage !== 'booked' && job.stage !== 'completed')
       throw new ValidationError('Actual time is entered once the job is booked.');
     await dayOfJob(s, jobId, dayId);
-    return updateRecord(s, jobDayEntity, dayId, { actualMinutes: Math.round(value * 60) });
+    return updateRecord(s, jobDayEntity, dayId, { actualTime: entries, actualMinutes: entries.length ? total : null, ...(entries.length ? { timeDecision: null } : {}) });
   });
+}
+
+/** A manager's decision for a day with no hours: bill it as estimated, or nothing to bill. Null undoes it. */
+export async function setTimeDecision(ctx: BusinessContext, jobId: string, dayId: string, decision: TimeDecision | null) {
+  if (decision !== null && decision !== 'bill_estimate' && decision !== 'no_time') throw new ValidationError('Choose what to bill for this day.');
+  return withScope(ctx, P.jobsWrite, async (s) => {
+    const job = await loadJob(s, jobId);
+    if (job.stage !== 'booked' && job.stage !== 'completed') throw new ValidationError('This is decided once the job is booked.');
+    await dayOfJob(s, jobId, dayId);
+    return updateRecord(s, jobDayEntity, dayId, { timeDecision: decision });
+  });
+}
+
+/** The time entered for a day (an older single figure counts as hours at the estimate's rate). */
+export function timeEntriesOf(day: Pick<typeof hhmcJobDays.$inferSelect, 'actualTime' | 'actualMinutes'>): TimeEntry[] {
+  if (day.actualTime?.length) return day.actualTime;
+  return day.actualMinutes !== null && day.actualMinutes !== undefined ? [{ minutes: day.actualMinutes, rateCents: null }] : [];
 }
 
 // ---------------------------------------------------------------- book / release
@@ -155,7 +191,8 @@ async function bookDays(s: Scope, job: typeof hhmcJobs.$inferSelect, days: (type
   for (const day of days) {
     const startsAt = localTime(day.dayDate, day.startTime, tz);
     const endsAt = new Date(startsAt.getTime() + day.durationMinutes * 60_000);
-    // Every picked truck goes, even if the day was set up for fewer.
+    // Every picked truck goes, even if the day was set up for fewer. A labor-only day (no truck)
+    // gets ONE appointment with no truck: it is on the calendar but holds none of the fleet.
     const needed = Math.max(day.trucks, picked.length);
     const count = Math.max(1, needed);
     const taken = new Set<string>();
@@ -165,7 +202,7 @@ async function bookDays(s: Scope, job: typeof hhmcJobs.$inferSelect, days: (type
     }
     for (let i = 0; i < count; i++) {
       let resourceId: string | null = null;
-      for (const truck of trucks) {
+      for (const truck of needed === 0 ? [] : trucks) {
         if (taken.has(truck.id)) continue;
         if ((await findConflicts(s, { startsAt, endsAt, resourceId: truck.id })).length === 0) {
           resourceId = truck.id;
@@ -187,7 +224,7 @@ async function bookDays(s: Scope, job: typeof hhmcJobs.$inferSelect, days: (type
         resourceId,
         subjectType: jobDayEntity.key,
         subjectId: day.id,
-        notes: `${job.jobNumber} · M:${day.crewSize} / T:${day.trucks}${resourceId ? '' : ' · no truck yet'}`,
+        notes: `${job.jobNumber} · M:${day.crewSize} / T:${day.trucks}${resourceId || needed === 0 ? '' : ' · no truck yet'}`,
       });
     }
   }
@@ -232,8 +269,9 @@ export async function bookJob(ctx: BusinessContext, jobId: string, now: Date = n
 /** Books the days and makes the job Confirmed: on the calendar, "You're booked" and reminders queued. */
 async function confirmBooking(s: Scope, job: typeof hhmcJobs.$inferSelect, days: (typeof hhmcJobDays.$inferSelect)[], options: BookingOptions, now: Date) {
   await bookDays(s, job, days, options);
-  // The move date is the first booked day (lists, dashboard and calendar must agree).
-  if (job.moveDate !== days[0].dayDate) await updateRecord(s, jobEntity, job.id, { moveDate: days[0].dayDate });
+  // The move date is the first booked day (lists, dashboard and calendar must agree). The
+  // booking result is kept on the job, apart from the payment.
+  await updateRecord(s, jobEntity, job.id, { moveDate: days[0].dayDate, bookingStatus: 'confirmed', bookingIssue: null, bookingCheckedAt: now });
   await moveStage(s, job.id, 'booked', {}, now);
   const customer = await loadCustomer(s, job.customerId);
   await enqueue(s, 'job_booked', { jobId: job.id, recipient: customer.email, optIn: job.automationOptIn }, now);
@@ -245,9 +283,11 @@ async function confirmBooking(s: Scope, job: typeof hhmcJobs.$inferSelect, days:
  * anyone in the office pressing a button (managers: "Confirmed = the deposit is paid").
  *
  * Runs in its OWN transaction, after the payment is safely recorded: if the move cannot be put
- * on the calendar (no job day, a picked truck is busy, the date is sold out), the payment stays
- * recorded, the job stays "Estimate sent · Ready to confirm" and a note tells the office why.
- * A day with no free truck is still confirmed, marked "no truck yet".
+ * on the calendar (no job day, a picked truck is busy, no truck is free, the date is sold out),
+ * the payment stays recorded, the job stays "Estimate sent", its booking status becomes
+ * "needs_scheduling" with the reason (the managers' "Paid, needs scheduling" queue) and a note
+ * tells the office why. The customer is told the date is held ONLY when it was booked: a day
+ * that needs a truck is never confirmed without one here (a manager may choose to).
  *
  * The caller is the customer's link or the card processor's webhook; neither holds the booking
  * permissions, so they are added here for this one step only.
@@ -274,15 +314,18 @@ export async function confirmAfterDeposit(ctx: BusinessContext, jobId: string, n
       if (!signed || !depositCovered(await depositsReceived(s, jobId), signed.depositCents)) return false;
       const days = await jobDaysOf(s, jobId);
       if (days.length === 0) throw new ValidationError('it has no job day (move date) yet');
-      await confirmBooking(s, job, days, { allowNoTruck: true }, now);
+      await confirmBooking(s, job, days, {}, now);
       await createRecord(s, noteEntity, { jobId, kind: 'note', body: 'Confirmed automatically: the deposit was paid by card. The move is on the calendar.', authorName: 'System' });
       return true;
     });
     return confirmed;
   } catch (error) {
     if (!(error instanceof ValidationError)) console.error('Could not confirm a move after its deposit:', error);
-    const why = error instanceof ValidationError ? error.message : 'something went wrong on our side';
-    await note(`The deposit was paid by card, but the move could not be confirmed automatically: ${why} Confirm it from this page.`);
+    const why = error instanceof ValidationError ? error.message : 'something went wrong on our side.';
+    await withScope(system, P.jobsWrite, (s) => updateRecord(s, jobEntity, jobId, { bookingStatus: 'needs_scheduling', bookingIssue: why.slice(0, 500), bookingCheckedAt: now })).catch((e) =>
+      console.error('Could not record a failed booking:', e),
+    );
+    await note(`Paid, needs scheduling: the deposit was paid by card, but the move could not be put on the calendar: ${why} Book it (Confirm move) or refund the deposit; the customer has been told the office will confirm the date.`);
     return false;
   }
 }
@@ -367,6 +410,7 @@ export async function releaseBooking(ctx: BusinessContext, jobId: string, now: D
     if (job.stage !== 'booked') throw new ValidationError('Only a booked job can be released.');
     await releaseAppointments(s, jobId, 'Booking released');
     await moveStage(s, jobId, 'estimate_sent', {}, now);
+    await updateRecord(s, jobEntity, jobId, { bookingStatus: 'needs_scheduling', bookingIssue: `Booking released by ${ctx.actor.name}.`, bookingCheckedAt: now });
     await cancelQueued(s, { triggers: ['job_booked', 'move_reminder'], jobId }, 'The booking was released.');
   });
 }

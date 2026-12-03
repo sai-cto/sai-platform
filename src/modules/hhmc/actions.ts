@@ -30,6 +30,8 @@ import {
   releaseBooking,
   removeJobDay,
   setActualTime,
+  setDayTime,
+  setTimeDecision,
   unmarkSoldOut,
 } from './services/booking';
 import {
@@ -82,7 +84,7 @@ import { applyBuilder, lookupMileage, refreshMileage, setMileageByHand } from '.
 import { teamMemberOrSelf } from './services/team';
 import { leadRouteStops, leadStops, refreshLeadRoute } from './services/lead-route';
 import { createCatalogItem, updateCatalogItem, updateTemplate } from './services/settings';
-import { chargeBalance, parseFunding, payByLink, paySavedCardByLink, refundJobPayment, type BillingInput, type PayResult } from './services/card-payments';
+import { chargeBalance, depositMessage, parseFunding, payByLink, paySavedCardByLink, refundJobPayment, type BillingInput, type PayResult } from './services/card-payments';
 import type { Opaque } from '@/core/payments/authorizenet-gateway';
 import { revealSavedCard, type CardDetails } from './services/saved-cards';
 
@@ -456,8 +458,19 @@ export async function removeJobDayAction(slug: string, mode: string, jobId: stri
 
 export async function actualTimeAction(slug: string, mode: string, jobId: string, dayId: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
-    await setActualTime(ctx, jobId, dayId, text(form, 'hours'));
-    return 'Saved.';
+    const hours = form.getAll('hours').map(String);
+    const rates = form.getAll('rate').map(String);
+    if (rates.length === 0) await setActualTime(ctx, jobId, dayId, text(form, 'hours'));
+    else await setDayTime(ctx, jobId, dayId, hours.map((h, i) => ({ hours: h, rate: rates[i] ?? '' })));
+    return 'Hours saved.';
+  });
+}
+
+export async function timeDecisionAction(slug: string, mode: string, jobId: string, dayId: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    const d = text(form, 'decision');
+    await setTimeDecision(ctx, jobId, dayId, d === 'bill_estimate' || d === 'no_time' ? d : null);
+    return d === 'bill_estimate' ? 'This day will be billed as estimated.' : d === 'no_time' ? 'Nothing will be billed for this day.' : 'Decision cleared.';
   });
 }
 
@@ -483,7 +496,8 @@ export async function addTruckAction(slug: string, mode: string, _p: Form, form:
 
 export async function createInvoiceAction(slug: string, mode: string, jobId: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
-    const invoice = await createInvoice(ctx, jobId, { terms: text(form, 'terms') });
+    const missing = text(form, 'missingTime');
+    const invoice = await createInvoice(ctx, jobId, { terms: text(form, 'terms'), missingTime: missing === 'bill_estimate' || missing === 'no_time' ? missing : undefined });
     redirect(`${portalPath(ctx)}/invoices/${invoice.id}`);
   });
 }
@@ -647,7 +661,8 @@ async function payCardByLink(ctx: Awaited<ReturnType<typeof requireLinkContext>>
   if (card.kind === 'mock') {
     const input = { cardToken: String(card.cardToken ?? '') || undefined, attemptKey: String(card.attemptKey) };
     const result = deposit ? await payDepositAndConfirmByLink(ctx, input) : await payInvoiceByLink(ctx, input);
-    return result.ok ? { status: 'succeeded', message: deposit ? 'Thank you! Your deposit is paid and your move is confirmed.' : 'Thank you! Your invoice is paid.' } : { status: 'failed', message: result.message };
+    if (!result.ok) return { status: 'failed', message: result.message };
+    return { status: 'succeeded', message: 'booked' in result ? depositMessage(result.booked === true, false) : 'Thank you! Your invoice is paid.' };
   }
   return payByLink(ctx, {
     opaque: card.opaque,

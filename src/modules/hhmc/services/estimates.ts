@@ -9,6 +9,7 @@
 import { describeManual, manualDetails, type ManualPaymentInput } from './manual-payment';
 import { NO_TERMS_PDF, currentTermsPdf, termsPdfForEstimate } from './terms-pdf';
 import { and, desc, eq, inArray, ne } from 'drizzle-orm';
+import { isDemoMode } from '@/core/demo/demo';
 import { withScope, type Scope } from '@/core/db/scope';
 import { takeLock } from '@/core/db/lock';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/core/errors';
@@ -39,7 +40,7 @@ import {
 } from './common';
 import { estimateDocument } from './document';
 import { certificateHtml, clausesFor, recordSignature, signedCopy, termsOf, validateEsign, type EsignInput } from './esign';
-import { confirmAfterDeposit } from './booking';
+import { confirmAfterDeposit, jobDaysOf } from './booking';
 import { moveStage } from './jobs';
 import { mockCard, saveCard } from './saved-cards';
 import { baseTotalCents, computeDeposit, lineTotalCents } from './pricing';
@@ -135,6 +136,9 @@ export async function sendEstimate(ctx: BusinessContext, jobId: string, now: Dat
       previous?.number ?? (await nextRecordNumber(s, estimateEntity, hhmcEstimates.estimateNumber, 'E'))[0];
     const { options: priceOptions, totals } = summary;
     const snapshot = await estimateSnapshot(s, job, customer, summary);
+    const placeholder = placeholderTermsProblem(snapshot);
+    if (placeholder && ctx.environment === 'live' && !isDemoMode())
+      throw new ValidationError(`${placeholder} A manager must replace it with HHMC's approved wording in Settings › Templates before an estimate can be issued in Live. (Test mode still works, with test emails only.)`);
     const deposit = computeDeposit(totals, priceOptions.depositBp, { byCard: false, convenienceFeeBp: priceOptions.convenienceFeeBp });
     const estimate = await createRecord(s, estimateEntity, {
       jobId,
@@ -150,11 +154,16 @@ export async function sendEstimate(ctx: BusinessContext, jobId: string, now: Dat
       sentAt: now,
       expiresAt: new Date(now.getTime() + settings.estimateExpiryDays * DAY),
       createdByName: sentByName,
+      // Prepared: made, not emailed yet. Delivery is tracked apart from the status.
+      deliveryStatus: 'not_sent',
     });
     await storeDocument(s, estimate, 'sent');
     // The customer is emailed by a manager from the preview ("Email estimate to customer"),
     // unless automatic customer emails are switched on (off by default).
-    if (settings.automaticCustomerEmails) await emailEstimate(s, estimate, customer, 'estimate_email');
+    if (settings.automaticCustomerEmails) {
+      const sent = await emailEstimate(s, estimate, customer, 'estimate_email');
+      await updateRecord(s, estimateEntity, estimate.id, notificationDelivery(sent, customer.email, now));
+    }
     await moveStage(s, jobId, 'estimate_sent', {}, now);
     await enqueue(s, 'estimate_sent', { jobId, estimateId: estimate.id, recipient: customer.email, optIn: job.automationOptIn }, now);
     return estimate;
@@ -162,6 +171,18 @@ export async function sendEstimate(ctx: BusinessContext, jobId: string, now: Dat
 }
 
 type QuoteSummary = Awaited<ReturnType<typeof quoteSummary>>;
+
+/**
+ * The contract a customer would sign must be HHMC's approved wording, never the placeholder the
+ * app ships with: returns what is still placeholder, or null. (Fee and contract approval are
+ * HHMC's legal and finance decision; this only refuses the known placeholder text.)
+ */
+export function placeholderTermsProblem(snapshot: Pick<EstimateSnapshot, 'termsTitle' | 'termsBody' | 'valuation'>): string | null {
+  const isPlaceholder = (text: string | null | undefined) => /PLACEHOLDER/i.test(text ?? '');
+  if (isPlaceholder(snapshot.termsTitle) || isPlaceholder(snapshot.termsBody) || !snapshot.termsBody?.trim()) return `The Terms & Conditions ("${snapshot.termsTitle}") are still placeholder wording.`;
+  if (isPlaceholder(snapshot.valuation)) return 'The valuation (Basic Coverage) wording is still placeholder text.';
+  return null;
+}
 
 /** The frozen copy of the quote an estimate keeps: what the customer sees and signs. */
 async function estimateSnapshot(
@@ -268,8 +289,16 @@ export async function resendEstimate(ctx: BusinessContext, estimateId: string) {
     if (estimate.expiresAt && estimate.expiresAt.getTime() <= Date.now())
       throw new ValidationError('This estimate has expired: send a new version instead.');
     const job = await loadJob(s, estimate.jobId);
-    await emailEstimate(s, estimate, await loadCustomer(s, job.customerId), 'estimate_email');
+    const customer = await loadCustomer(s, job.customerId);
+    const sent = await emailEstimate(s, estimate, customer, 'estimate_email');
+    await updateRecord(s, estimateEntity, estimate.id, notificationDelivery(sent, customer.email, new Date()));
   });
+}
+
+/** The estimate's delivery record after an automatic email (core notifications). */
+function notificationDelivery(sent: { status?: string; error?: string | null } | null | undefined, to: string | null, now: Date) {
+  const ok = !sent || sent.status === undefined || sent.status === 'sent' || sent.status === 'queued';
+  return ok ? { deliveryStatus: 'sent' as const, deliveredAt: now, deliveryTo: to, deliveryError: null } : { deliveryStatus: 'failed' as const, deliveryTo: to, deliveryError: (sent?.error ?? 'The email could not be sent.').slice(0, 500) };
 }
 
 /** Voids an unsigned estimate. If none is left in force, the job goes back to Qualified. */
@@ -478,8 +507,8 @@ export async function payDepositByLink(ctx: BusinessContext, input: { cardToken?
  */
 export async function payDepositAndConfirmByLink(ctx: BusinessContext, input: { cardToken?: string; attemptKey: string }) {
   const result = await payDepositByLink(ctx, input);
-  if (result.ok) await confirmAfterDeposit(ctx, result.job.id);
-  return result;
+  if (!result.ok) return result;
+  return { ...result, booked: await confirmAfterDeposit(ctx, result.job.id) };
 }
 
 /**
@@ -509,4 +538,22 @@ export async function signedCopyByLink(ctx: BusinessContext, name: string) {
   const estimateId = ctx.link?.subjectId ?? '';
   requireEstimateLink(ctx, estimateId);
   return withScope(ctx, P.customerEstimate, (s) => signedCopy(s, estimateId));
+}
+
+export type BookingOutcome = { booked: boolean; days: { date: string; startTime: string }[]; arrivalWindow: string | null };
+
+/**
+ * What the customer's page says about their date, from the booking itself (never from the
+ * payment): "booked" only when the move is on the calendar with its capacity reserved.
+ */
+export async function bookingOutcomeByLink(ctx: BusinessContext): Promise<BookingOutcome> {
+  const estimateId = ctx.link?.subjectId ?? '';
+  requireEstimateLink(ctx, estimateId);
+  return withScope(ctx, P.customerEstimate, async (s) => {
+    const estimate = await loadEstimate(s, estimateId);
+    const job = await loadJob(s, estimate.jobId);
+    const booked = job.stage === 'booked' || job.stage === 'completed' || job.stage === 'closed';
+    const days = booked ? (await jobDaysOf(s, job.id)).map((d) => ({ date: d.dayDate, startTime: d.startTime })) : [];
+    return { booked, days, arrivalWindow: job.arrivalWindow };
+  });
 }

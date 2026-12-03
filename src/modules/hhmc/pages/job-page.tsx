@@ -388,7 +388,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                     <li key={e.id} className="space-y-2 px-4 py-3 text-sm">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">{`${e.estimateNumber} v${e.version}`}</span>
-                        <EstimateStatusBadge status={e.status} />
+                        <EstimateStatusBadge status={e.status} delivery={e.deliveryStatus} />
                         <span className="tabular-nums">{formatMoney(baseTotalCents(e))}{e.snapshot.convenienceFeeOn ? <span className="text-xs text-zinc-500">{` (card ${formatMoney(e.totalCents)})`}</span> : null}</span>
                         <span className="text-xs text-zinc-500">
                           {[e.createdByName ? `Made by ${e.createdByName}` : null, `Sent ${formatDateTime(e.sentAt)}`, e.viewedAt ? `viewed ${formatDateTime(e.viewedAt)}` : null, e.signedAt ? `signed ${formatDateTime(e.signedAt)} by ${e.signatureName}` : null, e.expiresAt && waiting ? `expires ${formatDateTime(e.expiresAt)}` : null].filter(Boolean).join(' · ')}

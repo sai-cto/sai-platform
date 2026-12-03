@@ -17,7 +17,7 @@ import { authorize } from '@/core/rbac/permissions';
 import { nextRecordNumber } from '@/core/records/numbering';
 import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
-import { invoiceEntity, invoiceLineEntity, repriceDraftInvoice } from '../entities';
+import { invoiceEntity, invoiceLineEntity, jobDayEntity, repriceDraftInvoice } from '../entities';
 import { CORE, P } from '../permissions';
 import { addDays, dueDateFor, invoiceStatusAfterPayment, isDateText, localDate, localTime } from '../rules';
 import {
@@ -27,7 +27,9 @@ import {
   hhmcJobs,
   INVOICE_TERMS,
   type InvoiceStatus,
+  type TimeDecision,
 } from '../schema';
+import { formatDay } from '@/ui/format';
 import { loadSettings } from '../settings';
 import { cancelQueued, enqueue } from './automations';
 import {
@@ -40,7 +42,7 @@ import {
   PURPOSE,
   renderEmail,
 } from './common';
-import { jobDaysOf } from './booking';
+import { jobDaysOf, timeEntriesOf } from './booking';
 import { moveStage } from './jobs';
 import { describeManual, manualDetails, type ManualPaymentInput } from './manual-payment';
 import { pageOf } from './paging';
@@ -81,10 +83,11 @@ async function recalculate(s: Scope, invoice: typeof hhmcInvoices.$inferSelect) 
 export async function createInvoice(
   ctx: BusinessContext,
   jobId: string,
-  raw: { terms?: string } = {},
+  raw: { terms?: string; missingTime?: TimeDecision } = {},
   now: Date = new Date(),
 ) {
   const terms = (INVOICE_TERMS as readonly string[]).includes(raw.terms ?? '') ? (raw.terms as (typeof INVOICE_TERMS)[number]) : 'due_on_receipt';
+  const missingTime = raw.missingTime === 'bill_estimate' || raw.missingTime === 'no_time' ? raw.missingTime : null;
   return withScope(ctx, P.invoicesWrite, async (s) => {
     authorize(ctx, P.jobsWrite);
     // The estimate lock too, so a deposit cannot land while the invoice is being made.
@@ -107,19 +110,16 @@ export async function createInvoice(
       .limit(1);
     if (!estimate) throw new ValidationError('The job has no signed estimate.');
     const settings = await loadSettings(ctx);
-    const days = await jobDaysOf(s, jobId);
-    const actualMinutes = days.reduce((sum, d) => sum + (d.actualMinutes ?? 0), 0);
-    const anyActual = days.some((d) => d.actualMinutes !== null);
-
-    let lines = estimate.snapshot.lines.map((l) => ({ ...l }));
-    if (anyActual) {
-      const hourly = lines.filter((l) => l.section === 'transportation_labor' && l.unit === 'hour');
-      if (hourly.length > 0) {
-        const first = hourly[0];
-        lines = lines.filter((l) => !hourly.includes(l));
-        lines.unshift({ ...first, qtyHundredths: minutesToQtyHundredths(actualMinutes, settings.roundingMinutes), description: 'Actual time' });
-      }
-    }
+    let days = await jobDaysOf(s, jobId);
+    const lines = invoiceLinesFromTime(estimate.snapshot.lines, days, settings.roundingMinutes, job.moveDate, missingTime);
+    if (lines.missing.length > 0)
+      throw new ValidationError(
+        `No hours are entered for ${lines.missing.map((d) => formatDay(d.dayDate)).join(', ')}. Enter the hours worked, or decide for that day: bill it as estimated, or no time to bill.`,
+      );
+    // The decision the manager made in the Create invoice dialog is kept on each day it covered.
+    if (missingTime)
+      for (const d of lines.decided) await updateRecord(s, jobDayEntity, d.id, { timeDecision: missingTime });
+    days = await jobDaysOf(s, jobId);
     const invoiceDate = localDate(now, ctx.business.timeZone);
     const [invoiceNumber] = await nextRecordNumber(s, invoiceEntity, hhmcInvoices.invoiceNumber, 'I');
     const invoice = await createRecord(s, invoiceEntity, {
@@ -139,7 +139,7 @@ export async function createInvoice(
       // The deposit's base amount: the card fee paid on it was a fee, not a credit (H4).
       depositReceivedCents: estimate.depositPaidCents > 0 ? estimate.depositCents : 0,
     });
-    for (const [i, l] of lines.entries()) {
+    for (const [i, l] of lines.lines.entries()) {
       await createRecord(s, invoiceLineEntity, {
         invoiceId: invoice.id,
         section: l.section,
@@ -149,7 +149,7 @@ export async function createInvoice(
         rateCents: l.rateCents,
         discountType: l.discountType,
         discountValue: l.discountValue,
-        serviceDate: days[0]?.dayDate ?? job.moveDate,
+        serviceDate: l.serviceDate,
         sortOrder: i,
       });
     }
@@ -157,6 +157,60 @@ export async function createInvoice(
     if (job.stage === 'booked') await moveStage(s, jobId, 'completed', {}, now);
     return priced;
   });
+}
+
+type EstimateLine = (typeof hhmcEstimates.$inferSelect)['snapshot']['lines'][number];
+type DayRow = Awaited<ReturnType<typeof jobDaysOf>>[number];
+export type InvoiceDraftLine = EstimateLine & { serviceDate: string | null };
+
+/**
+ * The invoice lines from the signed estimate and the hours worked (pure, so it can be tested
+ * on its own). The estimate's hourly Transportation Labor is replaced by one line per day and
+ * rate actually worked, each dated with its day; every other line is copied. A day with no hours
+ * is "missing" unless a decision covers it: bill it as estimated, or nothing for that day.
+ * Hourly rates per day: the n-th hourly line belongs to the n-th day when the estimate has one per
+ * day; otherwise the first hourly line's rate applies to every day.
+ */
+export function invoiceLinesFromTime(
+  estimateLines: EstimateLine[],
+  days: DayRow[],
+  roundingMinutes: number,
+  moveDate: string | null,
+  missingTime: TimeDecision | null = null,
+): { lines: InvoiceDraftLine[]; missing: DayRow[]; decided: DayRow[] } {
+  const firstDate = days[0]?.dayDate ?? moveDate;
+  const copy = (l: EstimateLine, serviceDate: string | null = firstDate): InvoiceDraftLine => ({ ...l, serviceDate });
+  const hourly = estimateLines.filter((l) => l.section === 'transportation_labor' && l.unit === 'hour');
+  // A flat-price job: hours do not change the bill.
+  if (hourly.length === 0 || days.length === 0) return { lines: estimateLines.map((l) => copy(l)), missing: [], decided: [] };
+  const missing = days.filter((d) => timeEntriesOf(d).length === 0 && !d.timeDecision);
+  if (missing.length > 0 && !missingTime) return { lines: [], missing, decided: [] };
+  const decisionOf = (d: DayRow): TimeDecision | null => d.timeDecision ?? (timeEntriesOf(d).length === 0 ? missingTime : null);
+  // Every day billed as estimated: the signed estimate as it is.
+  if (days.every((d) => timeEntriesOf(d).length === 0 && decisionOf(d) === 'bill_estimate'))
+    return { lines: estimateLines.map((l) => copy(l)), missing: [], decided: missing };
+  const perDay = hourly.length === days.length;
+  const labor: InvoiceDraftLine[] = [];
+  days.forEach((d, i) => {
+    const template = perDay ? hourly[i] : hourly[0];
+    const entries = timeEntriesOf(d);
+    if (entries.length > 0) {
+      for (const e of entries)
+        labor.push({
+          ...template,
+          qtyHundredths: minutesToQtyHundredths(e.minutes, roundingMinutes),
+          rateCents: e.rateCents ?? template.rateCents,
+          description: `Actual time, ${formatDay(d.dayDate)}`,
+          totalCents: 0,
+          serviceDate: d.dayDate,
+        });
+    } else if (decisionOf(d) === 'bill_estimate') {
+      // The estimated hours for this day: its own estimate line, or the day's planned length.
+      labor.push({ ...template, qtyHundredths: perDay ? template.qtyHundredths : minutesToQtyHundredths(d.durationMinutes, roundingMinutes), description: `As estimated, ${formatDay(d.dayDate)}`, totalCents: 0, serviceDate: d.dayDate });
+    }
+  });
+  const others = estimateLines.filter((l) => !hourly.includes(l)).map((l) => copy(l));
+  return { lines: [...labor, ...others], missing: [], decided: missing };
 }
 
 async function draftInvoice(s: Scope, invoiceId: string) {

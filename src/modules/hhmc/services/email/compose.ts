@@ -640,6 +640,8 @@ export async function sendCustomerEmail(ctx: BusinessContext, input: SendInput, 
     const updated = await updateRecord(s, customerEmailEntity, row.id, result.ok
       ? { status: 'sent', sentAt: now, providerMessageId: result.messageId, error: inviteError ? inviteError.slice(0, 1000) : null }
       : { status: 'failed', error: result.error.slice(0, 1000) });
+    if (input.kind === 'estimate' && row.estimateId)
+      await markEstimateDelivery(s, row.estimateId, result.ok ? { deliveryStatus: 'sent', deliveredAt: now, deliveryTo: to.join(', '), deliveryError: null } : { deliveryStatus: 'failed', deliveryTo: to.join(', '), deliveryError: result.error.slice(0, 500) });
     if (result.ok && input.kind === 'invoice' && row.invoiceId) {
       const invoice = await loadInvoice(s, row.invoiceId);
       if (invoice.status === 'draft') await issueInvoiceWithoutEmail(s, invoice.id, now);
@@ -694,6 +696,12 @@ const STATUS_WINDOW_MS = 7 * 24 * 3600 * 1000;
  * Asks the mail provider about recent emails: bounces, and the Message-ID of a send that was
  * cut off before it was confirmed. Runs on the hosting's schedule and from "Check status".
  */
+/** Keeps the estimate's own delivery record (apart from its status) in step with its emails. */
+export async function markEstimateDelivery(s: Scope, estimateId: string, patch: Partial<Pick<typeof hhmcEstimates.$inferInsert, 'deliveryStatus' | 'deliveredAt' | 'deliveryTo' | 'deliveryError'>>) {
+  const system: Scope = { ...s, ctx: { ...s.ctx, permissions: new Set([...s.ctx.permissions, P.estimatesWrite]) } };
+  await updateRecord(system, estimateEntity, estimateId, patch);
+}
+
 export async function refreshEmailStatusesInScope(s: Scope, now: Date, only?: { jobId?: string; customerId?: string }) {
   const channel = mailChannel();
   if (!channel?.check) return { checked: 0, bounced: 0, confirmed: 0 };
@@ -737,6 +745,8 @@ export async function refreshEmailStatusesInScope(s: Scope, now: Date, only?: { 
       confirmed++;
     }
     await updateRecord(s, customerEmailEntity, r.id, patch);
+    if (r.kind === 'estimate' && r.estimateId && (patch.status === 'bounced' || (patch.status === 'sent' && r.status === 'sending')))
+      await markEstimateDelivery(s, r.estimateId, patch.status === 'bounced' ? { deliveryStatus: 'bounced', deliveryError: patch.error ?? null } : { deliveryStatus: 'sent', deliveredAt: r.createdAt, deliveryError: null });
   }
   return { checked: rows.length, bounced, confirmed };
 }

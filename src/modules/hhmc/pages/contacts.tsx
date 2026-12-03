@@ -135,7 +135,7 @@ export async function ContactPage({ ctx, params, basePath }: PortalPageProps) {
                         <Td><Link className="font-medium hover:underline" href={`${basePath}/jobs/${job.id}`}>{job.jobNumber}</Link></Td>
                         <Td className="whitespace-nowrap">{formatDay(job.moveDate)}</Td>
                         <Td><span className="block max-w-[22rem] truncate">{[job.originAddress, job.destinationAddress].filter(Boolean).join(' → ') || '—'}</span></Td>
-                        <Td>{est ? <span className="flex items-center gap-2"><span className="tabular-nums">{formatMoney(baseTotalCents(est))}</span><EstimateStatusBadge status={est.status} /></span> : '—'}</Td>
+                        <Td>{est ? <span className="flex items-center gap-2"><span className="tabular-nums">{formatMoney(baseTotalCents(est))}</span><EstimateStatusBadge status={est.status} delivery={est.deliveryStatus} /></span> : '—'}</Td>
                         <Td><StageBadge stage={job.stage} /></Td>
                       </tr>
                     );

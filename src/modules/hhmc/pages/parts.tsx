@@ -9,7 +9,7 @@ import {
   LEAD_STATUS_LABELS,
   STAGE_LABELS,
 } from '../rules';
-import type { EstimateStatus, InvoiceStatus, LeadStatus, Stage } from '../schema';
+import type { DeliveryStatus, EstimateStatus, InvoiceStatus, LeadStatus, Stage } from '../schema';
 
 const STAGE_TONES: Record<Stage, BadgeTone> = {
   qualified: 'amber',
@@ -33,8 +33,18 @@ export function LeadStatusBadge({ status }: { status: LeadStatus }) {
 
 const ESTIMATE_TONES: Record<EstimateStatus, BadgeTone> = { draft: 'neutral', sent: 'blue', viewed: 'amber', signed: 'green', void: 'neutral' };
 
-export function EstimateStatusBadge({ status }: { status: EstimateStatus }) {
-  return <Badge tone={ESTIMATE_TONES[status]}>{ESTIMATE_STATUS_LABELS[status]}</Badge>;
+/**
+ * The estimate's status. `delivery`: whether it was emailed (kept apart from the status). An
+ * estimate made but not emailed reads "Prepared", never "Sent"; a failed or bounced email says so.
+ */
+export function EstimateStatusBadge({ status, delivery }: { status: EstimateStatus; delivery?: DeliveryStatus | null }) {
+  if (status === 'sent' && delivery === 'not_sent') return <Badge tone="neutral">Prepared</Badge>;
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      <Badge tone={ESTIMATE_TONES[status]}>{ESTIMATE_STATUS_LABELS[status]}</Badge>
+      {(status === 'sent' || status === 'viewed') && (delivery === 'failed' || delivery === 'bounced') ? <Badge tone="red">{delivery === 'bounced' ? 'Email bounced' : 'Email failed'}</Badge> : null}
+    </span>
+  );
 }
 
 const INVOICE_TONES: Record<InvoiceStatus, BadgeTone> = { draft: 'neutral', sent: 'blue', partially_paid: 'amber', paid: 'green', void: 'neutral' };
