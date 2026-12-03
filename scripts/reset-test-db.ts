@@ -19,7 +19,28 @@ export async function resetTestDatabase(): Promise<void> {
   const { seedAll } = await import('../src/seed/run');
   const { closeDb } = await import('../src/core/db/client');
   await seedAll({ demoData: true });
+  await setFakeApprovedTerms();
   await closeDb();
+}
+
+/**
+ * The app refuses to issue a Live estimate on the placeholder Terms & Conditions it ships with.
+ * The TEST database stands in fake "approved" wording (clearly not a real contract), so tests can
+ * issue estimates; the placeholder guard itself is tested on its own.
+ */
+async function setFakeApprovedTerms(): Promise<void> {
+  const postgres = (await import('postgres')).default;
+  const sql = postgres(requireEnv('TEST_DATABASE_OWNER_URL'), { max: 1, onnotice: () => {} });
+  try {
+    await sql.unsafe(
+      `update hhmc_templates set
+         name = replace(name, ' (PLACEHOLDER – manager to replace)', ''),
+         body = replace(body, 'PLACEHOLDER – manager to replace.', 'FAKE TEST WORDING (not a real contract).')
+       where kind = 'terms'`,
+    );
+  } finally {
+    await sql.end();
+  }
 }
 
 if (require.main === module) {

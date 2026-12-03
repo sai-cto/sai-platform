@@ -46,6 +46,10 @@ export function installFakeAnet() {
   const profiles = new Map<string, Profile>();
   let next = 60_000_000_000;
   let unreachableOnce = false;
+  /** Requests (by name, or '*') that fail as if Authorize.net could not be reached. */
+  const down = new Set<string>();
+  /** The next refund or void goes through, but its answer is lost. */
+  let loseRefundAnswer = false;
   const calls: string[] = [];
   const id = () => String(++next);
   const ok = (extra: Record<string, unknown> = {}) => ({ ...extra, messages: { resultCode: 'Ok', message: [{ code: 'I00001', text: 'Successful.' }] } });
@@ -81,6 +85,10 @@ export function installFakeAnet() {
           if (tr.payment?.creditCard?.cardNumber !== t.card.number.slice(-4)) return err('E00027', 'Card mismatch.', { transactionResponse: { responseCode: '3', errors: [{ errorCode: '5', errorText: 'Card mismatch' }] } });
           const refund: Txn = { transId: id(), refTransId: t.transId, type: 'refund', status: 'refundPendingSettlement', amount: Number(tr.amount), invoiceNumber: tr.order?.invoiceNumber ?? '', description: tr.order?.description ?? '', card: t.card, userFields: listFields(tr.userFields), submitted: new Date() };
           txns.set(refund.transId, refund);
+          if (loseRefundAnswer) {
+            loseRefundAnswer = false;
+            throw new Error('socket hang up');
+          }
           return ok({ transactionResponse: { responseCode: '1', transId: refund.transId } });
         }
         // authCaptureTransaction
@@ -179,6 +187,7 @@ export function installFakeAnet() {
     const auth = request.merchantAuthentication as { name: string; transactionKey: string };
     if (auth?.name !== FAKE_KEYS.AUTHORIZENET_SANDBOX_API_LOGIN_ID || auth.transactionKey !== FAKE_KEYS.AUTHORIZENET_SANDBOX_TRANSACTION_KEY)
       return { ok: true, status: 200, text: async () => `﻿${JSON.stringify(err('E00007', 'User authentication failed due to invalid authentication values.'))}` };
+    if (down.has('*') || down.has(name)) throw new Error('connect ETIMEDOUT');
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see handle()
     const answer = handle(name, request as Record<string, any>);
     return { ok: true, status: 200, text: async () => `﻿${JSON.stringify(answer)}` };
@@ -210,6 +219,17 @@ export function installFakeAnet() {
       const t: Txn = { transId: id(), type: 'charge', status: 'capturedPendingSettlement', amount, invoiceNumber: 'MG-12345', description: 'Movegistics', card: CARDS.visa, userFields: [], submitted: new Date() };
       txns.set(t.transId, t);
       return t.transId;
+    },
+    /** Authorize.net cannot be reached for these requests ('*' = all) until up() is called. */
+    outage(...names: string[]) {
+      for (const n of names.length ? names : ['*']) down.add(n);
+    },
+    up() {
+      down.clear();
+    },
+    /** The next refund goes through but its answer is lost on the way back. */
+    loseNextRefundAnswer() {
+      loseRefundAnswer = true;
     },
     /** The next charge goes through but its answer is lost on the way back. */
     loseNextAnswer() {
