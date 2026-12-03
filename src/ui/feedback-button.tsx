@@ -24,10 +24,11 @@ export function FeedbackButton({ action }: { action: (previous: ActionResult | n
         <button
           type="button"
           data-testid="feedback-button"
-          className="fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(1rem+var(--safe-bottom))] z-40 flex min-h-11 items-center gap-1.5 rounded-full border border-zinc-300 bg-white px-4 text-sm font-medium text-zinc-800 shadow-md hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-zinc-900 print:hidden"
+          className="fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(1rem+var(--safe-bottom))] z-40 flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-zinc-300 bg-white px-3 text-sm sm:px-4 font-medium text-zinc-800 shadow-md hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-zinc-900 print:hidden"
         >
           <MessageSquarePlus className="size-4" aria-hidden="true" />
-          Send feedback
+          {/* An icon on a phone, so it covers less of the page; the name stays for screen readers. */}
+          <span className="sr-only sm:not-sr-only">Send feedback</span>
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>

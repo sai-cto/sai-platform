@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 import { buttonClass } from '@/ui/button';
 import { cn } from '@/ui/cn';
 import { ConfirmButton } from '@/ui/confirm-button';
-import { formatPhone, formatWeekday } from '@/ui/format';
+import { formatPhone, formatWeekday, telHref } from '@/ui/format';
 import type { ActionResult } from '@/ui/action-form';
 import type { JobStatus, Pill } from '../services/job-status';
 
@@ -119,7 +119,7 @@ export function JobStatusBar({
           <dd className="mt-1">
             <span className="block truncate text-base font-semibold text-zinc-900">{customer}</span>
             {phone ? (
-              <a href={`tel:${phone}`} className="inline-flex min-h-11 items-center text-sm font-medium text-sky-800 hover:underline sm:min-h-0">
+              <a href={telHref(phone)} className="inline-flex min-h-11 items-center text-sm font-medium text-sky-800 hover:underline sm:min-h-0">
                 {formatPhone(phone)}
               </a>
             ) : null}

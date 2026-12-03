@@ -63,6 +63,13 @@ export function formatPhone(phone: string | null | undefined): string {
   return `(${us.slice(0, 3)}) ${us.slice(3, 6)}-${us.slice(6)}`;
 }
 
+/** A tel: link a phone dials reliably: +1 and the 10 digits for a US number, else the digits as typed. */
+export function telHref(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  const us = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+  return us.length === 10 ? `tel:+1${us}` : `tel:${phone.replace(/[^\d+]/g, '')}`;
+}
+
 /** Whole dollars with thousands separators, for big dashboard numbers. */
 const MONEY_SHORT = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const NUMBER = new Intl.NumberFormat('en-US');

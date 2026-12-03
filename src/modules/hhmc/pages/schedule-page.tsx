@@ -34,7 +34,7 @@ import {
   type CalendarKind,
 } from '../services/calendar';
 import { formatTime, formatWeekday, hrefWith } from './parts';
-import { formatMonth, formatPhone } from '@/ui/format';
+import { formatMonth, formatPhone, telHref } from '@/ui/format';
 import { headers } from 'next/headers';
 
 type View = 'day' | 'week' | 'month';
@@ -277,7 +277,7 @@ export async function SchedulePage({ ctx, searchParams, basePath }: PortalPagePr
                       {e.pickup ? <p className="text-zinc-700">{e.pickup}</p> : null}
                       <p className="text-zinc-700">{`${e.crewSize} movers · ${e.trucks === 0 ? 'labor only' : `trucks: ${e.truckNames.join(', ') || '—'}`}`}{e.unassignedTrucks ? <span className="font-medium text-red-800">{` · ${e.unassignedTrucks} with no truck free`}</span> : null}</p>
                       {e.phone ? (
-                        <a href={`tel:${e.phone}`} className="inline-flex min-h-11 items-center font-medium text-sky-800 hover:underline md:min-h-0" data-testid="tap-to-call">
+                        <a href={telHref(e.phone)} className="inline-flex min-h-11 items-center font-medium text-sky-800 hover:underline md:min-h-0" data-testid="tap-to-call">
                           {`Call ${formatPhone(e.phone)}`}
                         </a>
                       ) : null}

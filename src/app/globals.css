@@ -79,3 +79,8 @@ body {
     align-items: center;
   }
 }
+
+/* A jump link ("Create invoice ↓", "Enter hours ↓") lands below the sticky header and test-mode banner. */
+:target {
+  scroll-margin-top: 9rem;
+}

@@ -210,9 +210,9 @@ export const LIST_DEFS: Record<DashboardList, ListDef> = {
   viewed: { label: 'Estimates viewed', dateLabel: 'Sent', measure: 'count', base: 'estimates', keep: (r) => !!r.marks?.viewed },
   signed: { label: 'Estimates signed', dateLabel: 'Sent', measure: 'count', base: 'estimates', keep: (r) => !!r.marks?.signed },
   booked: { label: 'Jobs booked', dateLabel: 'Booked', measure: 'amount', base: 'booked' },
-  moves: { label: 'Booked moves', dateLabel: 'Move date', measure: 'count', base: 'moves' },
+  moves: { label: 'Booked moves', dateLabel: 'Move day', measure: 'count', base: 'moves' },
   invoiced: { label: 'Revenue invoiced', dateLabel: 'Invoiced', measure: 'amount', base: 'invoiced' },
-  collected: { label: 'Payments collected', dateLabel: 'Paid', measure: 'amount', base: 'collected' },
+  collected: { label: 'Payments collected', dateLabel: 'Paid on', measure: 'amount', base: 'collected' },
   open: { label: 'Open balance', dateLabel: 'Due', measure: 'balance', base: 'open', asOfToday: true },
   past_due: { label: 'Past due', dateLabel: 'Due', measure: 'balance', base: 'open', asOfToday: true, keep: (r) => !!r.marks?.pastDue },
 };

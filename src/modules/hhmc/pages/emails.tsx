@@ -162,7 +162,7 @@ export async function EmailViewPage({ ctx, params, basePath }: PortalPageProps) 
             </ul>
           </dd>
         </dl>
-        <pre className="mt-4 rounded-md border border-zinc-200 bg-zinc-50 p-3 font-sans text-sm whitespace-pre-wrap" data-testid="email-body">
+        <pre className="mt-4 rounded-md border border-zinc-200 bg-zinc-50 p-3 font-sans text-sm whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="email-body">
           {email.body}
         </pre>
       </Card>

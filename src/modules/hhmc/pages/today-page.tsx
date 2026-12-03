@@ -13,7 +13,7 @@ import { Badge } from '@/ui/badge';
 import { buttonClass } from '@/ui/button';
 import { cn } from '@/ui/cn';
 import { ConfirmButton } from '@/ui/confirm-button';
-import { formatMoney, formatPhone, formatTime, formatWeekday } from '@/ui/format';
+import { formatMoney, formatPhone, formatTime, formatWeekday, telHref } from '@/ui/format';
 import { EmptyState, Field, PageHeader, inputClass } from '@/ui/layout';
 import { bookJobAction, refundPaymentAction, retryReconciliationAction, verifyRefundAction } from '../actions';
 import { CORE, P } from '../permissions';
@@ -96,9 +96,14 @@ export async function TodayPage({ ctx, basePath, searchParams }: PortalPageProps
                   </Field>
                 </ActionForm>
               </DialogButton>
+            ) : canRefund && jobHref ? (
+              // Paid another way (cash, check, a card payment recorded by hand): refund it from the work request.
+              <Link href={`${jobHref}#payments`} className={buttonClass({ variant: 'danger', size: 'sm' })} data-testid={`refund-${e.jobId}`}>
+                Refund deposit
+              </Link>
             ) : null}
             {jobHref ? (
-              <Link href={jobHref} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+              <Link href={`${jobHref}#job-days`} className={buttonClass({ variant: "ghost", size: "sm" })}>
                 Change date
               </Link>
             ) : null}
@@ -190,7 +195,7 @@ export async function TodayPage({ ctx, basePath, searchParams }: PortalPageProps
           )}
         </section>
 
-        <section aria-labelledby="departures" className="min-w-0" data-testid="today-departures">
+        <section aria-labelledby="departures" className="min-w-0 max-lg:order-first" data-testid="today-departures">
           <div className="mb-3 flex items-baseline justify-between gap-2">
             <h2 id="departures" className="text-base font-semibold text-zinc-900">Next departures</h2>
             {canSeeSchedule ? (
@@ -203,7 +208,7 @@ export async function TodayPage({ ctx, basePath, searchParams }: PortalPageProps
             <p className="text-sm text-zinc-600">The calendar is not shared with your role.</p>
           ) : departures.length === 0 ? (
             <div className="rounded-lg border border-zinc-200 bg-white">
-              <EmptyState title="No moves in the next three days." />
+              <EmptyState title="No moves today or in the next three days." />
             </div>
           ) : (
             <div className="space-y-5">
@@ -248,7 +253,7 @@ export async function TodayPage({ ctx, basePath, searchParams }: PortalPageProps
                             <Badge tone="neutral">{`${d.crewSize} movers`}</Badge>
                           </p>
                           {d.phone ? (
-                            <a href={`tel:${d.phone}`} className="inline-flex min-h-11 items-center text-sm font-medium text-sky-800 underline-offset-2 hover:underline sm:min-h-0">
+                            <a href={telHref(d.phone)} className="inline-flex min-h-11 items-center text-sm font-medium text-sky-800 underline-offset-2 hover:underline sm:min-h-0">
                               {`Call ${formatPhone(d.phone)}`}
                             </a>
                           ) : null}

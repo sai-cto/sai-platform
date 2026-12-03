@@ -378,7 +378,7 @@ export async function todayFor(ctx: BusinessContext, now: Date = new Date()): Pr
     : null;
   return withScope(ctx, P.jobsRead, async (s) => {
     // Today and the next two days: the morning check covers tomorrow's early departures too.
-    const departures = can(ctx, CORE.schedulingRead) ? await departuresBetween(s, today, addDays(today, 3)) : [];
+    const departures = can(ctx, CORE.schedulingRead) ? await departuresBetween(s, today, addDays(today, 4)) : [];
     return { today, departures, exceptions: await exceptionsInScope(s, now, health) };
   });
 }
