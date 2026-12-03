@@ -437,7 +437,8 @@ export async function syncDatabases(source: Sql, target: Sql, opts: { firstCopy?
           select coalesce(jsonb_agg(r || jsonb_build_object(${changes}) order by n), '[]'::jsonb)
           from jsonb_array_elements(($1::text)::jsonb) with ordinality e(r, n)))`;
       for (let i = 0; i < rows.length; i += BATCH)
-        await tx.unsafe(insert, [`[${rows.slice(i, i + BATCH).join(',')}]`, businessId, mapText]);
+        // $3 (the user map) only when the table has user columns: Postgres refuses a parameter it cannot type.
+        await tx.unsafe(insert, plan.userColumns[t].length ? [`[${rows.slice(i, i + BATCH).join(',')}]`, businessId, mapText] : [`[${rows.slice(i, i + BATCH).join(',')}]`, businessId]);
       copied[t] = rows.length;
     }
 
