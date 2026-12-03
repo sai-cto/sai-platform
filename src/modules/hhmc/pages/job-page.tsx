@@ -61,7 +61,7 @@ import { lookupMileageAction, setMileageAction } from '../actions';
 import { SourceRecords } from './source-records';
 import { cardOnFileLabel } from '../services/saved-cards';
 import { ChargeBalance, PaymentList } from './payments-panel';
-import { EmailHistory } from './emails';
+import { JobEmailList } from './emails';
 import { estimateEmailBlocker, invoiceEmailBlocker } from '../services/email/compose';
 import { inviteState } from '../services/email/booking-invites';
 import { sendCalendarChangeAction } from '../actions';
@@ -559,7 +559,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               ) : null}
             </Card>
           ) : null}
-          <EmailHistory ctx={ctx} basePath={basePath} jobId={job.id} />
 
           {canWrite && ['qualified', 'estimate_sent', 'booked'].includes(job.stage) ? (
             <Card title="Close this work request" tone="rose" flush>
@@ -650,26 +649,8 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                 )}
               </>
             ) : null}
-            {emailLog ? (
-              <>
-                <h3 className={`${settings.automaticCustomerEmails ? 'mt-3 ' : ''}text-xs font-semibold uppercase tracking-wide text-zinc-500`}>Emails sent</h3>
-                {emailLog.length === 0 ? (
-                  <p className="text-sm text-zinc-500">None yet.</p>
-                ) : (
-                  <ul className="space-y-1 text-sm">
-                    {emailLog.map((m) => (
-                      <li key={m.id}>
-                        {m.subject}
-                        <span className="block text-xs text-zinc-500">
-                          {formatDateTime(m.createdAt)} · to {m.recipient} ·{' '}
-                          {m.status === 'failed' ? `not sent: ${m.error ?? 'failed'}` : m.adapter === 'console-email' ? 'held, not emailed (real email is switched off for this address)' : 'emailed'}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            ) : null}
+            {settings.automaticCustomerEmails ? <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-zinc-500">Emails sent</h3> : null}
+            <JobEmailList ctx={ctx} basePath={basePath} jobId={job.id} logged={emailLog} />
           </Card>
 
           {activity ? (

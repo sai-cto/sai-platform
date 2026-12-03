@@ -170,6 +170,54 @@ export async function EmailViewPage({ ctx, params, basePath }: PortalPageProps) 
   );
 }
 
+/** An automatic or older email from the send log: listed, but there is no copy to open. */
+export type LoggedEmail = { id: string; createdAt: Date; recipient: string; subject: string; status: string; adapter: string; error: string | null };
+
+/**
+ * The work request's emails, for its side column: one short line each, newest first. Emails a
+ * manager sent open their exact copy (with Resend and any error there); automatic ones are listed.
+ */
+export async function JobEmailList({ ctx, basePath, jobId, logged }: { ctx: BusinessContext; basePath: string; jobId: string; logged: LoggedEmail[] | null }) {
+  const sent = (await customerEmailsFor(ctx, { jobId })) ?? [];
+  const items = [
+    ...sent.map((r) => ({ key: r.id, at: r.sentAt ?? r.createdAt, subject: r.subject, to: r.toAddresses.join(', '), href: `${basePath}/emails/${r.id}`, status: <EmailStatusBadge status={r.status} /> })),
+    ...(logged ?? []).map((m) => ({
+      key: m.id,
+      at: m.createdAt,
+      subject: m.subject,
+      to: m.recipient,
+      href: null,
+      status: m.status === 'failed' ? <Badge tone="red">Not sent</Badge> : m.adapter === 'console-email' ? <Badge tone="neutral">Held (test)</Badge> : <Badge tone="green">Sent</Badge>,
+    })),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime());
+  if (items.length === 0) return <p className="text-sm text-zinc-500">None yet.</p>;
+  const canCheck = can(ctx, P.jobsWrite) && sent.some((r) => r.status === 'sent' || r.status === 'sending');
+  return (
+    <>
+      <ul className="divide-y divide-zinc-100 text-sm" data-testid="job-emails">
+        {items.map((i) => (
+          <li key={i.key} className="py-1.5">
+            <div className="flex items-start justify-between gap-2">
+              {i.href ? (
+                <Link href={i.href} className="min-w-0 font-medium underline-offset-2 hover:underline">{i.subject}</Link>
+              ) : (
+                <span className="min-w-0">{i.subject}</span>
+              )}
+              <span className="shrink-0">{i.status}</span>
+            </div>
+            <span className="block truncate text-xs text-zinc-500">{`${formatDateTime(i.at)} · ${i.to}`}</span>
+          </li>
+        ))}
+      </ul>
+      {canCheck ? (
+        <div className="mt-2">
+          <ConfirmButton action={refreshEmailStatusesAction.bind(null, ctx.business.slug, ctx.environment, jobId, null)}>Check status</ConfirmButton>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 /** The history card on a work request (jobId) or a contact (customerId). */
 export async function EmailHistory({ ctx, basePath, jobId, customerId }: { ctx: BusinessContext; basePath: string; jobId?: string; customerId?: string }) {
   const rows = await customerEmailsFor(ctx, { jobId, customerId });

@@ -21,7 +21,9 @@ test('a manager previews the estimate email, opens the PDF, sends it (Test mode:
   const { id: estimateId, job_id: jobId } = await openEstimateJob();
   await loginAs(page, SEED.hhmcAdmin);
   await page.goto(`${TEST_APP}/jobs/${jobId}`);
-  await expect(page.getByRole('heading', { name: 'Email history' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Emails' })).toBeVisible();
+  // The emails are one short list in the side column; the big history table is gone.
+  await expect(page.getByRole('heading', { name: 'Email history' })).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Email estimate to customer' }).first().click();
   await expect(page).toHaveURL(new RegExp(`/email/estimate/${estimateId}$`));
@@ -61,12 +63,15 @@ test('a manager previews the estimate email, opens the PDF, sends it (Test mode:
   await expect(page.getByLabel('Subject')).toHaveValue('[TEST] Your estimate (browser test)');
   await expect(page.getByLabel('To')).toHaveValue('someone.real@example.com');
 
-  // The history on the work request.
+  // The work request's Emails list: newest first, and a click opens the email as it went out.
   await page.goto(`${TEST_APP}/jobs/${jobId}`);
-  const history = page.getByTestId('email-history');
-  await expect(history.getByRole('row').first()).toContainText('[TEST] Your estimate (browser test)');
-  await expect(history.getByRole('row').first()).toContainText('Sent');
-  await expect(history.getByRole('row').first()).toContainText('test.inbox@example.com');
+  const newest = page.getByTestId('job-emails').getByRole('listitem').first();
+  await expect(newest).toContainText('[TEST] Your estimate (browser test)');
+  await expect(newest).toContainText('Sent');
+  await expect(newest).toContainText('test.inbox@example.com');
+  await newest.getByRole('link', { name: '[TEST] Your estimate (browser test)' }).click();
+  await expect(page).toHaveURL(/\/emails\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId('email-body')).toBeVisible();
 });
 
 test('in Live, sending to customers is off until a manager switches it on', async ({ page }) => {
