@@ -8,9 +8,9 @@ import { bookedJob, dayFromNow, gm, newJob } from './hhmc-helpers';
 describe('newest first', () => {
   it('lists work requests by move date, most recent first', async () => {
     const ctx = await gm();
-    const earlier = await newJob(ctx, dayFromNow(2998));
-    const latest = await newJob(ctx, dayFromNow(3000));
-    const middle = await newJob(ctx, dayFromNow(2999));
+    const earlier = await newJob(ctx, dayFromNow(9998));
+    const latest = await newJob(ctx, dayFromNow(10000));
+    const middle = await newJob(ctx, dayFromNow(9999));
 
     const { rows } = await listJobs(ctx, { stage: 'all' });
 
