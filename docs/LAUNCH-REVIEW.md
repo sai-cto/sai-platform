@@ -22,9 +22,39 @@ described), **Already fixed**, **Wrong**.
 | 8 | Handoff docs point at Stripe and Vercel/Neon; the deploy runs no tests | **Valid** | `HANDOFF.md`, `README.md` and `aws.md` rewritten for AWS, Authorize.net and Graph; old guides marked retired. New one-page `docs/RELEASE.md`. `.github/workflows/checks.yml` (typecheck, lint, secret scan, integration tests, e2e) gates both deploy jobs. | `deploy-aws.yml` `needs: checks`; the Checks run on the branch |
 | — | Public quote form requires "How did you hear about us?" and notes | **Valid** | Both optional; the required fields keep their inline errors. | "public quote form" › "…are optional" |
 | — | The website's quote endpoint defaults to Vercel | **Wrong for production** | The AWS deploy rewrites `data-endpoint` to the console's AWS address and fails if it does not (`deploy-aws.yml`, website job). Left as is. | `deploy-aws.yml` lines 115–123 |
-| — | Making the invoice marks the move Completed | **Valid, unchanged** | Not a money or booking error; noted for the managers (talking point). | `invoices.ts` |
+| — | Making the invoice marks the move Completed | **Partly** | Making the invoice still completes the move, but from the work request it is now refused until the last move day has come, and hours cannot be entered for a day still to come (QA found a move marked done three weeks early). | "QA: from the work request, no invoice before the move…" |
 
 All tests: `tests/integration/hhmc-launch-review.test.ts`, `tests/integration/hhmc-job-status.test.ts`.
+
+## Test-mode walkthroughs (four testers, Dec 3, 2026)
+
+Four separate test runs, all in test mode with fake data: a full manager move on desktop, the
+same on a 375 px phone, the customer page on a phone and on desktop, and a regression and
+payment-edge run. Every main flow passed: quote, estimate, sign and pay, booked or "Paid, needs
+scheduling" on the last truck and a sold-out day, Rebook refused when still full, refund, hours by
+rate ($800 of labor), invoice, charge the saved card.
+
+What they found, and what was done:
+
+| Found | Done |
+|---|---|
+| A **partial refund** (e.g. $10 goodwill) took a paid move off the calendar and freed its trucks, without telling anyone | Fixed: only a full refund releases the booking. Test: "QA: a partial refund of a booked move keeps it booked…" |
+| Hours and an invoice could be entered weeks **before the move**, marking it done | Fixed (above) |
+| A lead with a different name and email was **filed under another customer** because the phone matched | Fixed: a phone alone matches only when the email is missing or the last name agrees |
+| Trucks set to 0 under Edit did not reach the move day, so a labor-only deposit booked a truck | Fixed. Test: "setting Trucks to 0 under Edit reaches the move days…" |
+| After paying, the receipt was **off-screen** (the page stayed at the bottom) | Fixed: the page scrolls to the receipt |
+| "Due today $156.00" while the button charged $162.24 (test card, fee included) | Fixed: Due today is what the button charges, with the deposit and fee under it |
+| Customer page showed "[PLACEHOLDER – manager to replace]", an internal "No T&C PDF on file" note, an empty "Scope of work" | Hidden from customers |
+| Estimate badge said "Estimate sent" and "Sent 3:58 PM" before any email | Now "Estimate prepared" and "Made 3:58 PM" |
+| "Gets a receipt" promised when no receipt email goes out | Promised only when one will be sent |
+| The sent-email page scrolled sideways on a phone; jump links landed under the sticky banner; Today departures at the bottom on a phone; one row for hours | Fixed |
+| Initials boxes with the same label; the pay button unreachable by keyboard | Each box named for its section; the button stays focusable and goes to what is missing |
+| The website copy tool (`scripts/hhmc-sync`) failed once payment references existed | Fixed (they are kept, never replaced) |
+
+Left as is (noted for later): a move dated in the past can still be booked; adding a second day
+does not add a second truck-day to the estimate; the Performance "work requests" list shows no
+amounts; the signature wording says "pressing Sign" while the button reads "Sign and pay deposit"
+(legal wording: not changed without review).
 
 ## Screens (what the managers will see)
 
