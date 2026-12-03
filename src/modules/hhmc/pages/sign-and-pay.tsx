@@ -52,7 +52,7 @@ declare global {
   }
 }
 
-const btn = 'inline-flex min-h-11 w-full items-center justify-center rounded-md px-4 py-2 text-base font-semibold text-white disabled:opacity-50 sm:w-auto';
+const btn = 'inline-flex min-h-11 w-full items-center justify-center rounded-md px-4 py-2 text-base font-semibold text-white disabled:opacity-50 aria-disabled:opacity-50 sm:w-auto';
 
 export function SignAndPay(p: CardFormProps) {
   const router = useRouter();
@@ -114,6 +114,19 @@ export function SignAndPay(p: CardFormProps) {
       ]
     : [];
 
+  // The terms clause carries its version for the signed record; "No T&C PDF on file" is for the office, not the customer.
+  const shortTitle = (title: string) => title.replace(/ \(version: .*\)$/, '');
+  const shownTitle = (title: string) => title.replace(/ \(version: No T&C PDF on file.*\)$/, '');
+  const stillNeededShort = stillNeeded.length <= 1 ? stillNeeded.join('') : `${stillNeeded[0]}, and ${stillNeeded.length - 1} more`;
+
+  // A press on the button before everything is filled in goes to the first thing still missing.
+  function focusMissing() {
+    if (!p.sign) return;
+    const missing = p.sign.clauses.find((c) => !(initials[c.key] ?? '').trim());
+    const target = !consent ? `${id}-consent` : missing ? `${id}-${missing.key}` : name.trim().length < 2 ? `${id}-name` : null;
+    if (target) document.getElementById(target)?.focus();
+  }
+
   const label = useMemo(() => {
     const amount = total !== null && p.mode !== 'off' ? ` ${formatMoney(total)}` : '';
     if (p.sign && p.kind === 'deposit') return p.mode === 'off' ? 'Sign estimate' : `Sign and pay deposit${amount}`;
@@ -121,7 +134,11 @@ export function SignAndPay(p: CardFormProps) {
   }, [p.sign, p.kind, p.mode, total]);
 
   async function submit() {
-    if (!ready) return;
+    if (busy) return;
+    if (!ready) {
+      focusMissing();
+      return;
+    }
     setBusy(true);
     setError('');
     const card: LinkCardInput | null =
@@ -142,13 +159,15 @@ export function SignAndPay(p: CardFormProps) {
     if (result.ok && result.status === 'succeeded') {
       setDone(result.message);
       router.refresh();
+      // The receipt and the booking outcome are at the top of the page: show them.
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     // A refused card: the token is used up, and the next try is a new attempt.
     setOpaque(null);
     setCardLabel('');
     setAttemptKey(crypto.randomUUID());
-    setError(result.message);
+    setError(/declined/i.test(result.message) ? `${result.message} Nothing was charged. Check the card details, or try another card.` : result.message);
     if (result.ok) router.refresh();
   }
 
@@ -172,7 +191,7 @@ export function SignAndPay(p: CardFormProps) {
                   <li key={c.key}>
                     <a href={`#${id}-${c.key}`} className={`inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 font-medium ring-1 ring-inset ${done ? 'bg-emerald-100 text-emerald-900 ring-emerald-300' : 'bg-white text-zinc-800 ring-zinc-300'}`}>
                       <span aria-hidden>{done ? '✓' : '○'}</span>
-                      {c.title}
+                      {shortTitle(c.title)}
                       <span className="sr-only">{done ? ' (done)' : ' (still needed)'}</span>
                     </a>
                   </li>
@@ -184,13 +203,13 @@ export function SignAndPay(p: CardFormProps) {
             <summary className="min-h-11 cursor-pointer font-medium sm:min-h-0">About signing electronically (please read)</summary>
             <p className="mt-2 whitespace-pre-wrap text-zinc-700">{p.sign.consentText}</p>
           </details>
-          <label className="flex items-start gap-3 text-sm">
-            <input type="checkbox" className="mt-0.5 size-5 shrink-0" checked={consent} onChange={(e) => setConsent(e.target.checked)} data-testid="esign-consent" />
+          <label className="flex min-h-11 items-start gap-3 text-sm" htmlFor={`${id}-consent`}>
+            <input id={`${id}-consent`} type="checkbox" className="mt-0.5 size-6 shrink-0" checked={consent} onChange={(e) => setConsent(e.target.checked)} data-testid="esign-consent" />
             <span>I agree to sign electronically and to receive this estimate and its records electronically, as explained above.</span>
           </label>
           {p.sign.clauses.map((c) => (
             <div key={c.key} className={`scroll-mt-24 rounded-md border p-3 text-sm ${(initials[c.key] ?? '').trim() ? 'border-emerald-300' : 'border-zinc-200'}`}>
-              <p className="font-medium">{c.title}</p>
+              <p className="font-medium">{shownTitle(c.title)}</p>
               <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap text-zinc-700">{c.text.split('\n- ')[0]}</p>
               {c.links?.length ? (
                 <ul className="mt-1 space-y-1">
@@ -206,6 +225,7 @@ export function SignAndPay(p: CardFormProps) {
                 <input
                   id={`${id}-${c.key}`}
                   data-testid={`initials-${c.key}`}
+                  aria-label={`Your initials: ${shortTitle(c.title)}`}
                   autoComplete="off"
                   maxLength={6}
                   className={`${inputClass} max-w-28`}
@@ -246,14 +266,14 @@ export function SignAndPay(p: CardFormProps) {
           ) : null}
 
           {usingSaved ? null : p.mode === 'mock' ? (
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">Card (test mode)</span>
-              <select className={inputClass} value={mockCard} onChange={(e) => setMockCard(e.target.value)} data-testid="mock-card">
+            <div className="text-sm">
+              <label className="mb-1 block font-medium" htmlFor={`${id}-mock`}>Card (test mode)</label>
+              <select id={`${id}-mock`} className={inputClass} value={mockCard} onChange={(e) => setMockCard(e.target.value)} data-testid="mock-card" aria-describedby={`${id}-mock-hint`}>
                 <option value="">Test card ending 4242 (approved)</option>
                 <option value="mock_declined">Test card that is declined</option>
               </select>
-              <span className="mt-1 block text-xs text-zinc-500">{`No real card is charged. Total ${formatMoney(p.creditTotalCents)}.`}</span>
-            </label>
+              <span id={`${id}-mock-hint`} className="mt-1 block text-xs text-zinc-600">{`No real card is charged. Total ${formatMoney(p.creditTotalCents)}.`}</span>
+            </div>
           ) : !anet ? (
             <p className="text-sm text-red-800">The card form could not be loaded right now. Please reload the page in a minute, or reply to our email.</p>
           ) : (
@@ -314,10 +334,11 @@ export function SignAndPay(p: CardFormProps) {
 
       {error ? <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-900" data-testid="pay-error">{error}</p> : null}
       <div className="sticky bottom-0 -mx-1 bg-white/95 px-1 py-2 backdrop-blur">
-        <button type="button" className={btn} style={{ backgroundColor: p.brandColor }} disabled={!ready} onClick={submit} data-testid="sign-and-pay-button">
+        {/* aria-disabled, not disabled: the button stays reachable by keyboard and screen readers, and a press goes to what is missing. */}
+        <button type="button" className={btn} style={{ backgroundColor: p.brandColor }} aria-disabled={!ready} disabled={busy} onClick={submit} data-testid="sign-and-pay-button" aria-describedby={!ready && !busy ? `${id}-still-needed` : undefined}>
           {busy ? 'Working…' : label}
         </button>
-        {!ready && !busy ? <p className="mt-1 text-xs text-zinc-600" data-testid="still-needed">{p.sign && !signReady ? `Still needed: ${stillNeeded.join(' · ')}.` : p.mode === 'authorizenet' && !usingSaved ? 'Choose the type of card, enter the billing address and the card details.' : ''}</p> : null}
+        {!ready && !busy ? <p id={`${id}-still-needed`} className="mt-1 text-xs text-zinc-700" data-testid="still-needed">{p.sign && !signReady ? `Still needed: ${stillNeededShort}.` : p.mode === 'authorizenet' && !usingSaved ? 'Choose the type of card, enter the billing address and the card details.' : ''}</p> : null}
       </div>
     </div>
   );

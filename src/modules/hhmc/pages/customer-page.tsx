@@ -66,6 +66,8 @@ function Prices({ e }: { e: typeof hhmcEstimates.$inferSelect }) {
 }
 
 function Shell({ business, title, brand, children }: { business: string; title: string; brand?: Brand; children: ReactNode }) {
+  // The shipped footer carries a "[PLACEHOLDER – manager to replace]" note for managers: never show it to a customer.
+  const footer = (brand?.footer ?? '').replace(/\s*\[?\(?PLACEHOLDER[^\])]*[\])]?/gi, '').trim();
   return (
     <div className="space-y-4">
       <header className="space-y-3">
@@ -80,7 +82,7 @@ function Shell({ business, title, brand, children }: { business: string; title: 
         <h1 className="text-xl font-semibold tracking-tight text-zinc-900">{title}</h1>
       </header>
       {children}
-      {brand?.footer ? <footer className="border-t border-zinc-200 pt-3 text-xs text-zinc-500">{brand.footer}</footer> : null}
+      {footer ? <footer className="border-t border-zinc-200 pt-3 text-xs text-zinc-600">{footer}</footer> : null}
     </div>
   );
 }
@@ -158,8 +160,18 @@ async function EstimateReview({ ctx, basePath }: PortalPageProps) {
             </div>
             <div className="text-right">
               <dt className="text-xs font-medium tracking-wide text-zinc-500 uppercase">Due today</dt>
-              <dd className="mt-0.5 text-2xl leading-tight font-bold text-zinc-900 tabular-nums" data-testid="summary-due-today">{formatMoney(deposit.depositCents)}</dd>
-              <dd className="text-xs text-zinc-600">{s.convenienceFeeOn && deposit.cardFeeCents > 0 ? `deposit · ${formatMoney(deposit.totalDueCents)} by credit card` : 'deposit'}</dd>
+              {s.convenienceFeeOn && deposit.cardFeeCents > 0 && mode === 'mock' ? (
+                <>
+                  {/* Only one way to pay here (a card, fee included): the headline is what the button charges. */}
+                  <dd className="mt-0.5 text-2xl leading-tight font-bold text-zinc-900 tabular-nums" data-testid="summary-due-today">{formatMoney(deposit.totalDueCents)}</dd>
+                  <dd className="text-xs text-zinc-600">{`deposit ${formatMoney(deposit.depositCents)} + card fee ${formatMoney(deposit.cardFeeCents)}`}</dd>
+                </>
+              ) : (
+                <>
+                  <dd className="mt-0.5 text-2xl leading-tight font-bold text-zinc-900 tabular-nums" data-testid="summary-due-today">{formatMoney(deposit.depositCents)}</dd>
+                  <dd className="text-xs text-zinc-600">{s.convenienceFeeOn && deposit.cardFeeCents > 0 ? `deposit by debit card · ${formatMoney(deposit.totalDueCents)} by credit card` : 'deposit'}</dd>
+                </>
+              )}
             </div>
           </dl>
           <p className="mt-3 text-sm text-zinc-700">{`Estimated total ${formatMoney(baseTotalCents(e))}. The rest is invoiced after your move, from the hours actually worked.`}</p>
@@ -202,9 +214,13 @@ async function EstimateReview({ ctx, basePath }: PortalPageProps) {
           </table>
         </div>
         <div className="mt-3 sm:ml-auto sm:max-w-sm"><Prices e={e} /></div>
-        <p className="mt-3 text-xs text-zinc-600">{`Deposit due now: ${pct(s.depositBp)} = ${formatMoney(deposit.depositCents)}${s.convenienceFeeOn ? ` (+ ${pct(s.convenienceFeeBp)} card fee ${formatMoney(deposit.cardFeeCents)} = ${formatMoney(deposit.totalDueCents)} by credit card; no fee by debit card)` : ''}. The rest is invoiced after your move.`}</p>
-        <h2 className="mt-5 text-sm font-semibold">Scope of work</h2>
-        <p className="text-sm whitespace-pre-wrap text-zinc-700">{s.scopeOfWork ?? '—'}</p>
+        <p className="mt-3 text-xs text-zinc-600">{`${signed && paid ? 'Deposit (paid)' : 'Deposit due now'}: ${pct(s.depositBp)} = ${formatMoney(deposit.depositCents)}${s.convenienceFeeOn ? ` (+ ${pct(s.convenienceFeeBp)} card fee ${formatMoney(deposit.cardFeeCents)} = ${formatMoney(deposit.totalDueCents)} by credit card; no fee by debit card)` : ''}. The rest is invoiced after your move.`}</p>
+        {s.scopeOfWork?.trim() ? (
+          <>
+            <h2 className="mt-5 text-sm font-semibold">Scope of work</h2>
+            <p className="text-sm whitespace-pre-wrap text-zinc-700">{s.scopeOfWork}</p>
+          </>
+        ) : null}
       </Card>
 
       <Card title={s.termsTitle}>
