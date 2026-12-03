@@ -73,7 +73,16 @@ amounts; the signature wording says "pressing Sign" while the button reads "Sign
 - Console polish: larger small text (13 px), clearer table headers and row hover, contrast raised
   to WCAG AA on secondary text, empty states with an icon.
 
-Before and after screenshots: `docs/screenshots/launch-review/`.
+Before and after screenshots (test data, fake names): `docs/screenshots/launch-review/`.
+
+| Screen | Before | After |
+|---|---|---|
+| First screen, desktop | [before](screenshots/launch-review/before-today-desktop.png) | [after](screenshots/launch-review/after-today-desktop.png) |
+| First screen, phone | [before](screenshots/launch-review/before-today-phone.png) | [after](screenshots/launch-review/after-today-phone.png) |
+| Work request: paid, not booked | [before](screenshots/launch-review/before-work-request-paid-unbooked.png) | [after](screenshots/launch-review/after-work-request-paid-unbooked.png) |
+| Customer pay page, phone | [before](screenshots/launch-review/before-pay-phone.png) | [after](screenshots/launch-review/after-pay-phone.png) |
+| Customer after paying (sold-out day), phone | — | [after](screenshots/launch-review/after-paid-phone.png) |
+| Calendar, phone | [before](screenshots/launch-review/before-calendar-phone.png) | [after](screenshots/launch-review/after-calendar-phone.png) |
 
 Research applied: total cost and amount due visible before card entry, order summary at the top on
 a phone, progress shown through structure, a confirmation that looks different from the review
