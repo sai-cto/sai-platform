@@ -77,6 +77,11 @@ export const LEAD_SOURCES = [
   'Other',
 ] as const;
 export type LeadSource = (typeof LEAD_SOURCES)[number];
+export type BookingStatus = 'confirmed' | 'needs_scheduling';
+/** Hours worked at one rate on a job day. rateCents null = the estimate's hourly rate for that day. */
+export type TimeEntry = { minutes: number; rateCents: number | null };
+export type TimeDecision = 'bill_estimate' | 'no_time';
+export type DeliveryStatus = 'not_sent' | 'sending' | 'sent' | 'failed' | 'bounced';
 export type LeadStatus = 'new' | 'disqualified' | 'converted';
 export type Rating = 'hot' | 'warm' | 'cold';
 
@@ -187,6 +192,14 @@ export const hhmcJobs = tenantTable(
     lostReason: text('lost_reason'),
     cancelledReason: text('cancelled_reason'),
     bookedAt: timestamp('booked_at', { withTimezone: true }),
+    /**
+     * What the last attempt to put the move on the calendar found, kept apart from the payment
+     * (a deposit can be paid while no truck or date is free). 'confirmed': capacity is reserved;
+     * 'needs_scheduling': paid, but the booking failed (bookingIssue says why); null: not tried.
+     */
+    bookingStatus: text('booking_status').$type<BookingStatus>(),
+    bookingIssue: text('booking_issue'),
+    bookingCheckedAt: timestamp('booking_checked_at', { withTimezone: true }),
     // ---- Estimate builder inputs (managers' requirements, Nov 2026) ----
     /** Road distance origin → destination, in tenths of a mile (283.4 mi = 2834). */
     distanceTenths: integer('distance_tenths'),
@@ -241,8 +254,12 @@ export const hhmcJobDays = tenantTable(
     crewSize: integer('crew_size').notNull(),
     trucks: integer('trucks').notNull(),
     notes: text('notes'),
-    /** Actual time worked, entered after the job (feeds the invoice). */
+    /** Actual time worked, entered after the job (feeds the invoice). The sum of actualTime. */
     actualMinutes: integer('actual_minutes'),
+    /** Actual time by rate: e.g. 2 h at $100 then 3 h at $200 (crew size changed mid-day). */
+    actualTime: jsonb('actual_time').$type<TimeEntry[]>().notNull().default(sql`'[]'::jsonb`),
+    /** A manager's decision for a day with no hours: bill the estimated hours, or nothing. */
+    timeDecision: text('time_decision').$type<TimeDecision>(),
   },
   (t) => [sameTenant('hhmc_job_days_job_fk', t, t.jobId, hhmcJobs), index('hhmc_job_days_job_idx').on(t.businessId, t.jobId), index('hhmc_job_days_day_idx').on(t.businessId, t.dayDate)],
 );
@@ -369,6 +386,14 @@ export const hhmcEstimates = tenantTable(
     createdByName: text('created_by_name'),
     /** The Terms & Conditions version shown when the customer signed (PDF version, or "no PDF on file"). */
     signedTermsVersion: text('signed_terms_version'),
+    /**
+     * Whether the customer was actually emailed this estimate, kept apart from its status:
+     * 'not_sent' = Prepared (made, not emailed yet). Null = made before delivery was tracked.
+     */
+    deliveryStatus: text('delivery_status').$type<DeliveryStatus>(),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+    deliveryTo: text('delivery_to'),
+    deliveryError: text('delivery_error'),
   },
   (t) => [
     sameTenant('hhmc_estimates_job_fk', t, t.jobId, hhmcJobs),

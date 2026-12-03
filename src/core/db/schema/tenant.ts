@@ -84,7 +84,7 @@ export const refunds = tenantTable(
     paymentId: uuid('payment_id').notNull(),
     amountCents: integer('amount_cents').notNull(),
     reason: text('reason').notNull().default(''),
-    status: text('status').$type<'succeeded' | 'failed'>().notNull(),
+    status: text('status').$type<'succeeded' | 'failed' | 'unknown'>().notNull(),
     providerRef: text('provider_ref'),
   },
   (t) => [sameTenant('refunds_payment_fk', t, t.paymentId, payments)],
@@ -92,7 +92,7 @@ export const refunds = tenantTable(
 
 /** A mismatch the daily reconciliation found between our payments and the processor's settled batches. */
 export type ReconciliationMismatch = {
-  kind: 'missing_here' | 'missing_there' | 'amount' | 'refund' | 'status';
+  kind: 'missing_here' | 'missing_there' | 'amount' | 'refund' | 'status' | 'unreadable';
   transId: string | null;
   paymentId: string | null;
   invoiceNumber: string | null;
@@ -117,7 +117,7 @@ export const paymentReconciliations = tenantTable(
     settledCount: integer('settled_count').notNull(),
     matchedCount: integer('matched_count').notNull(),
     mismatches: jsonb('mismatches').$type<ReconciliationMismatch[]>().notNull(),
-    status: text('status').$type<'ok' | 'mismatch' | 'failed'>().notNull(),
+    status: text('status').$type<'ok' | 'mismatch' | 'failed' | 'incomplete'>().notNull(),
     error: text('error'),
   },
   (t) => [uniqueIndex('payment_reconciliations_day').on(t.businessId, t.environment, t.provider, t.account, t.day)],
