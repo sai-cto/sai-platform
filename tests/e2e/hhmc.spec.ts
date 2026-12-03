@@ -90,7 +90,9 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   // Retry straight away, without reloading: a new attempt, not the declined one again.
   await customer.getByTestId('mock-card').selectOption('');
   await customer.getByTestId('sign-and-pay-button').click();
-  await expect(customer.getByText('✓ Deposit paid ($141.96)')).toBeVisible();
+  // After paying: the receipt first, then whether the move is booked (launch review #1).
+  await expect(customer.getByTestId('after-payment')).toContainText('Deposit received');
+  await expect(customer.getByTestId('booking-outcome')).toHaveAttribute('data-booked', 'true');
   // A tampered link is "not found".
   expect((await customer.request.get(`${linkPath}x`)).status()).toBe(404);
 
@@ -171,7 +173,7 @@ test('staff see what they were granted: no Confirm button or invoice actions wit
   );
   await loginAs(page, 'hhmc.staff@sai.example');
   await page.goto(`${APP}/jobs/${jobId}`);
-  await expect(page.getByText('Estimate prepared', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Estimate sent', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Confirm move' })).toHaveCount(0);
   const sections = page.getByRole('navigation', { name: 'App sections' });
   await expect(sections.getByRole('link', { name: 'Leads' })).toBeVisible();
