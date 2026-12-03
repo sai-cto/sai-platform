@@ -74,6 +74,9 @@ beforeAll(async () => {
   // A customer on the laptop created by the HHMC admin (mapped by email on the website).
   const [admin1] = await srcOwner`select id::text from users where email = ${USERS.hhmcAdmin}`;
   await srcOwner`insert into customers (business_id, environment, first_name, created_by) values (${sh.id}, 'live', 'Sync test', ${admin1.id})`;
+  // A card payment reference (no DELETE policy, like the log: kept on the website, never replaced).
+  await srcOwner`insert into payment_references (ref, provider, business_id, environment, metadata)
+    values (${`synctest${Date.now().toString(36)}`}, 'authorizenet', ${sh.id}, 'live', '{}'::jsonb)`;
   // And a log entry by them (the log is append-only: this one stays in the test database).
   await srcOwner`insert into activity_log (actor_user_id, actor_name, actor_role, business_id, environment, action, entity_type, summary)
     values (${admin1.id}, 'Admin', 'admin', ${sh.id}, 'live', 'create', 'sync-test', 'Sync test entry')`;

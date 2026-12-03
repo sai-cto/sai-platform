@@ -35,8 +35,15 @@ export const NOT_COPIED: Record<string, string> = {
 };
 /** Columns holding a user id (no foreign key): mapped by email, null when the target lacks the user. */
 const USER_COLUMNS = ['created_by', 'updated_by', 'archived_by', 'actor_user_id'];
-/** Append-only tables (a trigger refuses UPDATE / DELETE even for the owner). */
-const APPEND_ONLY = new Set(['activity_log']);
+/**
+ * Append-only tables and their key: entries already on the target are kept, missing ones added.
+ * The activity log (a trigger refuses UPDATE / DELETE even for the owner) and the card payment
+ * references (no DELETE policy: what a processor transaction is for must never be lost).
+ */
+const APPEND_ONLY = new Map<string, string>([
+  ['activity_log', 'id'],
+  ['payment_references', 'ref'],
+]);
 const BATCH = 200;
 const EMPTY_MD5 = 'd41d8cd98f00b204e9800998ecf8427e'; // md5('')
 
@@ -385,8 +392,9 @@ export async function syncDatabases(source: Sql, target: Sql, opts: { firstCopy?
     for (const t of plan.copy) parsed[t] = src.rows[t].map((r) => JSON.parse(r) as Record<string, unknown>);
     const already = new Map<string, Set<string>>();
     for (const t of plan.copy.filter((x) => APPEND_ONLY.has(x))) {
-      const ids = new Set((await tx.unsafe(`select id::text as id from ${q(t)} where business_id = $1 and environment = '${ENVIRONMENT}'`, [businessId])).map((r) => r.id as string));
-      const mine = new Set(parsed[t].map((p) => String(p.id)));
+      const key = APPEND_ONLY.get(t)!;
+      const ids = new Set((await tx.unsafe(`select ${q(key)}::text as id from ${q(t)} where business_id = $1 and environment = '${ENVIRONMENT}'`, [businessId])).map((r) => r.id as string));
+      const mine = new Set(parsed[t].map((p) => String(p[key])));
       const extra = [...ids].filter((id) => !mine.has(id)).length;
       if (extra)
         throw new SyncRefused(
@@ -420,7 +428,7 @@ export async function syncDatabases(source: Sql, target: Sql, opts: { firstCopy?
       let rowsParsed = parsed[t];
       const have = already.get(t);
       if (have) {
-        const keep = rowsParsed.map((p) => !have.has(String(p.id)));
+        const keep = rowsParsed.map((p) => !have.has(String(p[APPEND_ONLY.get(t)!])));
         logAlreadyThere += keep.filter((k) => !k).length;
         rows = rows.filter((_, i) => keep[i]);
         rowsParsed = rowsParsed.filter((_, i) => keep[i]);
