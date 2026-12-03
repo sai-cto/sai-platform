@@ -233,6 +233,27 @@ describe('#1 with Authorize.net: the browser loses the answer and the webhook ar
     expect((await todayFor(ctx)).exceptions.some((e) => e.kind === 'refund_pending' && e.jobId === job.id)).toBe(false);
   });
 
+  it('QA: a partial refund of a booked move keeps it booked; refunding the rest takes it off the calendar', async () => {
+    const ctx = await gm();
+    const { job, estimate } = await signedJob(ctx);
+    const customer = await linkOf(ctx, estimate.id);
+    const quote = await quoteByLink(customer, 'credit');
+    await payByLink(customer, { opaque: anet.token('visa'), funding: 'credit', billing: BILLING, attemptKey: `a${tag()}`, expectedTotalCents: quote.totalCents, ip: null });
+    expect((await read(ctx, (s) => s.db.select().from(hhmcJobs).where(and(s.where(hhmcJobs), eq(hhmcJobs.id, job.id)))))[0].stage).toBe('booked');
+    anet.settle(new Date());
+    const [payment] = await paymentsOf(ctx, estimate.id);
+    const partial = await refundJobPayment(ctx, payment.id, { amount: '10.00', reason: 'Goodwill' });
+    expect(partial.ok).toBe(true);
+    const stageNow = async () => (await read(ctx, (s) => s.db.select().from(hhmcJobs).where(and(s.where(hhmcJobs), eq(hhmcJobs.id, job.id)))))[0].stage;
+    expect(await stageNow()).toBe('booked');
+    const dayIds = (await read(ctx, (s) => jobDaysOf(s, job.id))).map((d) => d.id);
+    const held = (await read(ctx, (s) => s.db.select().from(appointments).where(s.where(appointments)))).filter((a) => dayIds.includes(a.subjectId ?? '') && a.status !== 'canceled');
+    expect(held.length).toBeGreaterThan(0);
+    const rest = ((payment.amountCents - 1000) / 100).toFixed(2);
+    expect((await refundJobPayment(ctx, payment.id, { amount: rest, reason: 'Customer cancelled' })).ok).toBe(true);
+    expect(await stageNow()).toBe('estimate_sent');
+  });
+
   it('#7 a refund that did NOT go through is cleared by the check, and can then be sent again', async () => {
     const ctx = await gm();
     const { estimate } = await signedJob(ctx);

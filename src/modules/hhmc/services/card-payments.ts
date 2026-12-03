@@ -607,8 +607,10 @@ async function jobOfPayment(s: Scope, payment: typeof payments.$inferSelect) {
 
 /**
  * Brings the estimate, invoice and job in line with money sent back:
- * - a deposit refund lowers the deposit received; a Confirmed move whose deposit is no longer
- *   fully paid comes off the calendar (back to "Estimate sent"), exactly like an unpaid one;
+ * - a deposit refund lowers the deposit received. Only a FULL refund of the deposit payment takes a
+ *   Confirmed move off the calendar (back to "Estimate sent"). A partial refund (goodwill, a
+ *   price correction) keeps the move booked: QA, Dec 3 2026, a $10 refund freed the trucks of a
+ *   paid move without telling anyone;
  * - on an OPEN invoice the refunded part is owed again (the balance goes back up);
  * - on a PAID invoice nothing is owed again: it stays paid and shows what was refunded.
  * `payment` is the row BEFORE this refund; `amountCents` is what was just sent back.
@@ -638,7 +640,10 @@ async function applyRefund(s: Scope, payment: typeof payments.$inferSelect, amou
       invoice = await updateRecord(system, invoiceEntity, invoice.id, { refundedCents: invoice.refundedCents + amountCents });
     } else {
       const job = await loadJob(s, subject.jobId);
-      if (job.stage === 'booked' && !depositCovered(await depositsReceived(s, job.id), estimate.depositCents)) {
+      const wholePaymentBack = payment.refundedCents + amountCents >= payment.amountCents;
+      if (job.stage === 'booked' && !wholePaymentBack) {
+        notes.push('The move stays booked (a partial refund). Cancel it on the work request if the customer is not moving with us.');
+      } else if (job.stage === 'booked' && !depositCovered(await depositsReceived(s, job.id), estimate.depositCents)) {
         await releaseAppointments(system, job.id, 'Deposit refunded');
         await moveStage(system, job.id, 'estimate_sent', {}, now);
         await cancelQueued(system, { triggers: ['job_booked', 'move_reminder'], jobId: job.id }, 'The deposit was refunded.');

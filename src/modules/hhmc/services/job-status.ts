@@ -71,6 +71,9 @@ export function jobStatus(i: JobStatusInput): JobStatus {
   else if (i.invoice && i.invoice.status !== 'void')
     payment = { label: `${formatMoney(i.invoice.balanceCents)} due`, tone: i.invoice.pastDue ? 'red' : 'amber', detail: i.invoice.pastDue ? `Past due since ${formatDay(i.invoice.dueDate)}` : `Due ${formatDay(i.invoice.dueDate)}` };
   else if (signed && i.depositCovered) payment = { label: `Deposit paid ${formatMoney(i.depositReceivedCents)}`, tone: 'green' };
+  // Booked, then partly refunded (goodwill, a correction): the move stays booked.
+  else if (signed && booked && i.depositReceivedCents > 0)
+    payment = { label: `Deposit paid ${formatMoney(i.depositReceivedCents)}`, tone: 'green', detail: i.refundedCents > 0 ? `${formatMoney(i.refundedCents)} refunded` : undefined };
   else if (signed && i.estimate) payment = { label: `Deposit due ${formatMoney(i.estimate.depositCents)}`, tone: 'amber' };
   else if (i.refundedCents > 0) payment = { label: `Refunded ${formatMoney(i.refundedCents)}`, tone: 'neutral' };
   else if (i.depositReceivedCents > 0) payment = { label: `${formatMoney(i.depositReceivedCents)} received`, tone: 'green' };
@@ -118,7 +121,7 @@ export function jobStatus(i: JobStatusInput): JobStatus {
       if (i.estimate.deliveryStatus === 'failed' || i.estimate.deliveryStatus === 'bounced') return { kind: 'email_estimate', text: 'The estimate email did not arrive. Check the address and send it again.' };
       return { kind: 'wait', text: i.estimate.viewedAt ? 'The customer opened the estimate. Waiting for them to sign and pay the deposit.' : 'Waiting for the customer to open, sign and pay the deposit.' };
     }
-    if (!i.depositCovered) return { kind: 'record_deposit', text: `Signed. Waiting for the ${formatMoney(i.estimate.depositCents)} deposit: the customer pays on their link, or record a payment under Estimates.` };
+    if (!i.depositCovered && !booked) return { kind: 'record_deposit', text: `Signed. Waiting for the ${formatMoney(i.estimate.depositCents)} deposit: the customer pays on their link, or record a payment under Estimates.` };
     if (!booked) {
       if (i.days.length === 0) return { kind: 'add_day', text: 'Deposit paid. Add the move day under Job days, then book it.' };
       if (needsScheduling) return { kind: 'book', text: `Paid, needs scheduling: ${i.bookingIssue ?? 'the move is not on the calendar.'} Book it again, change the date, or refund the deposit.` };
