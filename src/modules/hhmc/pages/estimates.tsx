@@ -57,7 +57,7 @@ export async function EstimatesPage({ ctx, searchParams, basePath }: PortalPageP
                 <Th>Deposit</Th>
                 <Th>Status</Th>
                 <Th>Made by</Th>
-                <Th>Sent</Th>
+                <Th>Made</Th>
               </tr>
             </thead>
             <tbody>

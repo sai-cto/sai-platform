@@ -83,7 +83,7 @@ async function recalculate(s: Scope, invoice: typeof hhmcInvoices.$inferSelect) 
 export async function createInvoice(
   ctx: BusinessContext,
   jobId: string,
-  raw: { terms?: string; missingTime?: TimeDecision } = {},
+  raw: { terms?: string; missingTime?: TimeDecision; notBeforeMove?: boolean } = {},
   now: Date = new Date(),
 ) {
   const terms = (INVOICE_TERMS as readonly string[]).includes(raw.terms ?? '') ? (raw.terms as (typeof INVOICE_TERMS)[number]) : 'due_on_receipt';
@@ -111,6 +111,12 @@ export async function createInvoice(
     if (!estimate) throw new ValidationError('The job has no signed estimate.');
     const settings = await loadSettings(ctx);
     let days = await jobDaysOf(s, jobId);
+    // QA, Dec 3 2026: an invoice made weeks before the move marked it Completed early. From the
+    // work request (notBeforeMove), the invoice waits until the last move day has started.
+    const today = localDate(now, ctx.business.timeZone);
+    const future = days.filter((d) => d.dayDate > today).map((d) => d.dayDate).sort();
+    if (raw.notBeforeMove && future.length > 0)
+      throw new ValidationError(`The move is not done yet: ${future.map((d) => formatDay(d)).join(', ')} ${future.length === 1 ? 'is' : 'are'} still to come. Create the invoice after the move.`);
     const lines = invoiceLinesFromTime(estimate.snapshot.lines, days, settings.roundingMinutes, job.moveDate, missingTime);
     if (lines.missing.length > 0)
       throw new ValidationError(

@@ -339,6 +339,22 @@ describe('#2 the invoice from the hours actually worked', () => {
     expect(laborLines.reduce((t, l) => t + lineTotalCents(l), 0)).toBe(80_000);
     expect(timeEntriesOf((await read(ctx, (s) => jobDaysOf(s, job.id)))[0])).toHaveLength(2);
   });
+
+  it('QA: from the work request, no invoice before the move (it would mark the move done weeks early)', async () => {
+    const ctx = await gm();
+    const date = freshDate();
+    const job = await newJob(ctx, date);
+    await addQuoteLine(ctx, job.id, { section: 'transportation_labor', name: '2 Men', unit: 'hour', qty: '3', rate: '100' });
+    const estimate = await sendEstimate(ctx, job.id);
+    await signEstimateByLink(await linkOf(ctx, estimate.id), { consent: true, initials: { valuation: 'PT', terms: 'PT', booklets: 'PT' }, signatureName: 'Parity Tester', ip: null, userAgent: null });
+    await payDeposit(ctx, estimate.id);
+    await bookJob(ctx, job.id);
+    const before = new Date(Date.parse(date) - 5 * 86_400_000);
+    await expect(createInvoice(ctx, job.id, { missingTime: 'bill_estimate', notBeforeMove: true }, before)).rejects.toThrow(/The move is not done yet/);
+    const after = new Date(Date.parse(date) + 86_400_000);
+    const invoice = await createInvoice(ctx, job.id, { missingTime: 'bill_estimate', notBeforeMove: true }, after);
+    expect(invoice.id).toBeTruthy();
+  });
 });
 
 describe('#3 trucks', () => {

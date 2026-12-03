@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { randomUUID } from 'node:crypto';
 import type { payments } from '@/core/db/schema/tenant';
 import { can } from '@/core/rbac/permissions';
+import { withScope } from '@/core/db/scope';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { ActionForm } from '@/ui/action-form';
 import { Badge } from '@/ui/badge';
@@ -16,6 +17,7 @@ import { Field, inputClass } from '@/ui/layout';
 import { chargeBalanceAction, invoiceLinkAction, refundPaymentAction, verifyRefundAction } from '../actions';
 import { CORE, P } from '../permissions';
 import type { hhmcInvoices } from '../schema';
+import { receiptWillBeEmailed } from '../services/automations';
 import { balanceChargePreview, pendingRefundsFor } from '../services/card-payments';
 import { PAYMENT_METHOD_LABELS } from '../services/manual-payment';
 import { cardLabel } from '../services/saved-cards';
@@ -108,6 +110,8 @@ export async function ChargeBalance({ ctx, invoice, payments: rows }: { ctx: Bus
   if (invoice.status !== 'sent' && invoice.status !== 'partially_paid') return null;
   const { quote, error } = await balanceChargePreview(ctx, invoice.id);
   const mayCharge = can(ctx, P.paymentsCharge) && can(ctx, CORE.paymentsWrite) && can(ctx, P.invoicesWrite);
+  // Promise a receipt only when one will actually be emailed (launch review #6).
+  const receipt = mayCharge ? await withScope(ctx, P.invoicesRead, (s) => receiptWillBeEmailed(s)) : false;
   // The newest payment on this invoice failed: say why, and offer the link.
   const latest = (rows ?? []).filter((p) => p.subjectId === invoice.id)[0];
   const declined = latest && latest.status === 'failed' ? latest : null;
@@ -139,7 +143,7 @@ export async function ChargeBalance({ ctx, invoice, payments: rows }: { ctx: Bus
               <div className="flex justify-between gap-3"><dt>{`Balance of ${invoice.invoiceNumber} (invoice less deposit and payments)`}</dt><dd>{formatMoney(quote.baseCents)}</dd></div>
               <div className="flex justify-between gap-3"><dt>{quote.feeCents > 0 ? `Credit card fee (${quote.feePercent}%)` : quote.funding === 'debit' ? 'Card fee (debit card: none)' : 'Card fee'}</dt><dd>{formatMoney(quote.feeCents)}</dd></div>
               <div className="flex justify-between gap-3 border-t border-zinc-200 pt-1 font-semibold text-zinc-900"><dt>{`Charged to ${quote.card}`}</dt><dd>{formatMoney(quote.totalCents)}</dd></div>
-              <p className="pt-1 text-xs">The customer is charged now and gets a receipt. If the card is declined, the invoice stays open and you can send the payment link.</p>
+              <p className="pt-1 text-xs">{`The customer is charged now${receipt ? ' and gets a receipt by email' : '. No receipt email goes out automatically (Settings): send one from Emails if they want it'}. If the card is declined, the invoice stays open and you can send the payment link.`}</p>
             </dl>
           }
           confirmLabel={`Charge ${formatMoney(quote.totalCents)}`}

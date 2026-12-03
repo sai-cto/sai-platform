@@ -21,7 +21,9 @@ const STAGE_TONES: Record<Stage, BadgeTone> = {
   cancelled: 'red',
 };
 
-export function StageBadge({ stage }: { stage: Stage }) {
+/** `prepared`: the estimate was made but not emailed yet, so "Estimate sent" would not be true. */
+export function StageBadge({ stage, prepared = false }: { stage: Stage; prepared?: boolean }) {
+  if (stage === 'estimate_sent' && prepared) return <Badge tone="neutral">Estimate prepared</Badge>;
   return <Badge tone={STAGE_TONES[stage]}>{STAGE_LABELS[stage]}</Badge>;
 }
 

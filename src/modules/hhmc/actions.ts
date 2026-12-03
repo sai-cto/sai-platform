@@ -497,7 +497,7 @@ export async function addTruckAction(slug: string, mode: string, _p: Form, form:
 export async function createInvoiceAction(slug: string, mode: string, jobId: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
     const missing = text(form, 'missingTime');
-    const invoice = await createInvoice(ctx, jobId, { terms: text(form, 'terms'), missingTime: missing === 'bill_estimate' || missing === 'no_time' ? missing : undefined });
+    const invoice = await createInvoice(ctx, jobId, { terms: text(form, 'terms'), missingTime: missing === 'bill_estimate' || missing === 'no_time' ? missing : undefined, notBeforeMove: true });
     redirect(`${portalPath(ctx)}/invoices/${invoice.id}`);
   });
 }

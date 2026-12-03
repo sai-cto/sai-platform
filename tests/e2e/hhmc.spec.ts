@@ -52,7 +52,7 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(makeDialog.getByLabel('Sent by')).toBeVisible();
   await makeDialog.getByRole('button', { name: 'Make estimate', exact: true }).click();
   await expect(makeDialog).toBeHidden();
-  await expect(page.getByText('Estimate sent', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Estimate prepared', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Copy link' }).click();
   const link = await page.getByLabel('Customer link').inputValue();
   expect(link).toMatch(/\/l\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
@@ -68,7 +68,7 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(customer.getByText(/by credit card; no fee by debit card/)).toBeVisible();
   const signAndPay = customer.getByTestId('sign-and-pay-button');
   await expect(signAndPay).toHaveText('Sign and pay deposit $141.96');
-  await expect(signAndPay).toBeDisabled();
+  await expect(signAndPay).toHaveAttribute('aria-disabled', 'true');
   // Screenshots of the one-page link on a phone and on a desktop.
   for (const [width, height] of [[375, 812], [1440, 900]] as const) {
     await customer.setViewportSize({ width, height });
@@ -110,7 +110,9 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await page.goto(`${APP}/schedule?view=day&date=${day}`);
   await expect(page.getByRole('link', { name: jobNumber }).first()).toBeVisible();
 
-  // After the move: 1 hour actually worked → invoice.
+  // After the move: 1 hour actually worked → invoice. Hours and the invoice wait until the day has
+  // come, so the test moves the job day to yesterday.
+  await asOwner((sql) => sql`update hhmc_job_days set day_date = current_date - 1 where job_id = (select id from hhmc_jobs where job_number = ${jobNumber} and environment = 'live')`);
   await page.goto(jobUrl);
   await page.getByLabel(/Actual hours/).fill('1');
   await page.getByRole('button', { name: 'Save', exact: true }).first().click();
@@ -169,7 +171,7 @@ test('staff see what they were granted: no Confirm button or invoice actions wit
   );
   await loginAs(page, 'hhmc.staff@sai.example');
   await page.goto(`${APP}/jobs/${jobId}`);
-  await expect(page.getByText('Estimate sent', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Estimate prepared', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Confirm move' })).toHaveCount(0);
   const sections = page.getByRole('navigation', { name: 'App sections' });
   await expect(sections.getByRole('link', { name: 'Leads' })).toBeVisible();
