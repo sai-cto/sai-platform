@@ -106,7 +106,7 @@ export function Sparkline({
   width?: number;
   height?: number;
 }) {
-  if (values.length < 2) return <span className="text-xs text-zinc-400">—</span>;
+  if (values.length < 2) return <span className="text-xs text-zinc-500">—</span>;
   const max = Math.max(...values, 1);
   const step = (width - 2) / (values.length - 1);
   const points = values

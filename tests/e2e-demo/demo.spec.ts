@@ -71,7 +71,7 @@ test('a manager runs one move from lead to paid; the customer signs and pays thr
   await signIn(page, 'gm@demo.example', 'test-gm-password-1');
   await page.goto(APP);
   await expect(page.getByTestId('demo-banner')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
 
   await page.goto(`${APP}/leads/new`);
   await page.getByLabel('First name').fill('Demo');

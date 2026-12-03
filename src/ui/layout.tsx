@@ -12,11 +12,11 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+    <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-lg font-semibold tracking-tight text-zinc-900">{title}</h1>
+        <h1 className="text-xl font-semibold tracking-tight text-zinc-900">{title}</h1>
         {description ? (
-          <p data-page-description className="mt-0.5 max-w-2xl text-sm text-zinc-600">{description}</p>
+          <p data-page-description className="mt-1 max-w-2xl text-sm text-zinc-600">{description}</p>
         ) : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -57,7 +57,7 @@ export function Card({
   tone?: CardTone;
 }) {
   return (
-    <section className={cn('min-w-0 rounded-lg border border-zinc-200 bg-white', className)}>
+    <section className={cn('min-w-0 rounded-lg border border-zinc-200 bg-white shadow-xs', className)}>
       {title ? (
         <header data-card-action className={cn('flex flex-wrap items-center justify-between gap-2 rounded-t-[7px] border-b border-l-4 border-b-zinc-200 px-4 py-2.5', CARD_TONES[tone])}>
           <div className="min-w-0">
@@ -67,7 +67,7 @@ export function Card({
           {actions}
         </header>
       ) : null}
-      <div className={flush ? '' : 'p-4'}>{children}</div>
+      <div className={flush ? '' : 'p-4 sm:p-5'}>{children}</div>
     </section>
   );
 }
@@ -83,12 +83,12 @@ export function Stat({
   hint?: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white px-4 py-3">
-      <div className="text-xs text-zinc-500">{label}</div>
+    <div className="rounded-lg border border-zinc-200 bg-white px-4 py-3 shadow-xs">
+      <div className="text-xs font-medium text-zinc-600">{label}</div>
       <div className="mt-1 text-xl font-semibold tracking-tight text-zinc-900 tabular-nums">
         {value}
       </div>
-      {hint ? <div className="mt-0.5 text-xs text-zinc-500">{hint}</div> : null}
+      {hint ? <div className="mt-0.5 text-xs text-zinc-600">{hint}</div> : null}
     </div>
   );
 }
@@ -97,9 +97,10 @@ export function Stat({
 export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div data-testid="empty-state" className="px-4 py-10 text-center">
-      <p className="text-sm font-medium text-zinc-900">{title}</p>
+      <span aria-hidden className="mx-auto mb-2 flex size-9 items-center justify-center rounded-full bg-zinc-100 text-zinc-500">○</span>
+      <p className="text-sm font-semibold text-zinc-900">{title}</p>
       {children ? (
-        <div className="mx-auto mt-1 max-w-md text-sm text-zinc-500">{children}</div>
+        <div className="mx-auto mt-1 max-w-md text-sm text-zinc-600">{children}</div>
       ) : null}
       {action ? <div className="mt-3 flex flex-wrap justify-center gap-2">{action}</div> : null}
     </div>
@@ -122,7 +123,7 @@ export function Th({ children, className }: { children?: ReactNode; className?: 
     <th
       scope="col"
       className={cn(
-        'border-b border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium whitespace-nowrap text-zinc-500',
+        'border-b border-zinc-200 bg-zinc-50 px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-zinc-600',
         className,
       )}
     >
@@ -133,7 +134,7 @@ export function Th({ children, className }: { children?: ReactNode; className?: 
 
 export function Td({ children, className }: { children?: ReactNode; className?: string }) {
   return (
-    <td className={cn('border-b border-zinc-100 px-3 py-2 align-middle text-zinc-800', className)}>
+    <td className={cn('border-b border-zinc-100 px-3 py-2.5 align-middle text-zinc-800', className)}>
       {children}
     </td>
   );
@@ -159,10 +160,10 @@ export function Field({
         {label}
       </label>
       {children}
-      {help ? <p className="mt-1 text-xs text-zinc-500">{help}</p> : null}
+      {help ? <p className="mt-1 text-xs text-zinc-600">{help}</p> : null}
     </div>
   );
 }
 
 export const inputClass =
-  'h-11 w-full min-w-0 rounded-md border border-zinc-300 bg-white px-2.5 text-base sm:h-8 sm:text-sm text-zinc-900 placeholder:text-zinc-400 focus-visible:border-zinc-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 disabled:bg-zinc-50 disabled:text-zinc-500';
+  'h-11 w-full min-w-0 rounded-md border border-zinc-300 bg-white px-2.5 text-base sm:h-8 sm:text-sm text-zinc-900 placeholder:text-zinc-500 focus-visible:border-zinc-900 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-900 disabled:bg-zinc-50 disabled:text-zinc-500';

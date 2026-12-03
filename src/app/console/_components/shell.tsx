@@ -149,7 +149,7 @@ function SidebarContent({
 
         {platform.length > 0 ? (
           <div data-testid="nav-platform">
-            <div className="px-2 pb-1 text-xs font-medium tracking-wide text-zinc-400 uppercase">
+            <div className="px-2 pb-1 text-xs font-medium tracking-wide text-zinc-500 uppercase">
               Platform
             </div>
             <div className="space-y-0.5">
@@ -161,7 +161,7 @@ function SidebarContent({
         ) : null}
 
         <div data-testid="nav-businesses">
-          <div className="px-2 pb-1 text-xs font-medium tracking-wide text-zinc-400 uppercase">
+          <div className="px-2 pb-1 text-xs font-medium tracking-wide text-zinc-500 uppercase">
             Businesses
           </div>
           <div className="space-y-0.5">
@@ -497,7 +497,7 @@ export function Shell({
                   <Command.Group
                     key={`hits:${group}`}
                     heading={group}
-                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-400 [&_[cmdk-group-heading]]:uppercase"
+                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-500 [&_[cmdk-group-heading]]:uppercase"
                   >
                     {hits
                       .filter((h) => h.group === group)
@@ -523,7 +523,7 @@ export function Shell({
                   <Command.Group
                     key={group}
                     heading={group}
-                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-400 [&_[cmdk-group-heading]]:uppercase"
+                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-zinc-500 [&_[cmdk-group-heading]]:uppercase"
                   >
                     {paletteItems
                       .filter((i) => i.group === group)

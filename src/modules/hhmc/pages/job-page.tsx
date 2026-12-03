@@ -8,9 +8,7 @@ import type { PortalPageProps } from '@/core/modules/contract';
 import { can } from '@/core/rbac/permissions';
 import { customerName } from '@/core/records/core-entities';
 import { ActionForm } from '@/ui/action-form';
-import { Badge } from '@/ui/badge';
 import { ConfirmButton } from '@/ui/confirm-button';
-import { cn } from '@/ui/cn';
 import { formatClock, formatDateTime, formatMoney, formatPhone } from '@/ui/format';
 import { buttonClass } from '@/ui/button';
 import { Card, EmptyState, Field, PageHeader, Table, Td, Th, inputClass } from '@/ui/layout';
@@ -68,9 +66,24 @@ import { sendCalendarChangeAction } from '../actions';
 import { randomUUID } from 'node:crypto';
 import { DialogButton } from './dialog-button';
 import { teamNames } from '../services/team';
+import { timeDecisionAction } from '../actions';
+import { jobEmails, jobStatus } from '../services/job-status';
+import { pendingRefundsFor } from '../services/card-payments';
+import { isPastDue } from '../rules';
+import { timeEntriesOf } from '../services/booking';
+import { JobStatusBar } from './job-status-bar';
 
 const emailButtonClass = 'inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50 sm:h-8';
 const emailLinkClass = 'inline-flex min-h-11 items-center text-xs font-medium text-zinc-900 underline sm:min-h-0';
+
+/** The hours entered for a day, as one line ("2 h @ $100 + 3 h @ $200"). */
+function timeText(d: { actualTime: { minutes: number; rateCents: number | null }[]; actualMinutes: number | null; timeDecision: 'bill_estimate' | 'no_time' | null }): string {
+  const entries = timeEntriesOf(d);
+  if (entries.length) return entries.map((e) => `${(e.minutes / 60).toFixed(2).replace(/\.?0+$/, '')} h${e.rateCents !== null ? ` @ ${formatMoney(e.rateCents)}` : ''}`).join(' + ');
+  if (d.timeDecision === 'bill_estimate') return 'As estimated';
+  if (d.timeDecision === 'no_time') return 'None to bill';
+  return '—';
+}
 
 export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   const data = await jobPage(ctx, params.id);
@@ -106,6 +119,28 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   const onFile = customer ? await cardOnFileLabel(ctx, customer.id) : null;
   const refundedCents = (data.payments ?? []).reduce((t, p) => t + p.refundedCents, 0);
   const team = canEstimate ? await teamNames(ctx) : [];
+  const today = localDate(new Date(), tz);
+  const pendingRefund = (await pendingRefundsFor(ctx, (data.payments ?? []).map((p) => p.id))).size > 0;
+  const trucksReserved = (dayId: string) => booked.filter((b) => b.appointment.subjectId === dayId && b.appointment.status !== 'canceled' && b.truck).length;
+  const status = jobStatus({
+    today,
+    stage: job.stage,
+    bookingStatus: job.bookingStatus,
+    bookingIssue: job.bookingIssue,
+    quoteLines: quote.lines.length,
+    estimate: liveEstimate ? { status: liveEstimate.status, deliveryStatus: liveEstimate.deliveryStatus, depositCents: liveEstimate.depositCents, viewedAt: liveEstimate.viewedAt } : null,
+    depositReceivedCents: depositPaid,
+    depositCovered: depositOk,
+    refundedCents,
+    refundPending: pendingRefund,
+    days: days.map((d) => ({ dayDate: d.dayDate, trucks: d.trucks, actualTime: d.actualTime, actualMinutes: d.actualMinutes, timeDecision: d.timeDecision, trucksReserved: trucksReserved(d.id) })),
+    invoice: openInvoice ? { status: openInvoice.status, balanceCents: Math.max(balanceOf(openInvoice), 0), dueDate: openInvoice.dueDate, pastDue: isPastDue(openInvoice.status, openInvoice.dueDate, today) } : null,
+    emails: await jobEmails(ctx, job.id),
+    invites: { active: invites.active.length, changes: invites.changes.length, shouldCancel: invites.shouldCancel },
+  });
+  const canInvoiceNow = canInvoice && canWrite && (job.stage === 'booked' || job.stage === 'completed') && !openInvoice;
+  // Days with no hours and no decision: the invoice asks what to bill for them.
+  const undecidedDays = days.filter((d) => timeEntriesOf(d).length === 0 && d.timeDecision === null);
   const longDistance = job.distanceTenths !== null && job.distanceTenths > Math.round(settings.longDistanceMiles * 10);
 
   return (
@@ -120,14 +155,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
         }
         actions={
           <>
-            <StageBadge stage={job.stage} />
-            {refundedCents > 0 ? <Badge tone="amber">{`Refunded ${formatMoney(refundedCents)}`}</Badge> : null}
-            {data.readyToBook && depositOk ? <Badge tone="green">Ready to confirm</Badge> : null}
-            {canInvoice && canWrite && (job.stage === 'booked' || job.stage === 'completed') && !openInvoice ? (
-              <a href="#create-invoice" className={buttonClass({ variant: 'primary' })} data-testid="header-create-invoice">
-                Create invoice ↓
-              </a>
-            ) : null}
             {openInvoice ? (
               <Link href={`${basePath}/invoices/${openInvoice.id}`} className={buttonClass({ variant: 'secondary' })} data-testid="header-open-invoice">
                 {`Invoice ${openInvoice.invoiceNumber}`}
@@ -173,12 +200,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                 {invites.active.length ? 'Resend booking confirmation' : 'Email booking confirmation + calendar invite'}
               </Link>
             ) : null}
-            {canBook && job.stage === 'estimate_sent' && signed && !depositOk ? (
-              <span className="text-xs text-amber-800">{`Confirmed once the deposit (${formatMoney(signed.depositCents)}) is paid: only then does the move go on the calendar.`}</span>
-            ) : null}
-            {canBook && job.stage === 'estimate_sent' && signed && depositOk && days.length === 0 ? (
-              <span className="text-xs text-amber-800">Add a job day (the move date) below before confirming.</span>
-            ) : null}
             {canBook && job.stage === 'estimate_sent' && signed && depositOk && days.length > 0 ? (
               <ConfirmButton
                 action={bookJobAction.bind(null, slug, mode, job.id)}
@@ -210,6 +231,20 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
         }
       />
 
+      <JobStatusBar
+        status={status}
+        stageBadge={<StageBadge stage={job.stage} />}
+        customer={customer ? customerName(customer) : 'Customer'}
+        phone={customer?.phone ?? null}
+        moveDate={days[0]?.dayDate ?? job.moveDate}
+        arrivalWindow={job.arrivalWindow}
+        basePath={basePath}
+        jobId={job.id}
+        invoice={openInvoice ? { id: openInvoice.id, number: openInvoice.invoiceNumber } : null}
+        canInvoiceNow={canInvoiceNow}
+        book={canBook && job.stage === 'estimate_sent' && depositOk && days.length > 0 ? bookJobAction.bind(null, slug, mode, job.id, false) : null}
+      />
+
       <div className="grid gap-5 xl:grid-cols-3">
         <div className="min-w-0 space-y-5 xl:col-span-2">
           <Card title="Customer" tone="sky" description={customer ? <Link className="hover:underline" href={`${basePath}/contacts/${customer.id}`}>Open contact</Link> : undefined}>
@@ -232,6 +267,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             </dl>
           </Card>
 
+          <div id="quote" className="scroll-mt-24" />
           <Card
             title="Quote"
             tone="amber"
@@ -297,7 +333,8 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
           </Card>
 
           {canBook && job.stage === 'booked' ? (
-          <Card title="Reschedule" tone="violet" flush>
+          <Card title="Reschedule" tone="violet" flush className="scroll-mt-24">
+              <span id="reschedule" />
               <Disclosure summary="Move every day to a new date" startOpen>
                 <ActionForm action={rescheduleJobAction.bind(null, slug, mode, job.id)} submitLabel="Reschedule">
                   <p className="text-sm text-zinc-600">{`Every day moves by the same number of days (now ${days.map((d) => formatDay(d.dayDate)).join(', ')}). Trucks are checked again for the new days.`}</p>
@@ -376,6 +413,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             ) : null}
           </Card>
 
+          <div id="estimates" className="scroll-mt-24" />
           <Card title="Estimates" tone="violet" description="Frozen snapshots of the quote. Only one is ever in force." flush>
             {estimates.length === 0 ? (
               <EmptyState title="No estimate sent yet." />
@@ -435,9 +473,10 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             )}
           </Card>
 
+          <div id="job-days" className="scroll-mt-24" />
           <Card title="Job days" tone="violet" description="Each day of the move. Booking puts them on the schedule, one appointment per truck." flush>
             {invites.active.length ? (
-              <div className="border-b border-zinc-100 px-4 py-3 text-sm" data-testid="calendar-invites">
+              <div id="calendar-invites" className="scroll-mt-24 border-b border-zinc-100 px-4 py-3 text-sm" data-testid="calendar-invites">
                 <p>
                   <span aria-hidden>📅 </span>
                   {`Calendar invite${invites.active.length === 1 ? '' : 's'} sent to ${[...new Set(invites.active.flatMap((i) => i.attendees))].join(', ')} for ${invites.active.length} day${invites.active.length === 1 ? '' : 's'}${invites.active.some((i) => i.testMode) ? ' (Test mode)' : ''}.`}
@@ -490,17 +529,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                         <Td>{(d.durationMinutes / 60).toFixed(1)}</Td>
                         <Td className="whitespace-nowrap">{`M:${d.crewSize} / T:${d.trucks}`}</Td>
                         <Td>{appts.length ? appts.map((a) => `${formatTime(a.appointment.startsAt, tz)} ${a.truck ?? 'no truck free'}`).join(', ') : '—'}</Td>
-                        <Td>
-                          {canWrite && (job.stage === 'booked' || job.stage === 'completed') && !openInvoice ? (
-                            <ActionForm action={actualTimeAction.bind(null, slug, mode, job.id, d.id)} submitLabel="Save" submitVariant="ghost" resetOnSuccess={false} className="flex items-center gap-2 space-y-0">
-                              <input aria-label={`Actual hours ${d.dayDate}`} name="hours" inputMode="decimal" defaultValue={d.actualMinutes !== null ? String(d.actualMinutes / 60) : ''} placeholder="h" className={cn(inputClass, 'w-20 shrink-0')} />
-                            </ActionForm>
-                          ) : d.actualMinutes !== null ? (
-                            `${(d.actualMinutes / 60).toFixed(2)} h`
-                          ) : (
-                            '—'
-                          )}
-                        </Td>
+                        <Td>{timeText(d)}</Td>
                         <Td className="sticky right-0 bg-white text-right">
                           {canWrite && quoteEditable(job.stage) ? <ConfirmButton action={removeJobDayAction.bind(null, slug, mode, job.id, d.id)} variant="ghost">Remove</ConfirmButton> : null}
                         </Td>
@@ -510,6 +539,48 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                 </tbody>
               </Table>
             )}
+            {canWrite && (job.stage === 'booked' || job.stage === 'completed') && !openInvoice && days.length > 0 ? (
+              <div id="hours" className="scroll-mt-24 space-y-4 border-t border-zinc-200 p-4" data-testid="hours">
+                <div>
+                  <h3 className="text-sm font-semibold text-zinc-900">Hours worked</h3>
+                  <p className="text-sm text-zinc-600">The invoice bills each day from these hours. Crew changed during the day? Enter the hours at each rate (e.g. 2 h at $100, then 3 h at $200). Leave the rate empty for the estimate&apos;s rate.</p>
+                </div>
+                {days.map((d) => {
+                  const entries = timeEntriesOf(d);
+                  const rows = [...entries, { minutes: null, rateCents: null }];
+                  return (
+                    <div key={d.id} className="rounded-md border border-zinc-200 p-3">
+                      <p className="mb-2 text-sm font-medium text-zinc-900">{`${formatDay(d.dayDate)}${entries.length ? '' : d.timeDecision === 'bill_estimate' ? ' · billed as estimated' : d.timeDecision === 'no_time' ? ' · nothing to bill' : ''}`}</p>
+                      <ActionForm action={actualTimeAction.bind(null, slug, mode, job.id, d.id)} submitLabel="Save" submitVariant="secondary" resetOnSuccess={false}>
+                        <div className="space-y-2">
+                          {rows.map((r, i) => (
+                            <div key={i} className="grid grid-cols-2 gap-2 sm:max-w-md">
+                              <Field label={i === 0 ? 'Hours' : 'More hours (another rate)'} htmlFor={`h-${d.id}-${i}`}>
+                                <input id={`h-${d.id}-${i}`} aria-label={i === 0 ? `Actual hours ${d.dayDate}` : `More hours ${d.dayDate}`} name="hours" inputMode="decimal" defaultValue={r.minutes !== null ? String(r.minutes / 60) : ''} placeholder="e.g. 3.5" className={inputClass} />
+                              </Field>
+                              <Field label="Rate per hour ($)" htmlFor={`r-${d.id}-${i}`}>
+                                <input id={`r-${d.id}-${i}`} aria-label={`Rate per hour ${d.dayDate}${i ? ` (${i + 1})` : ''}`} name="rate" inputMode="decimal" defaultValue={r.rateCents !== null ? (r.rateCents / 100).toFixed(2) : ''} placeholder="Estimate rate" className={inputClass} />
+                              </Field>
+                            </div>
+                          ))}
+                        </div>
+                      </ActionForm>
+                      {entries.length === 0 && d.dayDate < today ? (
+                        <ActionForm action={timeDecisionAction.bind(null, slug, mode, job.id, d.id)} submitLabel="Save decision" submitVariant="ghost" resetOnSuccess={false} className="mt-3">
+                          <Field label="No hours to enter?" htmlFor={`td-${d.id}`} help="The invoice waits until each day has hours or a decision.">
+                            <Select id={`td-${d.id}`} name="decision" defaultValue={d.timeDecision ?? ''}>
+                              <option value="">Not decided</option>
+                              <option value="bill_estimate">Bill this day as estimated</option>
+                              <option value="no_time">No time to bill for this day</option>
+                            </Select>
+                          </Field>
+                        </ActionForm>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
             {canWrite && quoteEditable(job.stage) ? (
               <Disclosure summary="Add a day (multi-day move)">
                 <ActionForm action={addJobDayAction.bind(null, slug, mode, job.id)} submitLabel="Add day">
@@ -549,7 +620,20 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               {canInvoice && canWrite && (job.stage === 'booked' || job.stage === 'completed') && !openInvoice ? (
                 <div id="create-invoice" className="scroll-mt-24 border-t border-zinc-200 bg-emerald-50/60 p-4">
                   <ActionForm action={createInvoiceAction.bind(null, slug, mode, job.id)} submitLabel="Create invoice">
-                    <Field label="Terms" htmlFor="inv-terms" help="Uses the signed estimate and the actual hours entered above; the deposit is subtracted.">
+                    {undecidedDays.length ? (
+                      <Field
+                        label={`No hours entered for ${undecidedDays.map((d) => formatDay(d.dayDate)).join(', ')}`}
+                        htmlFor="inv-missing"
+                        help="Enter the hours above, or decide here what to bill for those days."
+                      >
+                        <Select id="inv-missing" name="missingTime" defaultValue="">
+                          <option value="">Choose… (the invoice waits)</option>
+                          <option value="bill_estimate">Bill those days as estimated</option>
+                          <option value="no_time">No time to bill for those days</option>
+                        </Select>
+                      </Field>
+                    ) : null}
+                    <Field label="Terms" htmlFor="inv-terms" help="Each day is billed from its hours at its rates, by date; the deposit is subtracted.">
                       <Select id="inv-terms" name="terms" defaultValue="due_on_receipt">
                         {INVOICE_TERMS.map((t) => <option key={t} value={t}>{TERMS_LABELS[t]}</option>)}
                       </Select>
@@ -624,9 +708,11 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
           </Card>
 
           {data.payments !== null ? (
+            <div id="payments" className="scroll-mt-24">
             <Card title="Payments" tone="emerald" description={<Link className="hover:underline" href={`/console/${slug}/${mode}/data/core.payment`}>All payments</Link>}>
               <PaymentList ctx={ctx} rows={data.payments} />
             </Card>
+            </div>
           ) : null}
 
           <Card title="Emails">

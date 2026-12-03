@@ -72,7 +72,7 @@ export default async function UsersPage({
                   {u.platformRole ? (
                     <Badge tone="blue">{ROLE_LABELS[u.platformRole]}</Badge>
                   ) : (
-                    <span className="text-zinc-400">—</span>
+                    <span className="text-zinc-500">—</span>
                   )}
                   {!u.isActive ? (
                     <Badge tone="red" className="ml-1">
@@ -93,7 +93,7 @@ export default async function UsersPage({
                         </Badge>
                       ))}
                     {!u.platformRole && u.memberships.every((m) => !m.isActive) ? (
-                      <span className="text-xs text-zinc-400">No access</span>
+                      <span className="text-xs text-zinc-500">No access</span>
                     ) : null}
                   </span>
                 </Td>

@@ -12,6 +12,7 @@ import { ContactPage, ContactsPage } from './pages/contacts';
 import { CustomerPage } from './pages/customer-page';
 import { EstimatesPage } from './pages/estimates';
 import { DashboardPage } from './pages/dashboard-page';
+import { TodayPage } from './pages/today-page';
 import { InvoicePage, InvoicesPage } from './pages/invoices';
 import { JobPage } from './pages/job-page';
 import { JobsPage, NewJobPage } from './pages/jobs';
@@ -57,7 +58,7 @@ export const hhmcModule = defineModule({
       // Leads, Estimates, Work Requests, Contacts, a calendar, invoices. "Work Requests" are
       // the jobs (one record per move); "Contacts" are the business's customers.
       nav: [
-        { label: 'Dashboard', path: '' },
+        { label: 'Today', path: '' },
         { label: 'Leads', path: 'leads' },
         { label: 'Estimates', path: 'estimates' },
         { label: 'Work Requests', path: 'jobs' },
@@ -69,7 +70,8 @@ export const hhmcModule = defineModule({
       ],
       // prettier-ignore
       routes: [
-        { path: '', title: 'Dashboard', permission: P.jobsRead, component: DashboardPage },
+        { path: '', title: 'Today', permission: P.jobsRead, component: TodayPage },
+        { path: 'performance', title: 'Performance', permission: P.jobsRead, component: DashboardPage },
         { path: 'leads', title: 'Leads', permission: P.leadsRead, component: LeadsPage },
         { path: 'leads/new', title: 'Add lead', permission: P.leadsWrite, component: NewLeadPage },
         { path: 'leads/:id', title: 'Lead', permission: P.leadsRead, component: LeadPage },

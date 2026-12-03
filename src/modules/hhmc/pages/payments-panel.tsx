@@ -13,10 +13,10 @@ import { Badge } from '@/ui/badge';
 import { ConfirmButton } from '@/ui/confirm-button';
 import { formatDateTime, formatMoney } from '@/ui/format';
 import { Field, inputClass } from '@/ui/layout';
-import { chargeBalanceAction, invoiceLinkAction, refundPaymentAction } from '../actions';
+import { chargeBalanceAction, invoiceLinkAction, refundPaymentAction, verifyRefundAction } from '../actions';
 import { CORE, P } from '../permissions';
 import type { hhmcInvoices } from '../schema';
-import { balanceChargePreview } from '../services/card-payments';
+import { balanceChargePreview, pendingRefundsFor } from '../services/card-payments';
 import { PAYMENT_METHOD_LABELS } from '../services/manual-payment';
 import { cardLabel } from '../services/saved-cards';
 import { CopyLinkButton } from './copy-link';
@@ -34,11 +34,13 @@ function methodLabel(p: Payment): string {
   return PAYMENT_METHOD_LABELS[p.method];
 }
 
-export function PaymentList({ ctx, rows }: { ctx: BusinessContext; rows: Payment[] }) {
+export async function PaymentList({ ctx, rows }: { ctx: BusinessContext; rows: Payment[] }) {
   const slug = ctx.business.slug;
   const mode = ctx.environment;
   const canRefund = can(ctx, P.paymentsRefund) && can(ctx, CORE.paymentsWrite) && can(ctx, P.jobsWrite);
   if (rows.length === 0) return <p className="text-sm text-zinc-500">None yet.</p>;
+  // Launch review #7: a refund whose answer was lost is "Pending verification" until checked.
+  const pending = await pendingRefundsFor(ctx, rows.map((p) => p.id));
   return (
     <ul className="space-y-3 text-sm" data-testid="payments">
       {rows.map((p) => {
@@ -56,8 +58,18 @@ export function PaymentList({ ctx, rows }: { ctx: BusinessContext; rows: Payment
             {ok && p.feeCents > 0 ? <p className="text-xs text-zinc-600 tabular-nums">{`${formatMoney(p.amountCents - p.feeCents)} credited + ${formatMoney(p.feeCents)} credit card fee`}</p> : null}
             {!ok && p.failureReason ? <p className="text-xs text-red-700">{p.failureReason}</p> : null}
             {p.refundedCents > 0 ? <p className="text-xs tabular-nums"><Badge tone="amber">{left <= 0 ? 'Refunded' : 'Partly refunded'}</Badge>{` ${formatMoney(p.refundedCents)} refunded`}</p> : null}
+            {pending.has(p.id) ? (
+              <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950" data-testid="refund-pending">
+                <p><Badge tone="amber">Pending verification</Badge>{` A refund of ${formatMoney(pending.get(p.id) ?? 0)} got no answer from Authorize.net. Do not refund again until it is checked.`}</p>
+                {canRefund ? (
+                  <ConfirmButton action={verifyRefundAction.bind(null, slug, mode, p.id)} variant="primary">
+                    Check with Authorize.net
+                  </ConfirmButton>
+                ) : null}
+              </div>
+            ) : null}
             {p.disputeStatus ? <p className="text-xs"><Badge tone="red">Disputed</Badge>{` ${p.disputeStatus.replace(/_/g, ' ')}: answer it with the card company.`}</p> : null}
-            {ok && canRefund && left > 0 && p.provider !== 'stripe' ? (
+            {ok && canRefund && left > 0 && p.provider !== 'stripe' && !pending.has(p.id) ? (
               <Disclosure summary="Refund">
                 <ActionForm action={refundPaymentAction.bind(null, slug, mode, p.id)} submitLabel={p.provider === 'manual' ? 'Record refund' : 'Refund'} submitVariant="danger">
                   <p className="text-xs text-zinc-600">

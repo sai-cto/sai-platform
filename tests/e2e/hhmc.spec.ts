@@ -17,7 +17,7 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   const tag = Date.now().toString(36);
   await loginAs(page, SEED.hhmcAdmin);
   await page.goto(APP);
-  await expect(page.getByRole('navigation', { name: 'App sections' }).getByRole('link')).toHaveText(['Dashboard', 'Leads', 'Estimates', 'Work Requests', 'Contacts', 'Calendar', 'Invoices', 'Data', 'Activity log', 'Settings', 'How to test']);
+  await expect(page.getByRole('navigation', { name: 'App sections' }).getByRole('link')).toHaveText(['Today', 'Leads', 'Estimates', 'Work Requests', 'Contacts', 'Calendar', 'Invoices', 'Data', 'Activity log', 'Settings', 'How to test']);
 
   // Lead.
   await page.goto(`${APP}/leads/new`);
@@ -195,7 +195,7 @@ test('managers export the list behind a dashboard number to CSV; staff get no bu
   await loginAs(page, SEED.hhmcAdmin);
   // A phone: the button must fit next to Close.
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto(`${APP}?list=requests&range=all`);
+  await page.goto(`${APP}/performance?list=requests&range=all`);
   const records = page.locator('#records');
   const button = records.getByTestId('export-dashboard');
   await expect(button).toHaveText('Export CSV');

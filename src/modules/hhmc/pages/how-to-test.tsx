@@ -50,7 +50,7 @@ export function HowToTestPage({ ctx, basePath }: PortalPageProps) {
           {steps.map((s, i) => (
             <li key={s.title}>
               <Link href={s.href} className="flex min-h-11 gap-3 px-4 py-3 hover:bg-zinc-50">
-                <span className="w-6 shrink-0 text-sm font-semibold text-zinc-400 tabular-nums">{i + 1}</span>
+                <span className="w-6 shrink-0 text-sm font-semibold text-zinc-500 tabular-nums">{i + 1}</span>
                 <span className="min-w-0">
                   <span className="block text-sm font-medium text-zinc-900">{s.title}</span>
                   <span className="block text-sm text-zinc-600">{s.detail}</span>

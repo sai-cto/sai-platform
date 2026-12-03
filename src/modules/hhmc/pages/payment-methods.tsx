@@ -52,7 +52,7 @@ export async function PaymentMethodsPage({ ctx, basePath }: PortalPageProps) {
         )}
       </Card>
       <p className="mt-3 text-xs text-zinc-500">Every time someone shows a card&apos;s details, the activity log records who did and when.</p>
-      <h2 className="mt-6 mb-2 text-base font-semibold">Daily payment check</h2>
+      <h2 id="checks" className="mt-6 mb-2 scroll-mt-20 text-base font-semibold">Daily payment check</h2>
       <Card flush>
         {checks.length === 0 ? (
           <EmptyState title="No checks yet.">Every morning, yesterday&apos;s card payments are compared with what Authorize.net settled.</EmptyState>

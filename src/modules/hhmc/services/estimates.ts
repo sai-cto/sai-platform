@@ -540,7 +540,7 @@ export async function signedCopyByLink(ctx: BusinessContext, name: string) {
   return withScope(ctx, P.customerEstimate, (s) => signedCopy(s, estimateId));
 }
 
-export type BookingOutcome = { booked: boolean; days: { date: string; startTime: string }[]; arrivalWindow: string | null };
+export type BookingOutcome = { booked: boolean; cancelled: boolean; days: { date: string; startTime: string }[]; arrivalWindow: string | null };
 
 /**
  * What the customer's page says about their date, from the booking itself (never from the
@@ -554,6 +554,6 @@ export async function bookingOutcomeByLink(ctx: BusinessContext): Promise<Bookin
     const job = await loadJob(s, estimate.jobId);
     const booked = job.stage === 'booked' || job.stage === 'completed' || job.stage === 'closed';
     const days = booked ? (await jobDaysOf(s, job.id)).map((d) => ({ date: d.dayDate, startTime: d.startTime })) : [];
-    return { booked, days, arrivalWindow: job.arrivalWindow };
+    return { booked, cancelled: job.stage === 'cancelled' || job.stage === 'lost', days, arrivalWindow: job.arrivalWindow };
   });
 }

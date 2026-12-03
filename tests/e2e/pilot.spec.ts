@@ -7,10 +7,12 @@ import { SEED, loginAs } from './helpers';
 
 const TEST_APP = '/console/hhmc/sandbox/app';
 
-test('a manager lands on the HHMC dashboard with no platform tabs', async ({ page }) => {
+test('a manager lands on the HHMC Today page with no platform tabs', async ({ page }) => {
   await loginAs(page, SEED.hhmcAdmin);
   await expect(page).toHaveURL(/\/console\/hhmc\/live\/app$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+  // The numbers are one tab away (Performance).
+  await expect(page.getByRole('navigation', { name: 'Home views' }).getByRole('link', { name: 'Performance' })).toBeVisible();
   await expect(page.locator('a[data-business-tab]')).toHaveCount(1);
   for (const hidden of ['Overview', 'Module settings', 'Module health']) {
     await expect(page.getByRole('link', { name: hidden, exact: true })).toHaveCount(0);
@@ -25,7 +27,7 @@ test('a manager lands on the HHMC dashboard with no platform tabs', async ({ pag
   await expect(page.getByRole('navigation', { name: 'App sections' }).getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.goto('/console/hhmc');
   await expect(page.getByTestId('how-to-test-banner')).toBeVisible();
-  await expect(page).toHaveTitle(/^Dashboard · /);
+  await expect(page).toHaveTitle(/^Today · /);
 });
 
 test('search finds a test-mode customer by name and opens it', async ({ page }) => {

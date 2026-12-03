@@ -16,6 +16,7 @@ import { Card, EmptyState, Field, PageHeader, Stat, Table, Td, Th, inputClass } 
 import { P } from '../permissions';
 import { dashboardQuery } from '../services/list-params';
 import { ExportButton } from './export-button';
+import { HomeTabs } from './home-tabs';
 import {
   RANGE_PRESET_LABELS,
   RANGE_PRESETS,
@@ -141,17 +142,20 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
   }));
 
   const q = rangeQuery(range);
+  // The dashboard is the Performance tab of the home page (launch review: Today comes first).
+  const pagePath = `${basePath}/performance`;
   /** The dashboard with one list open (same range). */
-  const listHref = (l: DashboardList, extra: ListFilters = {}) => `${hrefWith(basePath, q, { list: l, source: extra.source, month: extra.month })}#records`;
+  const listHref = (l: DashboardList, extra: ListFilters = {}) => `${hrefWith(pagePath, q, { list: l, source: extra.source, month: extra.month })}#records`;
   const isOpen = (l: DashboardList) => list === l && !filters.source && !filters.month;
   const rangeLabel = rangeText(range);
 
   return (
     <>
       <PageHeader
-        title="Dashboard"
+        title="Performance"
         description={`How we're doing, ${preset && preset !== 'all' ? `${RANGE_PRESET_LABELS[preset].toLowerCase()} (${rangeLabel})` : rangeLabel}. Click any number to see the people and jobs behind it.`}
       />
+      <HomeTabs basePath={basePath} current="performance" />
       <p data-testid="how-to-test-banner" className="mb-4 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 print:hidden">
         Testing the new app? Read <Link href={`${basePath}/how-to-test`} className="font-medium underline">How to test</Link>: what to try, how to use test mode, and how to send feedback.
       </p>
@@ -161,7 +165,7 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
           {RANGE_PRESETS.map((p) => (
             <Link
               key={p}
-              href={hrefWith(basePath, {}, { ...rangeQuery(presetRange(p, now, tz)), list: list ?? undefined })}
+              href={hrefWith(pagePath, {}, { ...rangeQuery(presetRange(p, now, tz)), list: list ?? undefined })}
               aria-current={p === preset ? 'page' : undefined}
               className={buttonClass({ variant: p === preset ? 'primary' : 'ghost', size: 'sm' })}
             >
@@ -169,7 +173,7 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
             </Link>
           ))}
         </nav>
-        <form action={basePath} method="get" className="grid min-w-0 grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+        <form action={pagePath} method="get" className="grid min-w-0 grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           {list ? <input type="hidden" name="list" value={list} /> : null}
           <Field label="From" htmlFor="dashboard-from">
             <input id="dashboard-from" type="date" name="from" defaultValue={range.from ?? ''} className={inputClass} />
@@ -243,7 +247,7 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
             actions={
               <>
                 <ExportButton ctx={ctx} list="dashboard" searchParams={{ ...q, list, source: filters.source, month: filters.month }} size="sm" />
-                <Link href={hrefWith(basePath, q, {})} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+                <Link href={hrefWith(pagePath, q, {})} className={buttonClass({ variant: 'ghost', size: 'sm' })}>
                   Close
                 </Link>
               </>

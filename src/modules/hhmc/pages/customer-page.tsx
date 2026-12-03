@@ -11,7 +11,7 @@ import { NO_TERMS_PDF, TERMS_PDF_LINK_NAME } from '../services/terms-pdf';
 import type { ReactNode } from 'react';
 import { NotFoundError } from '@/core/errors';
 import type { PortalPageProps } from '@/core/modules/contract';
-import { formatDateTime, formatMoney } from '@/ui/format';
+import { formatClock, formatDateTime, formatMoney, formatWeekday } from '@/ui/format';
 import { Card } from '@/ui/layout';
 import { SERVICE_TYPE_LABELS, TERMS_LABELS } from '../rules';
 import type { hhmcEstimates } from '../schema';
@@ -20,7 +20,7 @@ import { PURPOSE } from '../services/common';
 import { cardFormConfig, cardMode, receiptByLink, savedCardForLink, type ReceiptLine } from '../services/card-payments';
 import { clausesFor, ESIGN_CONSENT_TEXT, SIGNATURE_INTENT } from '../services/esign';
 import type { SignPart } from './sign-and-pay';
-import { depositDueByCard, openEstimateByLink, SIGNED_COPY_LINK_NAME } from '../services/estimates';
+import { bookingOutcomeByLink, depositDueByCard, openEstimateByLink, SIGNED_COPY_LINK_NAME, type BookingOutcome } from '../services/estimates';
 import { balanceOf, cardBalanceOf, openInvoiceByLink } from '../services/invoices';
 import { baseTotalCents, formatQty, lineTotalCents, SECTIONS } from '../services/pricing';
 import { formatDay } from './parts';
@@ -33,8 +33,8 @@ const pct = (bp: number) => `${bp / 100}%`;
 function Receipt({ lines }: { lines: ReceiptLine[] }) {
   if (lines.length === 0) return null;
   return (
-    <div className="mt-3 rounded-md border border-zinc-200 p-3" data-testid="receipt">
-      <p className="text-sm font-medium text-zinc-900">Receipt</p>
+    <div className="rounded-md border border-zinc-200 bg-white p-3" data-testid="receipt">
+      <p className="text-sm font-semibold text-zinc-900">Receipt</p>
       <ul className="mt-1 space-y-2 text-sm tabular-nums">
         {lines.map((l) => (
           <li key={l.id}>
@@ -115,6 +115,8 @@ async function EstimateReview({ ctx, basePath }: PortalPageProps) {
   const signed = e.status === 'signed';
   const paid = e.depositPaidCents > 0;
   const receipt = paid ? await receiptByLink(ctx) : [];
+  // What the page says about the date comes from the booking itself, never from the payment.
+  const outcome = paid ? await bookingOutcomeByLink(ctx) : null;
   const anet = !paid && !expired ? await cardFormConfig(ctx) : null;
   // The same clauses (and words) the server fingerprints when the customer signs.
   const termsVersion = termsPdf?.version ?? NO_TERMS_PDF;
@@ -136,6 +138,38 @@ async function EstimateReview({ ctx, basePath }: PortalPageProps) {
       </p>
       {expired ? <Card><p className="text-sm font-medium text-red-800">This estimate has expired. Reply to our email and we will send a new one.</p></Card> : null}
 
+      {signed && paid && outcome ? (
+        <section className="space-y-3" aria-label="Your payment and booking" data-testid="after-payment">
+          <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-4">
+            <p className="text-base font-semibold text-emerald-950">{`✓ Deposit received: ${formatMoney(e.depositPaidCents)}`}</p>
+            <p className="mt-0.5 text-sm text-emerald-900">{`Signed by ${e.signatureName} on ${formatDateTime(e.signedAt)}.`}</p>
+            <div className="mt-3"><Receipt lines={receipt} /></div>
+          </div>
+          <BookingStatus outcome={outcome} />
+          <SignedCopyLink basePath={basePath} />
+        </section>
+      ) : !expired ? (
+        <section className="rounded-lg border-2 border-zinc-900/10 bg-white p-4 shadow-sm" aria-label="Summary" data-testid="pay-summary">
+          <dl className="grid grid-cols-2 gap-4">
+            <div>
+              <dt className="text-xs font-medium tracking-wide text-zinc-500 uppercase">Move date</dt>
+              <dd className="mt-0.5 text-lg leading-tight font-semibold text-zinc-900" data-testid="summary-move-date">{s.moveDate ? `${formatWeekday(s.moveDate)}, ${s.moveDate.slice(0, 4)}` : 'To be set'}</dd>
+              {s.arrivalWindow ? <dd className="text-sm text-zinc-600">{`Arrival ${s.arrivalWindow}`}</dd> : null}
+            </div>
+            <div className="text-right">
+              <dt className="text-xs font-medium tracking-wide text-zinc-500 uppercase">Due today</dt>
+              <dd className="mt-0.5 text-2xl leading-tight font-bold text-zinc-900 tabular-nums" data-testid="summary-due-today">{formatMoney(deposit.depositCents)}</dd>
+              <dd className="text-xs text-zinc-600">{s.convenienceFeeOn && deposit.cardFeeCents > 0 ? `deposit · ${formatMoney(deposit.totalDueCents)} by credit card` : 'deposit'}</dd>
+            </div>
+          </dl>
+          <p className="mt-3 text-sm text-zinc-700">{`Estimated total ${formatMoney(baseTotalCents(e))}. The rest is invoiced after your move, from the hours actually worked.`}</p>
+          <nav aria-label="On this page" className="mt-3 flex flex-wrap gap-2">
+            <a href="#price" className="inline-flex min-h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-900 hover:bg-zinc-50">Price breakdown ↓</a>
+            <a href="#sign" className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-semibold text-white" style={{ backgroundColor: brand.color }}>{signed ? 'Pay deposit ↓' : 'Sign and pay ↓'}</a>
+          </nav>
+        </section>
+      ) : null}
+
       <Card title="Your move">
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <div><dt className="text-xs text-zinc-500">For</dt><dd>{s.customerName}</dd></div>
@@ -147,6 +181,7 @@ async function EstimateReview({ ctx, basePath }: PortalPageProps) {
         </dl>
       </Card>
 
+      <div id="price" className="scroll-mt-4" />
       <Card title="Estimate">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -167,7 +202,7 @@ async function EstimateReview({ ctx, basePath }: PortalPageProps) {
           </table>
         </div>
         <div className="mt-3 sm:ml-auto sm:max-w-sm"><Prices e={e} /></div>
-        <p className="mt-3 text-xs text-zinc-600">{`Deposit to hold your date: ${pct(s.depositBp)} = ${formatMoney(deposit.depositCents)}${s.convenienceFeeOn ? ` (+ ${pct(s.convenienceFeeBp)} card fee ${formatMoney(deposit.cardFeeCents)} = ${formatMoney(deposit.totalDueCents)} by credit card; no fee by debit card)` : ''}. The rest is invoiced after your move.`}</p>
+        <p className="mt-3 text-xs text-zinc-600">{`Deposit due now: ${pct(s.depositBp)} = ${formatMoney(deposit.depositCents)}${s.convenienceFeeOn ? ` (+ ${pct(s.convenienceFeeBp)} card fee ${formatMoney(deposit.cardFeeCents)} = ${formatMoney(deposit.totalDueCents)} by credit card; no fee by debit card)` : ''}. The rest is invoiced after your move.`}</p>
         <h2 className="mt-5 text-sm font-semibold">Scope of work</h2>
         <p className="text-sm whitespace-pre-wrap text-zinc-700">{s.scopeOfWork ?? '—'}</p>
       </Card>
@@ -178,17 +213,8 @@ async function EstimateReview({ ctx, basePath }: PortalPageProps) {
         <div className="mt-2 print:hidden"><PrintButton /></div>
       </Card>
 
-      {signed && paid ? (
-        <Card title="All set">
-          <ul className="mb-3 space-y-1 text-sm">
-            <li>{`✓ Signed by ${e.signatureName} on ${formatDateTime(e.signedAt)}`}</li>
-            <li>{`✓ Deposit paid (${formatMoney(e.depositPaidCents)})`}</li>
-          </ul>
-          <p className="text-sm text-zinc-700" data-testid="deposit-paid">Thank you! Your deposit is paid and your move date is held. The rest is invoiced after your move.</p>
-          <Receipt lines={receipt} />
-          <SignedCopyLink basePath={basePath} />
-        </Card>
-      ) : expired ? null : (
+      {signed && paid ? null : expired ? null : (
+        <div id="sign" className="scroll-mt-4">
         <Card title={signed ? 'Pay your deposit' : 'Sign and pay your deposit'}>
           {signed ? (
             <div className="mb-3 space-y-1 text-sm">
@@ -209,10 +235,40 @@ async function EstimateReview({ ctx, basePath }: PortalPageProps) {
             savedCard={null}
             brandColor={brand.color}
           />
-          <p className="mt-3 text-xs text-zinc-500">{`The deposit holds your date (${settings.depositPercent}% of the price before any card fee). Paying it confirms your move.`}</p>
+          <p className="mt-3 text-xs text-zinc-500">{`The deposit is ${settings.depositPercent}% of the price before any card fee. Once it is paid we reserve your crew and truck, and this page shows whether your date is booked.`}</p>
         </Card>
+        </div>
       )}
     </Shell>
+  );
+}
+
+/** After the deposit: the real state of the booking (booked, or our office will confirm). */
+function BookingStatus({ outcome }: { outcome: BookingOutcome }) {
+  if (outcome.booked)
+    return (
+      <div className="rounded-lg border border-emerald-300 bg-white p-4" data-testid="booking-outcome" data-booked="true">
+        <p className="text-base font-semibold text-zinc-900">Your move is booked</p>
+        <ul className="mt-1 space-y-0.5 text-sm text-zinc-800">
+          {outcome.days.map((d) => (
+            <li key={`${d.date}-${d.startTime}`}>{`${formatWeekday(d.date)}, ${d.date.slice(0, 4)}${outcome.arrivalWindow ? ` · crew arrives ${outcome.arrivalWindow}` : ` · starts ${formatClock(d.startTime)}`}`}</li>
+          ))}
+        </ul>
+        <p className="mt-2 text-sm text-zinc-600">The rest is invoiced after your move, from the hours actually worked.</p>
+      </div>
+    );
+  if (outcome.cancelled)
+    return (
+      <div className="rounded-lg border border-zinc-300 bg-white p-4" data-testid="booking-outcome" data-booked="false">
+        <p className="text-base font-semibold text-zinc-900">This move is cancelled</p>
+        <p className="mt-1 text-sm text-zinc-700">Questions about your deposit? Reply to our email or call our office.</p>
+      </div>
+    );
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 p-4" data-testid="booking-outcome" data-booked="false">
+      <p className="text-base font-semibold text-amber-950">Your move date is not confirmed yet</p>
+      <p className="mt-1 text-sm text-amber-950">Your deposit is recorded. Our office will contact you to confirm your date before your move. You do not need to pay again.</p>
+    </div>
   );
 }
 

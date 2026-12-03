@@ -458,6 +458,9 @@ export type ScheduleEntry = {
   jobId: string;
   jobNumber: string;
   customerName: string;
+  /** For tap-to-call on the day view. */
+  phone: string | null;
+  pickup: string | null;
   startsAt: Date;
   endsAt: Date;
   crewSize: number;
@@ -522,6 +525,8 @@ export async function scheduleBetween(ctx: BusinessContext, from: string, to: st
           jobId: r.job.id,
           jobNumber: r.job.jobNumber,
           customerName: personName(r.customer),
+          phone: r.customer.phone,
+          pickup: r.job.originAddress,
           startsAt: r.appointment.startsAt,
           endsAt: r.appointment.endsAt,
           crewSize: r.day.crewSize,

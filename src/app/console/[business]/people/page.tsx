@@ -169,7 +169,7 @@ export default async function PeoplePage({ params }: { params: Promise<{ busines
           <ul className="space-y-1 text-sm text-zinc-600">
             {removed.map((m) => (
               <li key={m.membershipId}>
-                {m.name} <span className="text-zinc-400">· {m.email}</span>
+                {m.name} <span className="text-zinc-500">· {m.email}</span>
               </li>
             ))}
           </ul>

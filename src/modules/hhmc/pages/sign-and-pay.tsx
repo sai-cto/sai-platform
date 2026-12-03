@@ -104,6 +104,15 @@ export function SignAndPay(p: CardFormProps) {
     p.mode === 'mock' ||
     (opaque !== null && funding !== '' && billing.firstName.trim() && billing.lastName.trim() && billing.address.trim() && billing.zip.trim());
   const ready = signReady && cardReady && attemptKey && !busy;
+  // What is still missing before the button works (shown as a progress line, and under the button).
+  const initialled = p.sign ? p.sign.clauses.filter((c) => (initials[c.key] ?? '').trim()) : [];
+  const stillNeeded = p.sign
+    ? [
+        ...(consent ? [] : ['agree to sign electronically']),
+        ...p.sign.clauses.filter((c) => !(initials[c.key] ?? '').trim()).map((c) => `initials: ${c.title}`),
+        ...(name.trim().length >= 2 ? [] : ['your typed name']),
+      ]
+    : [];
 
   const label = useMemo(() => {
     const amount = total !== null && p.mode !== 'off' ? ` ${formatMoney(total)}` : '';
@@ -154,6 +163,23 @@ export function SignAndPay(p: CardFormProps) {
     <div className="space-y-5" data-testid="sign-and-pay">
       {p.sign ? (
         <section className="space-y-4" aria-label="Sign">
+          <div className="rounded-md bg-zinc-50 p-3 ring-1 ring-zinc-200 ring-inset" data-testid="sign-progress" aria-live="polite">
+            <p className="text-sm font-semibold text-zinc-900">{`Initials: ${initialled.length} of ${p.sign.clauses.length} done`}</p>
+            <ol className="mt-2 flex flex-wrap gap-1.5 text-xs">
+              {p.sign.clauses.map((c) => {
+                const done = Boolean((initials[c.key] ?? '').trim());
+                return (
+                  <li key={c.key}>
+                    <a href={`#${id}-${c.key}`} className={`inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 font-medium ring-1 ring-inset ${done ? 'bg-emerald-100 text-emerald-900 ring-emerald-300' : 'bg-white text-zinc-800 ring-zinc-300'}`}>
+                      <span aria-hidden>{done ? '✓' : '○'}</span>
+                      {c.title}
+                      <span className="sr-only">{done ? ' (done)' : ' (still needed)'}</span>
+                    </a>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
           <details className="rounded-md border border-zinc-200 p-3 text-sm">
             <summary className="min-h-11 cursor-pointer font-medium sm:min-h-0">About signing electronically (please read)</summary>
             <p className="mt-2 whitespace-pre-wrap text-zinc-700">{p.sign.consentText}</p>
@@ -163,7 +189,7 @@ export function SignAndPay(p: CardFormProps) {
             <span>I agree to sign electronically and to receive this estimate and its records electronically, as explained above.</span>
           </label>
           {p.sign.clauses.map((c) => (
-            <div key={c.key} className="rounded-md border border-zinc-200 p-3 text-sm">
+            <div key={c.key} className={`scroll-mt-24 rounded-md border p-3 text-sm ${(initials[c.key] ?? '').trim() ? 'border-emerald-300' : 'border-zinc-200'}`}>
               <p className="font-medium">{c.title}</p>
               <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap text-zinc-700">{c.text.split('\n- ')[0]}</p>
               {c.links?.length ? (
@@ -291,7 +317,7 @@ export function SignAndPay(p: CardFormProps) {
         <button type="button" className={btn} style={{ backgroundColor: p.brandColor }} disabled={!ready} onClick={submit} data-testid="sign-and-pay-button">
           {busy ? 'Working…' : label}
         </button>
-        {!ready && !busy ? <p className="mt-1 text-xs text-zinc-500">{p.sign && !signReady ? 'Agree to sign electronically, initial each section and type your name.' : p.mode === 'authorizenet' && !usingSaved ? 'Choose the type of card, enter the billing address and the card details.' : ''}</p> : null}
+        {!ready && !busy ? <p className="mt-1 text-xs text-zinc-600" data-testid="still-needed">{p.sign && !signReady ? `Still needed: ${stillNeeded.join(' · ')}.` : p.mode === 'authorizenet' && !usingSaved ? 'Choose the type of card, enter the billing address and the card details.' : ''}</p> : null}
       </div>
     </div>
   );

@@ -34,9 +34,18 @@ import {
   type CalendarKind,
 } from '../services/calendar';
 import { formatTime, formatWeekday, hrefWith } from './parts';
-import { formatMonth } from '@/ui/format';
+import { formatMonth, formatPhone } from '@/ui/format';
+import { headers } from 'next/headers';
 
 type View = 'day' | 'week' | 'month';
+
+/** A phone, from the browser's own hints (Client Hints first, then the user agent). */
+async function isPhone(): Promise<boolean> {
+  const h = await headers();
+  if (h.get('sec-ch-ua-mobile') === '?1') return true;
+  const ua = h.get('user-agent') ?? '';
+  return /iPhone|iPod|Android.+Mobile|Mobile Safari|Windows Phone/i.test(ua) && !/iPad|Tablet/i.test(ua);
+}
 
 function weekStart(day: string): string {
   const dow = new Date(`${day}T00:00:00Z`).getUTCDay(); // 0 = Sunday
@@ -99,7 +108,9 @@ function eventText(e: CalendarEvent, tz: string): { main: string; detail: string
 export async function SchedulePage({ ctx, searchParams, basePath }: PortalPageProps) {
   const tz = ctx.business.timeZone;
   const today = localDate(new Date(), tz);
-  const view: View = searchParams.view === 'day' || searchParams.view === 'week' ? searchParams.view : 'month';
+  // On a phone the calendar opens on the Day view (launch review): a month grid is unreadable at 375px.
+  const phone = await isPhone();
+  const view: View = searchParams.view === 'day' || searchParams.view === 'week' || searchParams.view === 'month' ? searchParams.view : phone ? 'day' : 'month';
   const anchor = searchParams.date && isDateText(searchParams.date) ? searchParams.date : today;
   const hidden = parseCalendarKinds(searchParams.hide);
   const { from, to } = rangeFor(view, anchor);
@@ -255,11 +266,21 @@ export async function SchedulePage({ ctx, searchParams, basePath }: PortalPagePr
                 {d.events.length ? d.events.map(event) : <p className="text-xs text-zinc-500">Nothing on the calendar</p>}
               </div>
               {view === 'day' && d.schedule?.entries.length ? (
-                <ul className="mt-3 space-y-1 text-sm">
+                <ul className="mt-3 divide-y divide-zinc-100 rounded-md border border-zinc-200 text-sm" data-testid="day-departures">
                   {d.schedule.entries.map((e) => (
-                    <li key={e.dayId}>
-                      <Link className="font-medium hover:underline" href={`${basePath}/jobs/${e.jobId}`}>{e.jobNumber}</Link>
-                      {` ${formatTime(e.startsAt, tz)}–${formatTime(e.endsAt, tz)} · ${e.customerName} · trucks: ${e.truckNames.join(', ') || '—'}${e.unassignedTrucks ? ` (+${e.unassignedTrucks} with no truck free)` : ''}`}
+                    <li key={e.dayId} className="space-y-0.5 p-3">
+                      <p className="flex flex-wrap items-baseline gap-x-2">
+                        <span className="font-semibold tabular-nums">{`${formatTime(e.startsAt, tz)}–${formatTime(e.endsAt, tz)}`}</span>
+                        <Link className="font-semibold text-zinc-900 hover:underline" href={`${basePath}/jobs/${e.jobId}`}>{e.customerName}</Link>
+                        <span className="text-xs text-zinc-500">{e.jobNumber}</span>
+                      </p>
+                      {e.pickup ? <p className="text-zinc-700">{e.pickup}</p> : null}
+                      <p className="text-zinc-700">{`${e.crewSize} movers · ${e.trucks === 0 ? 'labor only' : `trucks: ${e.truckNames.join(', ') || '—'}`}`}{e.unassignedTrucks ? <span className="font-medium text-red-800">{` · ${e.unassignedTrucks} with no truck free`}</span> : null}</p>
+                      {e.phone ? (
+                        <a href={`tel:${e.phone}`} className="inline-flex min-h-11 items-center font-medium text-sky-800 hover:underline md:min-h-0" data-testid="tap-to-call">
+                          {`Call ${formatPhone(e.phone)}`}
+                        </a>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

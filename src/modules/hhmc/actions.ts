@@ -84,7 +84,7 @@ import { applyBuilder, lookupMileage, refreshMileage, setMileageByHand } from '.
 import { teamMemberOrSelf } from './services/team';
 import { leadRouteStops, leadStops, refreshLeadRoute } from './services/lead-route';
 import { createCatalogItem, updateCatalogItem, updateTemplate } from './services/settings';
-import { chargeBalance, depositMessage, parseFunding, payByLink, paySavedCardByLink, refundJobPayment, type BillingInput, type PayResult } from './services/card-payments';
+import { chargeBalance, depositMessage, parseFunding, payByLink, paySavedCardByLink, refundJobPayment, retryReconciliation, verifyRefund, type BillingInput, type PayResult } from './services/card-payments';
 import type { Opaque } from '@/core/payments/authorizenet-gateway';
 import { revealSavedCard, type CardDetails } from './services/saved-cards';
 
@@ -729,6 +729,23 @@ export async function refundPaymentAction(slug: string, mode: string, paymentId:
     const result = await refundJobPayment(ctx, paymentId, { amount: text(form, 'amount'), reason: text(form, 'reason') });
     if (!result.ok) throw new ValidationError(result.message);
     return result.message;
+  });
+}
+
+/** "Check with Authorize.net": settles a refund whose answer was lost (pending verification). */
+export async function verifyRefundAction(slug: string, mode: string, paymentId: string) {
+  return run(slug, mode, async (ctx) => (await verifyRefund(ctx, paymentId)).message);
+}
+
+/** "Retry now" for a payment check (reconciliation) that failed or was incomplete. */
+export async function retryReconciliationAction(slug: string, mode: string, day: string) {
+  return run(slug, mode, async (ctx) => {
+    // "yyyy-mm-dd: <status>, n/m matched, k mismatches"
+    const status = (await retryReconciliation(ctx, day)).split(': ')[1]?.split(',')[0];
+    if (status === 'skipped') throw new ValidationError('No card processor is connected in this mode, so there is nothing to check.');
+    if (status === 'ok') return 'Checked: every payment that day matches Authorize.net.';
+    if (status === 'mismatch') return 'Checked: some payments differ from Authorize.net. Review them under Payment checks.';
+    throw new ValidationError(status === 'incomplete' ? 'Still incomplete: some payments could not be read from Authorize.net. It retries automatically.' : 'The check failed again: Authorize.net did not answer. It retries automatically.');
   });
 }
 

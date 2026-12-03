@@ -22,7 +22,7 @@
  * Money: the customer pays through Authorize.net to Hired Hands' merchant account. This code
  * only tells Authorize.net what to charge.
  */
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import { isPilotMode, siteUrl } from '@/core/demo/pilot';
 import { payments, refunds } from '@/core/db/schema/tenant';
 import { withScope, type Scope } from '@/core/db/scope';
@@ -871,4 +871,15 @@ export type ReconciliationRow = Awaited<ReturnType<typeof recentReconciliations>
 export async function reconciliationsFor(ctx: BusinessContext): Promise<ReconciliationRow[]> {
   if (ctx.link) throw new ForbiddenError(P.paymentMethodsRead);
   return withScope(ctx, P.paymentMethodsRead, (s) => recentReconciliations({ ...s, ctx: { ...s.ctx, permissions: new Set([...s.ctx.permissions, CORE.paymentsRead]) } }));
+}
+
+/** Refunds still pending verification on these payments (payments panel: "Pending verification"). */
+export async function pendingRefundsFor(ctx: BusinessContext, paymentIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (paymentIds.length === 0 || !can(ctx, CORE.paymentsRead)) return out;
+  const rows = await withScope(ctx, CORE.paymentsRead, (s) =>
+    s.db.select({ paymentId: refunds.paymentId, amountCents: refunds.amountCents }).from(refunds).where(and(s.where(refunds), eq(refunds.status, 'unknown'), inArray(refunds.paymentId, paymentIds))),
+  );
+  for (const r of rows) out.set(r.paymentId, (out.get(r.paymentId) ?? 0) + r.amountCents);
+  return out;
 }
