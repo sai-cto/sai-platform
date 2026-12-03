@@ -71,7 +71,7 @@ amounts; the signature wording says "pressing Sign" while the button reads "Sign
   signature, an "Initials: 2 of 4 done" line, and after paying: the receipt first, then whether
   the move is actually booked.
 - Console polish: larger small text (13 px), clearer table headers and row hover, contrast raised
-  to WCAG AA on secondary text, loading skeleton, empty states with an icon.
+  to WCAG AA on secondary text, empty states with an icon.
 
 Before and after screenshots: `docs/screenshots/launch-review/`.
 
