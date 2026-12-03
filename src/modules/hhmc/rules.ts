@@ -187,7 +187,10 @@ export function findMatchingCustomer<T extends Person & { id: string }>(
     if (byEmail) return byEmail;
   }
   if (phone.length >= 7) {
-    const byPhone = customers.find((c) => normalizePhone(c.phone) === phone);
+    // A phone alone is not enough when the lead gives a different email AND a different name: a
+    // shared family or house phone would otherwise file a new customer under someone else (QA, Dec 3 2026).
+    const sameName = (c: Person) => c.lastName.trim().toLowerCase() === lead.lastName.trim().toLowerCase();
+    const byPhone = customers.find((c) => normalizePhone(c.phone) === phone && (!email || !normalizeEmail(c.email) || sameName(c)));
     if (byPhone) return byPhone;
   }
   return null;

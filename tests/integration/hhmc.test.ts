@@ -115,10 +115,14 @@ describe('rules', () => {
       { id: 'a', firstName: 'Ana', lastName: 'Lee', email: 'ANA@example.com', phone: null },
       { id: 'b', firstName: 'Bo', lastName: 'Ray', email: null, phone: '(607) 555-0101' },
       { id: 'c', firstName: 'Cy', lastName: 'Fox', email: 'cy@example.com', phone: null },
+      { id: 'd', firstName: 'Avery', lastName: 'Lane', email: 'avery@example.com', phone: '(607) 555-0177' },
     ];
     expect(findMatchingCustomer({ firstName: 'x', lastName: 'y', email: 'ana@example.com', phone: null }, customers)?.id).toBe('a');
     expect(findMatchingCustomer({ firstName: 'x', lastName: 'y', email: null, phone: '1-607-555-0101' }, customers)?.id).toBe('b');
     expect(findMatchingCustomer({ firstName: 'Cy', lastName: 'Fox', email: 'other@example.com', phone: null }, customers)).toBeNull();
+    // Same phone, but a different email and a different name: a new customer, not someone else's record.
+    expect(findMatchingCustomer({ firstName: 'Dana', lastName: 'Other', email: 'dana@example.com', phone: '607-555-0177' }, customers)).toBeNull();
+    expect(findMatchingCustomer({ firstName: 'Sam', lastName: 'Lane', email: 'sam@example.com', phone: '607-555-0177' }, customers)?.id).toBe('d');
     expect(probableDuplicates({ firstName: 'Cy', lastName: 'Fox', email: 'other@example.com', phone: null }, customers).map((c) => c.id)).toEqual(['c']);
   });
 });
