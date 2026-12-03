@@ -31,7 +31,7 @@ describe('work request status', () => {
   });
 
   it('booked with a truck missing is not shown as plainly booked', () => {
-    const s = jobStatus({ ...base, stage: 'booked', bookingStatus: 'confirmed', emails: [...base.emails, { kind: 'booking', status: 'sent', createdAt: new Date('2027-03-02T12:00:00Z') }].reverse() });
+    const s = jobStatus({ ...base, stage: 'booked', bookingStatus: 'confirmed', emails: [...base.emails, { kind: 'booking' as const, status: 'sent', createdAt: new Date('2027-03-02T12:00:00Z') }].reverse() });
     expect(s.booking).toMatchObject({ tone: 'red', label: 'Booked · no truck' });
     expect(s.next.kind).toBe('truck');
     const ok = jobStatus({ ...base, stage: 'booked', bookingStatus: 'confirmed', days: [{ ...base.days[0], trucksReserved: 1 }] });
