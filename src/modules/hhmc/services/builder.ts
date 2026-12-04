@@ -33,6 +33,7 @@ import { loadJob, trucksOf } from './common';
 import { parseQty, type SectionKey } from './pricing';
 import { editableQuote, quoteLines, syncMileageLines } from './quote';
 import { refreshServiceType } from './jobs';
+import { syncDayLines } from './day-charges';
 import { sectionOfItem } from '../charge-groups';
 
 import { quoteEditable, TRUCK_SIZES, truckSizeOf, type TruckSize } from '../rules';
@@ -312,6 +313,8 @@ export async function applyBuilder(ctx: BusinessContext, jobId: string, raw: unk
     });
     // Typed-in miles can make a one-state move Intrastate (over the local miles setting).
     await refreshServiceType(s, jobId);
+    // Every day after the first keeps its own labor and truck-day charges (DAY-1).
+    await syncDayLines(s, jobId);
     return result;
   });
 }

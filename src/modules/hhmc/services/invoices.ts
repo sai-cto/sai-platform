@@ -44,6 +44,7 @@ import {
 } from './common';
 import { jobDaysOf, timeEntriesOf } from './booking';
 import { moveStage } from './jobs';
+import { isTruckDayLine, truckDaysCovered } from './day-charges';
 import { describeManual, manualDetails, type ManualPaymentInput } from './manual-payment';
 import { pageOf } from './paging';
 import { balanceDueCents, baseTotalCents, cardChargeCents, minutesToQtyHundredths, parseMoney, parseQty, SECTION_KEYS } from './pricing';
@@ -195,11 +196,24 @@ export function invoiceLinesFromTime(
   const decisionOf = (d: DayRow): TimeDecision | null => d.timeDecision ?? (timeEntriesOf(d).length === 0 ? missingTime : null);
   // Every day billed as estimated: the signed estimate as it is.
   if (days.every((d) => timeEntriesOf(d).length === 0 && decisionOf(d) === 'bill_estimate'))
-    return { lines: estimateLines.map((l) => copy(l)), missing: [], decided: missing };
+    return { lines: [...estimateLines.map((l) => copy(l)), ...addedDayTrucks(estimateLines, days)], missing: [], decided: missing };
   const perDay = hourly.length === days.length;
+  // Estimates priced per day (DAY-1) carry the day on each added day's labor line; the untagged
+  // hourly lines are the first day's.
+  const byDay = hourly.some((l) => l.jobDayId);
+  const firstDayHourly = hourly.filter((l) => !l.jobDayId);
+  const templateOf = (d: DayRow, i: number) => (byDay ? (hourly.find((l) => l.jobDayId === d.id) ?? firstDayHourly[0] ?? hourly[0]) : perDay ? hourly[i] : hourly[0]);
+  const estimatedQty = (d: DayRow, i: number, template: EstimateLine) => {
+    if (byDay) {
+      if (template.jobDayId === d.id) return template.qtyHundredths;
+      if (i === 0) return firstDayHourly.reduce((t, l) => t + l.qtyHundredths, 0);
+      return minutesToQtyHundredths(d.durationMinutes, roundingMinutes);
+    }
+    return perDay ? template.qtyHundredths : minutesToQtyHundredths(d.durationMinutes, roundingMinutes);
+  };
   const labor: InvoiceDraftLine[] = [];
   days.forEach((d, i) => {
-    const template = perDay ? hourly[i] : hourly[0];
+    const template = templateOf(d, i);
     const entries = timeEntriesOf(d);
     if (entries.length > 0) {
       for (const e of entries)
@@ -213,11 +227,41 @@ export function invoiceLinesFromTime(
         });
     } else if (decisionOf(d) === 'bill_estimate') {
       // The estimated hours for this day: its own estimate line, or the day's planned length.
-      labor.push({ ...template, qtyHundredths: perDay ? template.qtyHundredths : minutesToQtyHundredths(d.durationMinutes, roundingMinutes), description: `As estimated, ${formatDay(d.dayDate)}`, totalCents: 0, serviceDate: d.dayDate });
+      labor.push({ ...template, qtyHundredths: estimatedQty(d, i, template), description: `As estimated, ${formatDay(d.dayDate)}`, totalCents: 0, serviceDate: d.dayDate });
     }
   });
-  const others = estimateLines.filter((l) => !hourly.includes(l)).map((l) => copy(l));
-  return { lines: [...labor, ...others], missing: [], decided: missing };
+  const others = estimateLines.filter((l) => !hourly.includes(l)).map((l) => copy(l, l.jobDayId ? (days.find((d) => d.id === l.jobDayId)?.dayDate ?? firstDate) : firstDate));
+  return { lines: [...labor, ...others, ...addedDayTrucks(estimateLines, days)], missing: [], decided: missing };
+}
+
+/**
+ * A day added after the estimate was signed (DAY-1): the signed estimate has no truck charge for
+ * it, so its truck day is added at the estimate's own truck-day rate, unless the estimate's truck
+ * lines already pay for that many days. Labor for that day comes from its actual time.
+ */
+export function addedDayTrucks(estimateLines: EstimateLine[], days: DayRow[]): InvoiceDraftLine[] {
+  const ordinary = estimateLines.filter((l) => !l.jobDayId);
+  const truck = ordinary.find((l) => isTruckDayLine(l.name));
+  if (!truck) return [];
+  const covered = truckDaysCovered(ordinary);
+  const out: InvoiceDraftLine[] = [];
+  days.forEach((d, i) => {
+    const n = i + 1;
+    if (n <= covered || d.trucks <= 0) return;
+    if (estimateLines.some((l) => l.jobDayId === d.id && isTruckDayLine(l.name))) return;
+    out.push({
+      ...truck,
+      name: `${truck.name.replace(/\s+–\s+Day \d+$/, '')} – Day ${n}`,
+      qtyHundredths: 100 * d.trucks,
+      discountType: null,
+      discountValue: null,
+      totalCents: 0,
+      description: `Truck${d.trucks > 1 ? `s (${d.trucks})` : ''} for move day ${n}, ${formatDay(d.dayDate)} (added after the estimate)`,
+      jobDayId: d.id,
+      serviceDate: d.dayDate,
+    });
+  });
+  return out;
 }
 
 async function draftInvoice(s: Scope, invoiceId: string) {

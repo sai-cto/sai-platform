@@ -99,6 +99,7 @@ tech, executive and business admin and 🔑 for staff; a `write` permission is t
 | See jobs, quotes, estimates and job days *(on by default for new staff)* | `hhmc.jobs.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
 | Change jobs: details, quote, job days, notes, calls, stage *(on by default for new staff)* | `hhmc.jobs.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
 | Book a job and release a booking | `hhmc.jobs.book` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Record a move that already happened (confirm or reschedule to a past date, with a reason; managers) | `hhmc.jobs.book_past` | write | ✅ | ✅ | — | ✅ | 🔑 |
 | Send, resend and void estimates *(on by default for new staff)* | `hhmc.estimates.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
 | See invoices *(on by default for new staff)* | `hhmc.invoices.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
 | Create, send and void invoices | `hhmc.invoices.write` | write | ✅ | ✅ | — | ✅ | 🔑 |

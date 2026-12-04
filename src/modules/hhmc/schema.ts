@@ -339,6 +339,8 @@ export type EstimateSnapshot = {
     discountValue: number | null;
     totalCents: number;
     description: string | null;
+    /** The added move day this line charges for (DAY-1); absent on older estimates. */
+    jobDayId?: string | null;
   }[];
   sections: Record<SectionKey, number>;
   serviceTaxOn: boolean;

@@ -30,6 +30,7 @@ import { cancelQueued, enqueue, queueMoveReminders } from './automations';
 import { loadCustomer, loadJob, money, personName, trucksOf } from './common';
 import { optionalText, parse } from './input';
 import { depositsReceived, moveStage } from './jobs';
+import { syncDayLines } from './day-charges';
 
 export const JOB_DAY_KIND = 'hhmc.job_day';
 
@@ -75,7 +76,9 @@ export async function addJobDay(ctx: BusinessContext, jobId: string, raw: unknow
   const values = dayValues(raw);
   return withScope(ctx, P.jobsWrite, async (s) => {
     await editableDays(s, jobId);
-    return createRecord(s, jobDayEntity, { ...values, jobId });
+    const day = await createRecord(s, jobDayEntity, { ...values, jobId });
+    await syncDayLines(s, jobId);
+    return day;
   });
 }
 
@@ -95,7 +98,9 @@ export async function updateJobDay(ctx: BusinessContext, jobId: string, dayId: s
   return withScope(ctx, P.jobsWrite, async (s) => {
     await editableDays(s, jobId);
     await dayOfJob(s, jobId, dayId);
-    return updateRecord(s, jobDayEntity, dayId, values);
+    const day = await updateRecord(s, jobDayEntity, dayId, values);
+    await syncDayLines(s, jobId);
+    return day;
   });
 }
 
@@ -104,6 +109,7 @@ export async function removeJobDay(ctx: BusinessContext, jobId: string, dayId: s
     await editableDays(s, jobId);
     await dayOfJob(s, jobId, dayId);
     await archiveRecord(s, jobDayEntity, dayId);
+    await syncDayLines(s, jobId);
   });
 }
 
@@ -170,7 +176,31 @@ export type BookingOptions = {
    * calendar says so. Without it, a day that needs a truck and finds none stops the booking.
    */
   allowNoTruck?: boolean;
+  /**
+   * Record a move that already happened (managers only, P.jobsBookPast): allows a move date
+   * before today. The reason is required and kept in a note and the activity log. No customer
+   * email or reminder is queued for a past move.
+   */
+  pastMoveReason?: string;
 };
+
+const PAST_REASON_MIN = 5;
+
+/**
+ * No bookings in the past (DECISIONS BOOK-1): a move whose first day is before today, in the
+ * business's time zone, cannot be confirmed or rescheduled there. A manager may record a move
+ * that already happened, with a reason. Returns the reason when the override applies.
+ */
+export function pastMoveGuard(ctx: BusinessContext, firstDay: string, now: Date, pastMoveReason: string | undefined, what: string): string | null {
+  const today = localDate(now, ctx.business.timeZone);
+  if (firstDay >= today) return null;
+  const reason = pastMoveReason?.trim() ?? '';
+  if (!reason)
+    throw new ValidationError(`${what} (${formatDay(firstDay)}) is in the past. Change the job day to today or later; a manager can record a move that already happened, with a reason.`);
+  authorize(ctx, P.jobsBookPast);
+  if (reason.length < PAST_REASON_MIN) throw new ValidationError('Give a reason for recording a past move (at least a few words).');
+  return reason.slice(0, 300);
+}
 
 /**
  * Books one appointment per truck for each day (the picked trucks first, then the rest of the
@@ -262,17 +292,28 @@ export async function bookJob(ctx: BusinessContext, jobId: string, now: Date = n
       throw new ValidationError(`The deposit (${money(signed.depositCents)}) must be paid before the move is confirmed and goes on the calendar.`);
     const days = await jobDaysOf(s, jobId);
     if (days.length === 0) throw new ValidationError('Add at least one job day before booking.');
-    await confirmBooking(s, job, days, options, now);
+    const pastReason = pastMoveGuard(ctx, days[0].dayDate, now, options.pastMoveReason, 'The move date');
+    await confirmBooking(s, job, days, options, now, pastReason);
   });
 }
 
 /** Books the days and makes the job Confirmed: on the calendar, "You're booked" and reminders queued. */
-async function confirmBooking(s: Scope, job: typeof hhmcJobs.$inferSelect, days: (typeof hhmcJobDays.$inferSelect)[], options: BookingOptions, now: Date) {
+async function confirmBooking(s: Scope, job: typeof hhmcJobs.$inferSelect, days: (typeof hhmcJobDays.$inferSelect)[], options: BookingOptions, now: Date, pastReason: string | null = null) {
   await bookDays(s, job, days, options);
   // The move date is the first booked day (lists, dashboard and calendar must agree). The
   // booking result is kept on the job, apart from the payment.
   await updateRecord(s, jobEntity, job.id, { moveDate: days[0].dayDate, bookingStatus: 'confirmed', bookingIssue: null, bookingCheckedAt: now });
   await moveStage(s, job.id, 'booked', {}, now);
+  if (pastReason !== null) {
+    // A record of a move that already happened: no "You're booked" email and no reminders.
+    await createRecord(s, noteEntity, {
+      jobId: job.id,
+      kind: 'note',
+      body: `Recorded as a past move (move date ${formatDay(days[0].dayDate)}), by ${s.ctx.actor.name}. Reason: ${pastReason}`,
+      authorName: s.ctx.actor.name,
+    });
+    return;
+  }
   const customer = await loadCustomer(s, job.customerId);
   await enqueue(s, 'job_booked', { jobId: job.id, recipient: customer.email, optIn: job.automationOptIn }, now);
   await queueMoveReminders(s, job, days[0], customer.email, now);
@@ -314,6 +355,7 @@ export async function confirmAfterDeposit(ctx: BusinessContext, jobId: string, n
       if (!signed || !depositCovered(await depositsReceived(s, jobId), signed.depositCents)) return false;
       const days = await jobDaysOf(s, jobId);
       if (days.length === 0) throw new ValidationError('it has no job day (move date) yet');
+      if (days[0].dayDate < localDate(now, ctx.business.timeZone)) throw new ValidationError(`its move date (${formatDay(days[0].dayDate)}) is in the past.`);
       await confirmBooking(s, job, days, {}, now);
       await createRecord(s, noteEntity, { jobId, kind: 'note', body: 'Confirmed automatically: the deposit was paid by card. The move is on the calendar.', authorName: 'System' });
       return true;
@@ -335,6 +377,8 @@ const rescheduleInput = z.object({
   startTime: z.string().refine((v) => v === '' || isTimeText(v), 'Enter the start time as HH:MM').optional(),
   reason: optionalText(300),
   allowNoTruck: z.boolean().optional(),
+  /** Managers only: the new date is before today (recording what happened). Required reason. */
+  pastMoveReason: optionalText(300),
 });
 
 /**
@@ -355,8 +399,7 @@ export async function rescheduleJob(ctx: BusinessContext, jobId: string, raw: un
     if (job.stage !== 'booked') throw new ValidationError('Only a booked move can be rescheduled. Change the job days instead.');
     const days = await jobDaysOf(s, jobId);
     if (days.length === 0) throw new ValidationError('This move has no job days to move.');
-    const today = localDate(now, ctx.business.timeZone);
-    if (input.date < today) throw new ValidationError('The new move date cannot be in the past.');
+    const pastReason = pastMoveGuard(ctx, input.date, now, input.pastMoveReason ?? undefined, 'The new move date');
     const shift = Math.round((Date.parse(`${input.date}T12:00:00Z`) - Date.parse(`${days[0].dayDate}T12:00:00Z`)) / 86_400_000);
     const startTime = input.startTime || null;
     if (shift === 0 && (!startTime || days.every((d) => d.startTime === startTime))) throw new ValidationError('That is the date and time the move already has.');
@@ -366,14 +409,15 @@ export async function rescheduleJob(ctx: BusinessContext, jobId: string, raw: un
     for (const d of days) moved.push(await updateRecord(s, jobDayEntity, d.id, { dayDate: addDays(d.dayDate, shift), ...(startTime ? { startTime } : {}) }));
     await bookDays(s, job, moved, { allowNoTruck: input.allowNoTruck });
     await updateRecord(s, jobEntity, jobId, { moveDate: moved[0].dayDate });
-    // The reminders follow the move: the old ones stop, new ones are queued for the new date.
+    // The reminders follow the move: the old ones stop, new ones are queued for the new date
+    // (none for a past date).
     await cancelQueued(s, { triggers: ['move_reminder'], jobId }, 'The move was rescheduled.');
-    await queueMoveReminders(s, job, moved[0], (await loadCustomer(s, job.customerId)).email, now);
+    if (pastReason === null) await queueMoveReminders(s, job, moved[0], (await loadCustomer(s, job.customerId)).email, now);
     const to = moved.map((d) => `${formatDay(d.dayDate)}, ${formatClock(d.startTime)}`).join(', ');
     await createRecord(s, noteEntity, {
       jobId,
       kind: 'note',
-      body: `Rescheduled from ${from} to ${to}.${input.reason ? ` Reason: ${input.reason}` : ''}`,
+      body: `Rescheduled from ${from} to ${to}.${input.reason ? ` Reason: ${input.reason}` : ''}${pastReason !== null ? ` Recorded as a past move by ${ctx.actor.name}. Reason: ${pastReason}` : ''}`,
       authorName: ctx.actor.name,
     });
   });

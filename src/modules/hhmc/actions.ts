@@ -427,9 +427,17 @@ export async function bookJobAction(slug: string, mode: string, jobId: string, a
   return run(slug, mode, (ctx) => bookJob(ctx, jobId, new Date(), { allowNoTruck }));
 }
 
+/** Managers: record a move that already happened (its date is before today), with a reason. */
+export async function bookPastMoveAction(slug: string, mode: string, jobId: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    await bookJob(ctx, jobId, new Date(), { allowNoTruck: true, pastMoveReason: text(form, 'pastMoveReason') });
+    return 'Recorded as a past move.';
+  });
+}
+
 export async function rescheduleJobAction(slug: string, mode: string, jobId: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
-    await rescheduleJob(ctx, jobId, { date: text(form, 'date'), startTime: text(form, 'startTime'), reason: text(form, 'reason'), allowNoTruck: form.get('allowNoTruck') === 'on' });
+    await rescheduleJob(ctx, jobId, { date: text(form, 'date'), startTime: text(form, 'startTime'), reason: text(form, 'reason'), allowNoTruck: form.get('allowNoTruck') === 'on', pastMoveReason: text(form, 'pastMoveReason') });
     return 'Rescheduled.';
   });
 }

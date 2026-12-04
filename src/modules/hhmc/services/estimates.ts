@@ -23,7 +23,7 @@ import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { estimateEntity } from '../entities';
 import { CORE, P } from '../permissions';
-import { canSignEstimate, canVoidEstimate, isLiveEstimate, renderTemplate } from '../rules';
+import { canSignEstimate, canVoidEstimate, isLiveEstimate, localDate, renderTemplate } from '../rules';
 import { hhmcEstimates, hhmcInvoices, type EstimateSnapshot } from '../schema';
 import { brandOf, loadSettings } from '../settings';
 import { cancelQueued, enqueue } from './automations';
@@ -219,6 +219,7 @@ async function estimateSnapshot(
       discountValue: l.discountValue,
       totalCents: lineTotalCents(l),
       description: l.description,
+      jobDayId: l.jobDayId ?? null,
     })),
     sections: totals.sections,
     serviceTaxOn: options.serviceTaxOn,
@@ -429,6 +430,14 @@ export async function depositJob(s: Scope, estimate: typeof hhmcEstimates.$infer
     .where(and(s.where(hhmcInvoices, 'include'), eq(hhmcInvoices.jobId, job.id), ne(hhmcInvoices.status, 'void')))
     .limit(1);
   if (invoice) throw new ValidationError('This move has been invoiced: pay the invoice instead of a deposit.');
+  // No bookings in the past (BOOK-1): a customer's card is never charged a deposit for a move
+  // date that has passed, since the move could not be confirmed. Staff may still record one.
+  if (s.ctx.link && job.stage === 'estimate_sent') {
+    const [first] = await jobDaysOf(s, job.id);
+    const moveDate = first?.dayDate ?? job.moveDate;
+    if (moveDate && moveDate < localDate(new Date(), s.ctx.business.timeZone))
+      throw new ValidationError('The move date on this estimate has passed, so the deposit cannot be paid online. Please contact us to pick a new date.');
+  }
   return job;
 }
 

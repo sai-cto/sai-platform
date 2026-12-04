@@ -18,6 +18,7 @@ import {
   addJobNoteAction,
   addQuoteLineAction,
   bookJobAction,
+  bookPastMoveAction,
   cancelJobAction,
   createInvoiceAction,
   estimateLinkAction,
@@ -96,6 +97,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   const tz = ctx.business.timeZone;
   const canWrite = can(ctx, P.jobsWrite);
   const canBook = can(ctx, P.jobsBook) && canWrite;
+  const canBookPast = canBook && can(ctx, P.jobsBookPast);
   const canEstimate = can(ctx, P.estimatesWrite);
   const canInvoice = can(ctx, P.invoicesWrite);
   const canEmail = canEstimate && can(ctx, CORE.notificationsWrite);
@@ -223,6 +225,18 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                 Confirm without a truck
               </ConfirmButton>
             ) : null}
+            {canBookPast && job.stage === 'estimate_sent' && signed && days.length > 0 && days[0].dayDate < today ? (
+              <DialogButton label="Record as a past move" title="Record a move that already happened?" testId="book-past-move">
+                <ActionForm action={bookPastMoveAction.bind(null, slug, mode, job.id)} submitLabel="Record past move">
+                  <p className="text-sm text-zinc-700">
+                    {`The move date (${formatDay(days[0].dayDate)}) is before today, so it cannot be confirmed as a new booking. Record it only if the move really happened. No email or reminder goes to the customer. The reason is kept in the notes and the activity log.`}
+                  </p>
+                  <Field label="Reason (required)" htmlFor="bp-reason">
+                    <input id="bp-reason" name="pastMoveReason" required minLength={5} maxLength={300} className={inputClass} placeholder="e.g. Moved on the 2nd; entered late after the import" />
+                  </Field>
+                </ActionForm>
+              </DialogButton>
+            ) : null}
             {canBook && job.stage === 'booked' ? (
               <ConfirmButton action={releaseBookingAction.bind(null, slug, mode, job.id)} confirmTitle="Take it off the calendar?" confirmBody="Its appointments are cancelled and the job goes back to Estimate sent." confirmLabel="Release">
                 Release (unconfirm)
@@ -341,11 +355,16 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                 <ActionForm action={rescheduleJobAction.bind(null, slug, mode, job.id)} submitLabel="Reschedule">
                   <p className="text-sm text-zinc-600">{`Every day moves by the same number of days (now ${days.map((d) => formatDay(d.dayDate)).join(', ')}). Trucks are checked again for the new days.`}</p>
                   <div className="grid gap-3 sm:grid-cols-3">
-                    <Field label="New move date" htmlFor="rs-date"><input id="rs-date" name="date" type="date" required min={localDate(new Date(), ctx.business.timeZone)} defaultValue={days[0]?.dayDate ?? ''} className={inputClass} /></Field>
+                    <Field label="New move date" htmlFor="rs-date"><input id="rs-date" name="date" type="date" required min={canBookPast ? undefined : today} defaultValue={days[0]?.dayDate ?? ''} className={inputClass} /></Field>
                     <Field label="New start time (optional)" htmlFor="rs-time"><input id="rs-time" name="startTime" type="time" className={inputClass} /></Field>
                     <Field label="Reason (optional)" htmlFor="rs-reason"><input id="rs-reason" name="reason" maxLength={300} className={inputClass} placeholder="e.g. Customer asked" /></Field>
                   </div>
                   <Check name="allowNoTruck" label="Book without a truck if none is free" />
+                  {canBookPast ? (
+                    <Field label="Only for a date before today: why (managers)" htmlFor="rs-past" help="A past date is refused unless you give a reason. Use it only to record when a move really happened.">
+                      <input id="rs-past" name="pastMoveReason" maxLength={300} className={inputClass} placeholder="Leave empty for a normal reschedule" />
+                    </Field>
+                  ) : null}
                 </ActionForm>
               </Disclosure>
           </Card>
