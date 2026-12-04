@@ -1034,7 +1034,7 @@ a:hover {
   background: var(--footer-bg);
   color: var(--footer-text);
   padding-block: var(--space-8) var(--space-4);
-  font-size: 0.875rem;
+  font-size: 1.0625rem;
   font-weight: 600;
 }
 
@@ -1064,7 +1064,7 @@ a:hover {
   margin: 0 0 var(--space-2);
   color: var(--footer-yellow);
   font-family: var(--font-family);
-  font-size: 0.6875rem;
+  font-size: 0.875rem;
   font-weight: 800;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -1089,7 +1089,7 @@ a:hover {
   border-radius: 4px;
   background: var(--footer-yellow);
   color: #0d1b2a; /* 10.9:1 */
-  font-size: 0.8125rem;
+  font-size: 1rem;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1200,7 +1200,7 @@ a:hover {
   margin-top: var(--space-6);
   padding-top: var(--space-3);
   border-top: 1px solid rgb(255 255 255 / 0.1);
-  font-size: 0.75rem;
+  font-size: 0.9375rem;
   color: rgb(255 255 255 / 0.6); /* the live site uses 0.35; raised to pass contrast */
 }
 
