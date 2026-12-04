@@ -23,7 +23,7 @@ import {
   normalizePhone,
   probableDuplicates,
 } from '../rules';
-import { hhmcJobs, hhmcLeads, LEAD_SOURCES, type LeadStatus } from '../schema';
+import { hhmcJobs, hhmcLeads, hhmcNotes, LEAD_SOURCES, type LeadStatus } from '../schema';
 import { cancelQueued, enqueue } from './automations';
 import { contactMatch } from './contact-search';
 import { loadLead } from './common';
@@ -270,4 +270,26 @@ export async function convertLead(
 export async function jobOfLead(s: Scope, leadId: string) {
   const [row] = await s.db.select().from(hhmcJobs).where(and(s.where(hhmcJobs), eq(hhmcJobs.leadId, leadId))).limit(1);
   return row ?? null;
+}
+
+/** How many untouched website leads the Today page lists. */
+export const TODAY_NEW_LEADS_LIMIT = 15;
+
+/**
+ * Website leads nobody has acted on yet, newest first, for the Today page (managers, Dec 2026):
+ * still New (not converted or disqualified), no call or note logged on it, and the "couldn't reach
+ * you" emails not started.
+ */
+export async function untouchedWebsiteLeads(ctx: BusinessContext, limit: number = TODAY_NEW_LEADS_LIMIT) {
+  return withScope(ctx, P.leadsRead, async (s) => {
+    const where = and(
+      s.where(hhmcLeads),
+      eq(hhmcLeads.status, 'new'),
+      eq(hhmcLeads.source, 'Website'),
+      sql`${hhmcLeads.noContactStartedAt} is null`,
+      sql`not exists (select 1 from ${hhmcNotes} n where n.business_id = ${hhmcLeads.businessId} and n.environment = ${hhmcLeads.environment} and n.lead_id = ${hhmcLeads.id})`,
+    );
+    const rows = await s.db.select().from(hhmcLeads).where(where).orderBy(desc(hhmcLeads.createdAt), desc(hhmcLeads.id)).limit(limit);
+    return { rows, total: await s.db.$count(hhmcLeads, where) };
+  });
 }
