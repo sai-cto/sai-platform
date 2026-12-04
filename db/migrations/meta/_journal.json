@@ -211,6 +211,13 @@
       "when": 1796424385815,
       "tag": "0029_job_truck_size",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796424947484,
+      "tag": "0030_job_crew_instructions",
+      "breakpoints": true
     }
   ]
 }

@@ -35,6 +35,7 @@ import {
   updateQuoteLineAction,
   reopenJobAction,
   makeEstimateAction,
+  saveCrewInstructionsAction,
   updateJobAction,
   voidEstimateAction,
 } from '../actions';
@@ -59,6 +60,9 @@ import { loadSettings } from '../settings';
 import { directionsLink, embedMapUrl, formatRoute, mapsConfigured, routeStops } from '../services/maps';
 import { depositCovered } from '../services/booking';
 import { setMileageAction } from '../actions';
+import { crewInstructionsDraft } from '../crew-instructions';
+import { CREW_INSTRUCTIONS_MAX } from '../services/jobs';
+import { CrewInstructionsEditor } from './crew-instructions';
 import { SourceRecords } from './source-records';
 import { cardOnFileLabel } from '../services/saved-cards';
 import { ChargeBalance, PaymentList } from './payments-panel';
@@ -158,6 +162,30 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
         }
         actions={
           <>
+            <DialogButton label="Crew instructions" title="Instructions for the movers" testId="crew-instructions" wide>
+              <CrewInstructionsEditor
+                draft={crewInstructionsDraft({
+                  moveDate: days[0]?.dayDate ?? job.moveDate,
+                  today,
+                  arrivalWindow: job.arrivalWindow,
+                  crewSize: days[0]?.crewSize ?? job.crewSize,
+                  trucks: job.trucks,
+                  truckSize: job.truckSize,
+                  ownTruck: job.ownTruck,
+                  originAddress: job.originAddress,
+                  extraStops: job.extraStops,
+                  destinationAddress: job.destinationAddress,
+                  customerName: customer ? customerName(customer) : 'the customer',
+                  customerPhone: customer?.phone ?? null,
+                  scopeOfWork: job.scopeOfWork,
+                  customerComments: job.customerComments,
+                  managerName: ctx.actor.name,
+                })}
+                saved={job.crewInstructions}
+                save={canWrite ? saveCrewInstructionsAction.bind(null, slug, mode, job.id) : null}
+                maxLength={CREW_INSTRUCTIONS_MAX}
+              />
+            </DialogButton>
             {openInvoice ? (
               <Link href={`${basePath}/invoices/${openInvoice.id}`} className={buttonClass({ variant: 'secondary' })} data-testid="header-open-invoice">
                 {`Invoice ${openInvoice.invoiceNumber}`}

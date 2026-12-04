@@ -179,6 +179,8 @@ export const hhmcJobs = tenantTable(
     /** The truck the move uses, 16 ft or 26 ft (TRUCK-1). Nothing is reserved; it sets the truck
      *  line on a new quote and shows on the calendar. */
     truckSize: text('truck_size').$type<JobTruckSize>().notNull().default('16'),
+    /** The manager's instructions for the movers (drafted from the job, edited, copied into a text). */
+    crewInstructions: text('crew_instructions'),
     customerComments: text('customer_comments'),
     scopeOfWork: text('scope_of_work'),
     internalNotes: text('internal_notes'),

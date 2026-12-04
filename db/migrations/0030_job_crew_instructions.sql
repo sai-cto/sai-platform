@@ -1,0 +1,1 @@
+ALTER TABLE "hhmc_jobs" ADD COLUMN "crew_instructions" text;

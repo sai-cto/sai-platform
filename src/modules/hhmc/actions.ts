@@ -62,6 +62,7 @@ import {
   createJob,
   markLost,
   reopenJob,
+  saveCrewInstructions,
   setAutomationOptIn,
   updateJob,
 } from './services/jobs';
@@ -247,6 +248,13 @@ export async function updateJobAction(slug: string, mode: string, id: string, _p
 
 export async function optInAction(slug: string, mode: string, id: string, on: boolean) {
   return run(slug, mode, (ctx) => setAutomationOptIn(ctx, id, on));
+}
+
+export async function saveCrewInstructionsAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    await saveCrewInstructions(ctx, id, String(form.get('crewInstructions') ?? ''));
+    return 'Crew instructions saved.';
+  });
 }
 
 export async function markLostAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {

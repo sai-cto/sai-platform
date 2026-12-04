@@ -48,3 +48,32 @@ test('job page: route above a full-width quote; the line form has headings and a
   }
   await page.screenshot({ path: 'test-results/job-layout.png', fullPage: true });
 });
+
+test('crew instructions: a draft from the work request that a manager edits, saves and copies', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await loginAs(page, SEED.hhmcAdmin);
+  await page.goto('/console/hhmc/sandbox/app/jobs');
+  await page.locator('tr[data-href] td:nth-child(2)').first().click();
+  await page.getByTestId('crew-instructions').click();
+  const box = page.getByTestId('crew-instructions-text');
+  await expect(box).toHaveValue(/^Hey guys, here are the instructions for /);
+  await expect(box).toHaveValue(/Pickup address:/);
+  await expect(box).toHaveValue(/ft truck|No truck from us/);
+  await page.screenshot({ path: 'test-results/crew-instructions.png' });
+  await page.getByTestId('crew-instructions-copy').click();
+  await expect(page.getByTestId('crew-instructions-copy')).toHaveText('Copied ✓');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Hey guys/);
+
+  // Edited and saved: it opens again as saved; "Start again" brings the template back.
+  const edited = `Hey guys, bring the dolly. ${Date.now()}`;
+  await box.fill(edited);
+  await page.getByRole('button', { name: 'Save instructions' }).click();
+  // Saved: the dialog closes.
+  await expect(page.getByTestId('crew-instructions-text')).toBeHidden();
+  await page.reload();
+  await page.getByTestId('crew-instructions').click();
+  await expect(page.getByTestId('crew-instructions-text')).toHaveValue(edited);
+  await page.getByTestId('crew-instructions-reset').click();
+  await expect(page.getByTestId('crew-instructions-text')).toHaveValue(/^Hey guys, here are the instructions for /);
+});

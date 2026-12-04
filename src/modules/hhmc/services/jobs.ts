@@ -400,6 +400,19 @@ export async function updateJob(ctx: BusinessContext, jobId: string, raw: unknow
   });
 }
 
+/** The longest crew instructions kept (a long text message is well under this). */
+export const CREW_INSTRUCTIONS_MAX = 8000;
+
+/** Saves the manager's crew instructions for this job; empty clears them (the draft is made again). */
+export async function saveCrewInstructions(ctx: BusinessContext, jobId: string, raw: string) {
+  const body = raw.replace(/\r\n/g, '\n').trim();
+  if (body.length > CREW_INSTRUCTIONS_MAX) throw new ValidationError(`Keep the instructions under ${CREW_INSTRUCTIONS_MAX} characters.`);
+  return withScope(ctx, P.jobsWrite, async (s) => {
+    await loadJob(s, jobId);
+    return updateRecord(s, jobEntity, jobId, { crewInstructions: body || null });
+  });
+}
+
 /** Turns the drip emails on or off for this job. Off also cancels anything queued. */
 export async function setAutomationOptIn(ctx: BusinessContext, jobId: string, on: boolean) {
   return withScope(ctx, P.jobsWrite, async (s) => {
