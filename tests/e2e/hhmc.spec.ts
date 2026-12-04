@@ -67,8 +67,11 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(customer.getByText('$682.50').first()).toBeVisible();
   await expect(customer.getByLabel('Terms and Conditions')).toBeVisible();
   await expect(customer.getByText(/credit card fee/i)).toHaveCount(0);
+  // Two separate steps: 1 PLEASE SIGN, 2 PLEASE PAY (the pay step waits for the signature).
+  await expect(customer.getByTestId('step-1')).toHaveText(/Please sign/i);
+  await expect(customer.getByTestId('pay-after-sign')).toContainText('$136.50');
   const signAndPay = customer.getByTestId('sign-and-pay-button');
-  await expect(signAndPay).toHaveText('Sign and pay deposit $136.50');
+  await expect(signAndPay).toHaveText('Sign');
   await expect(signAndPay).toHaveAttribute('aria-disabled', 'true');
   // Screenshots of the one-page link on a phone and on a desktop.
   for (const [width, height] of [[375, 812], [1440, 900]] as const) {
@@ -82,12 +85,15 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   expect(await initials.count()).toBeGreaterThanOrEqual(2);
   for (const box of await initials.all()) await box.fill('RB');
   await customer.getByTestId('signature-name').fill(`Robin Browser${tag}`);
+  await signAndPay.click();
+  // Signed: step 2, PLEASE PAY, with the deposit on the button.
+  await expect(customer.getByTestId('signed-done')).toContainText(`SIGNED by Robin Browser${tag}`);
+  await expect(customer.getByTestId('signed-copy').first()).toBeVisible();
+  await expect(customer.getByTestId('sign-and-pay-button')).toHaveText('Pay deposit $136.50');
   // A declined card first: the estimate stays signed and the page asks for another card.
   await customer.getByTestId('mock-card').selectOption('mock_declined');
-  await signAndPay.click();
+  await customer.getByTestId('sign-and-pay-button').click();
   await expect(customer.getByTestId('pay-error')).toContainText('declined');
-  await expect(customer.getByText(`✓ Signed by Robin Browser${tag}`)).toBeVisible();
-  await expect(customer.getByTestId('signed-copy').first()).toBeVisible();
   // Retry straight away, without reloading: a new attempt, not the declined one again.
   await customer.getByTestId('mock-card').selectOption('');
   await customer.getByTestId('sign-and-pay-button').click();
