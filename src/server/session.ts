@@ -99,6 +99,22 @@ export async function requireLinkContext(token: string): Promise<BusinessContext
 }
 
 /** Runs page code and turns "not found" / "forbidden" from the core into a 404 page. */
+/**
+ * Staff preview of a customer link (the console's "Preview on phone"): true only when the person
+ * opening the link is signed in to the console and may use the staff app of the link's business,
+ * in the same mode. A customer adding "?preview=1" gets the normal page.
+ */
+export async function isStaffPreview(link: BusinessContext): Promise<boolean> {
+  const principal = await currentPrincipal();
+  if (!principal) return false;
+  try {
+    const staff = await buildBusinessContext(principal, link.business.slug, link.environment);
+    return staff.permissions.has('business.app.use');
+  } catch {
+    return false;
+  }
+}
+
 export async function guarded<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();

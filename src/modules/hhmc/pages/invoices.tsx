@@ -29,6 +29,7 @@ import { baseTotalCents, formatQty, lineTotalCents, SECTIONS, sectionLabel } fro
 import { invoicePage } from '../services/views';
 import { AttemptKey } from './attempt-key';
 import { CopyLinkButton } from './copy-link';
+import { PhonePreviewButton } from './phone-preview';
 import { Disclosure } from './disclosure';
 import { Check, Fact, InvoiceStatusBadge, Select, formatDay, hrefWith } from './parts';
 import { ManualPaymentFields } from './payment-fields';
@@ -130,7 +131,10 @@ export async function InvoicePage({ ctx, params, basePath }: PortalPageProps) {
               </ConfirmButton>
             ) : null}
             {canWrite && (invoice.status === 'sent' || invoice.status === 'partially_paid') ? (
-              <CopyLinkButton action={invoiceLinkAction.bind(null, slug, mode, invoice.id)} label="Copy payment link" />
+              <>
+                <CopyLinkButton action={invoiceLinkAction.bind(null, slug, mode, invoice.id)} label="Copy payment link" />
+                <PhonePreviewButton action={invoiceLinkAction.bind(null, slug, mode, invoice.id)} />
+              </>
             ) : null}
             {canWrite && invoice.paidCents === 0 && (draft || invoice.status === 'sent') ? (
               <ConfirmButton action={voidInvoiceAction.bind(null, slug, mode, invoice.id)} variant="danger" confirmTitle="Void this invoice?" confirmLabel="Void">Void</ConfirmButton>

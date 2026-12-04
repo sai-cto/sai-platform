@@ -46,6 +46,7 @@ import { balanceOf } from '../services/invoices';
 import { baseTotalCents } from '../services/pricing';
 import { jobActivity, jobPage } from '../services/views';
 import { CopyLinkButton } from './copy-link';
+import { PhonePreviewButton } from './phone-preview';
 import { AttemptKey } from './attempt-key';
 import { Disclosure } from './disclosure';
 import { JobFields, areaClass } from './jobs';
@@ -485,6 +486,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                       {canEstimate && (waiting || e.status === 'signed') ? (
                         <div className="flex flex-wrap gap-2">
                           <CopyLinkButton action={estimateLinkAction.bind(null, slug, mode, e.id)} />
+                          <PhonePreviewButton action={estimateLinkAction.bind(null, slug, mode, e.id)} />
                           {canEmail && !estimateEmailBlocker(e) ? (
                             <Link href={`${basePath}/email/estimate/${e.id}`} className={emailLinkClass}>Email estimate to customer</Link>
                           ) : null}

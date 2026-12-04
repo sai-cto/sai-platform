@@ -337,14 +337,15 @@ function requireEstimateLink(ctx: BusinessContext, estimateId: string) {
 }
 
 /** What the customer sees. Opening it the first time marks it Viewed (ref §2.1 step 6). */
-export async function openEstimateByLink(ctx: BusinessContext, now: Date = new Date()) {
+/** `markViewed: false`: a staff preview from the console, which must not count as the customer opening it. */
+export async function openEstimateByLink(ctx: BusinessContext, now: Date = new Date(), options: { markViewed?: boolean } = {}) {
   const estimateId = ctx.link?.subjectId ?? '';
   requireEstimateLink(ctx, estimateId);
   return withScope(ctx, P.customerEstimate, async (s) => {
     let estimate = await lockedEstimate(s, estimateId);
     const expired = estimate.status !== 'signed' && estimate.expiresAt !== null && estimate.expiresAt.getTime() <= now.getTime();
     if (estimate.status === 'void') return { estimate, settings: await loadSettings(ctx), job: null, expired, termsPdf: null };
-    if (estimate.status === 'sent') {
+    if (estimate.status === 'sent' && options.markViewed !== false) {
       estimate = await updateRecord(s, estimateEntity, estimateId, { status: 'viewed', viewedAt: now });
     }
     const job = await loadJob(s, estimate.jobId);
