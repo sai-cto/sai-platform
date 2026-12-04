@@ -197,6 +197,13 @@
       "when": 1796420509568,
       "tag": "0027_card_fee_removal_and_day_lines",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796423320532,
+      "tag": "0028_test_mode_terms_from_live",
+      "breakpoints": true
     }
   ]
 }
