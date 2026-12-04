@@ -52,3 +52,6 @@ import-output/
 # Real Movegistics exports, import reports and local backups. Real customer data: never commit.
 /data/
 /backups/
+
+# Word copies of docs (the secret scan cannot read .docx; they are shared, not committed)
+docs/*.docx
