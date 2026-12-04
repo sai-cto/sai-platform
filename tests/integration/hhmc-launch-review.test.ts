@@ -21,7 +21,7 @@ import { daysToReconcile, reconcileDay, reconcileHealth } from '@/core/payments/
 import { handleAuthorizeNetWebhook } from '@/core/payments/webhook';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { hhmcJobDays, hhmcJobs, hhmcNotes, hhmcTemplates } from '@/modules/hhmc/schema';
-import { addJobDay, addTruck, bookJob, jobDaysOf, markSoldOut, rescheduleJob, setDayTime, setTimeDecision, timeEntriesOf, trucksOf } from '@/modules/hhmc/services/booking';
+import { addJobDay, bookJob, jobDaysOf, markSoldOut, rescheduleJob, setDayTime, setTimeDecision, timeEntriesOf, trucksOf } from '@/modules/hhmc/services/booking';
 import { depositMessage, payByLink, quoteByLink, reconcilePaymentsInScope, refundJobPayment, retryReconciliation, verifyRefund } from '@/modules/hhmc/services/card-payments';
 import { bookingOutcomeByLink, customerLinkFor, payDepositAndConfirmByLink, placeholderTermsProblem, sendEstimate, signEstimateByLink } from '@/modules/hhmc/services/estimates';
 import { addQuoteLine } from '@/modules/hhmc/services/quote';
@@ -55,7 +55,7 @@ const freshDate = () => dayFromNow((far += 3));
 const customerPays = async (ctx: BusinessContext, estimateId: string) => payDepositAndConfirmByLink(await linkOf(ctx, estimateId), { attemptKey: `dep${tag()}` });
 
 describe('#1 a paid deposit with no booked move', () => {
-  it('two customers pay for the last truck: neither is confirmed by paying (BOOK-2); the manager confirms one, the other is refused and stays "Paid, needs scheduling"', async () => {
+  it('two customers pay for the same day: neither is confirmed by paying (BOOK-2); the manager confirms both (no truck limit, TRUCK-1)', async () => {
     const ctx = await gm();
     const date = freshDate();
     const trucks = await fleet(ctx);
@@ -84,14 +84,10 @@ describe('#1 a paid deposit with no booked move', () => {
     const queued = (await todayFor(ctx)).exceptions.filter((e) => e.kind === 'paid_needs_scheduling' && (e.jobId === a.job.id || e.jobId === b.job.id));
     expect(queued).toHaveLength(2);
     expect(queued[0].action).toMatchObject({ type: 'book_or_refund' });
-    // The manager confirms A: it takes the last truck. B is refused and stays in the queue.
+    // The manager confirms A, then B: trucks are not counted (TRUCK-1).
     await bookJob(ctx, a.job.id);
     expect(await jobNow(ctx, a.job.id)).toMatchObject({ stage: 'booked', bookingStatus: 'confirmed', bookingIssue: null });
     expect(await bookingOutcomeByLink(await linkOf(ctx, a.estimate.id))).toMatchObject({ booked: true, days: [{ date }] });
-    await expect(bookJob(ctx, b.job.id)).rejects.toThrow(/truck/i);
-    expect((await jobNow(ctx, b.job.id)).stage).toBe('estimate_sent');
-    // Once a truck is free (a new one added), the manager confirms B and it leaves the queue.
-    await addTruck(ctx, `Rental ${tag()}`);
     await bookJob(ctx, b.job.id);
     expect(await jobNow(ctx, b.job.id)).toMatchObject({ stage: 'booked', bookingStatus: 'confirmed', bookingIssue: null });
     expect((await todayFor(ctx)).exceptions.some((e) => e.jobId === b.job.id && e.kind === 'paid_needs_scheduling')).toBe(false);
@@ -117,19 +113,19 @@ describe('#1 a paid deposit with no booked move', () => {
     expect((await todayFor(ctx)).exceptions.some((e) => e.jobId === job.id && e.kind === 'paid_needs_scheduling')).toBe(false);
   });
 
-  it('a day that needs a truck is never confirmed automatically without one (the customer would be told a date is held that is not)', async () => {
+  it('a full fleet does not stop a manager confirming the move, and Today raises no truck warning (TRUCK-1)', async () => {
     const ctx = await gm();
     const date = freshDate();
     const trucks = await fleet(ctx);
     for (let i = 0; i < trucks; i++) await bookedJob(ctx, date);
     const { job, estimate } = await signedJob(ctx, date);
     await customerPays(ctx, estimate.id);
+    // Paying never books (BOOK-2); the manager confirms.
     expect(await jobNow(ctx, job.id)).toMatchObject({ stage: 'estimate_sent', bookingStatus: 'needs_scheduling' });
-    expect(await appointmentsOf(ctx, job.id)).toHaveLength(0);
-    // A manager may still choose to book it without a truck: then it is a visible exception.
-    await bookJob(ctx, job.id, new Date(), { allowNoTruck: true });
+    await bookJob(ctx, job.id);
+    expect((await jobNow(ctx, job.id)).stage).toBe('booked');
     const ex = (await todayFor(ctx, new Date(`${date}T08:00:00Z`))).exceptions.filter((e) => e.jobId === job.id);
-    expect(ex.map((e) => e.kind)).toContain('no_truck');
+    expect(ex.map((e) => e.kind as string)).not.toContain('no_truck');
   });
 });
 

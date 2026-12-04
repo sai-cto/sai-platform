@@ -24,7 +24,7 @@ import { Card, EmptyState, Field, PageHeader, inputClass } from '@/ui/layout';
 import { soldOutAction, unSoldOutAction } from '../actions';
 import { CORE, P } from '../permissions';
 import { addDays, isDateText, localDate } from '../rules';
-import { scheduleBetween, type ScheduleDay } from '../services/booking';
+import { scheduleBetween } from '../services/booking';
 import {
   CALENDAR_KIND_LABELS,
   CALENDAR_KINDS,
@@ -91,14 +91,6 @@ const KIND_LOOK: Record<CalendarKind, { chip: string; sub: string; symbol: strin
   booked: { chip: 'border-emerald-600 bg-emerald-50 text-emerald-950 hover:bg-emerald-100', sub: 'text-emerald-800', symbol: '■', short: 'Move' },
 };
 
-function Capacity({ day, trucks }: { day: ScheduleDay; trucks: number }) {
-  const overTrucks = day.trucksBooked > trucks;
-  return (
-    <span className="text-xs text-zinc-700 tabular-nums">
-      <span className={cn(overTrucks && 'font-semibold text-red-700')}>{`Trucks ${day.trucksBooked}/${trucks}`}</span>
-    </span>
-  );
-}
 
 /** The two lines of an event: what and who, then the detail for its kind. */
 function eventText(e: CalendarEvent, tz: string): { main: string; detail: string } {
@@ -153,13 +145,12 @@ export async function SchedulePage({ ctx, searchParams, basePath }: PortalPagePr
       </Link>
     );
   };
-  const capacity = (s: ScheduleDay | null) => (s && schedule ? <Capacity day={s} trucks={schedule.truckCapacity} /> : null);
 
   return (
     <>
       <PageHeader
         title="Calendar"
-        description={`Booked moves, estimates, work requests and invoices due.${schedule ? ` ${schedule.truckCapacity} trucks a day (Settings).` : ''}`}
+        description="Booked moves, estimates, work requests and invoices due."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <nav aria-label="Calendar view" className="flex rounded-md border border-zinc-300 bg-white p-0.5">
@@ -235,7 +226,6 @@ export async function SchedulePage({ ctx, searchParams, basePath }: PortalPagePr
                     <ConfirmButton action={unSoldOutAction.bind(null, ctx.business.slug, ctx.environment, d.schedule.soldOut.id)} variant="ghost">Open again</ConfirmButton>
                   ) : null}
                   {d.events.map(event)}
-                  {d.schedule?.entries.length ? capacity(d.schedule) : null}
                 </div>
               ))}
             </div>
@@ -245,7 +235,7 @@ export async function SchedulePage({ ctx, searchParams, basePath }: PortalPagePr
               <Card key={d.date}>
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
                   <Link href={link('day', d.date)} className="inline-flex min-h-11 items-center text-sm font-medium hover:underline md:min-h-0">{formatWeekday(d.date)}</Link>
-                  {d.schedule?.soldOut ? <Badge tone="red">Sold out</Badge> : d.schedule?.entries.length ? capacity(d.schedule) : null}
+                  {d.schedule?.soldOut ? <Badge tone="red">Sold out</Badge> : null}
                 </div>
                 <div className="space-y-1">{d.events.map(event)}</div>
               </Card>
@@ -261,7 +251,6 @@ export async function SchedulePage({ ctx, searchParams, basePath }: PortalPagePr
                 <Link href={link('day', d.date)} className="inline-flex min-h-11 items-center text-sm font-medium hover:underline md:min-h-0">{formatWeekday(d.date)}</Link>
                 {d.schedule?.soldOut ? <Badge tone="red">Sold out</Badge> : null}
               </div>
-              {capacity(d.schedule)}
               <div className="mt-2 space-y-1">
                 {d.events.length ? d.events.map(event) : <p className="text-xs text-zinc-500">Nothing on the calendar</p>}
               </div>
@@ -275,7 +264,7 @@ export async function SchedulePage({ ctx, searchParams, basePath }: PortalPagePr
                         <span className="text-xs text-zinc-500">{e.jobNumber}</span>
                       </p>
                       {e.pickup ? <p className="text-zinc-700">{e.pickup}</p> : null}
-                      <p className="text-zinc-700">{`${e.crewSize} movers · ${e.trucks === 0 ? 'labor only' : `trucks: ${e.truckNames.join(', ') || '—'}`}`}{e.unassignedTrucks ? <span className="font-medium text-red-800">{` · ${e.unassignedTrucks} with no truck free`}</span> : null}</p>
+                      <p className="text-zinc-700">{`${e.crewSize} movers · ${e.trucks === 0 ? 'labor only' : `${e.trucks > 1 ? `${e.trucks} × ` : ''}${e.truckSize} ft truck`}`}</p>
                       {e.phone ? (
                         <a href={telHref(e.phone)} className="inline-flex min-h-11 items-center font-medium text-sky-800 hover:underline md:min-h-0" data-testid="tap-to-call">
                           {`Call ${formatPhone(e.phone)}`}

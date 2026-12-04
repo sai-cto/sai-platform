@@ -436,7 +436,6 @@ describe('jobs, booking and the schedule', () => {
     const schedule = await scheduleBetween(ctx, moveDay, (await import('@/modules/hhmc/rules')).addDays(moveDay, 1));
     const entries = schedule.days[0].entries.filter((e) => e.jobId === job.id);
     expect(entries).toHaveLength(2);
-    expect(schedule.days[0].crewBooked).toBeGreaterThanOrEqual(4);
 
     await releaseBooking(ctx, job.id);
     expect((await loadJobAs(ctx, job.id)).stage).toBe('estimate_sent');

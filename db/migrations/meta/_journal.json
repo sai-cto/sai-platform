@@ -204,6 +204,13 @@
       "when": 1796423320532,
       "tag": "0028_test_mode_terms_from_live",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796424385815,
+      "tag": "0029_job_truck_size",
+      "breakpoints": true
     }
   ]
 }

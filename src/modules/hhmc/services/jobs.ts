@@ -15,7 +15,7 @@ import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { estimateEntity, jobDayEntity, jobEntity, noteEntity, quoteEntity, quoteLineEntity } from '../entities';
 import { P } from '../permissions';
-import { isDateText, SERVICE_TYPE_LABELS, stageMoveProblem, STAGE_LABELS, truckSizeOf } from '../rules';
+import { isDateText, SERVICE_TYPE_LABELS, stageMoveProblem, STAGE_LABELS } from '../rules';
 import { isUuid } from '@/core/ids';
 import {
   AUTOMATION_TRIGGERS,
@@ -23,6 +23,9 @@ import {
   hhmcEstimates,
   hhmcJobDays,
   hhmcJobs,
+  hhmcQuoteLines,
+  JOB_TRUCK_SIZES,
+  type JobTruckSize,
   LEAD_SOURCES,
   SERVICE_TYPES,
   type ServiceType,
@@ -34,7 +37,8 @@ import { cancelQueued } from './automations';
 import { releaseAppointments } from './booking';
 import { contactMatch } from './contact-search';
 import { isTruckLine, sameName } from './builder';
-import { loadCustomer, loadJob, loadLead, money, trucksOf } from './common';
+import { loadCustomer, loadJob, loadLead, money } from './common';
+import { editableQuote } from './quote';
 import { optionalText, parse, requiredId } from './input';
 import { decideServiceType, jobTypeFor, type ServiceTypeDecision } from './service-type';
 
@@ -165,12 +169,14 @@ export const jobDetailsInput = z.object({
   bedrooms: optionalText(40),
   crewSize: count('Movers', 1, 20),
   trucks: count('Trucks', 0, 10),
-  /** Specific trucks picked for the move (Settings › Trucks); empty = any free truck. */
+  /** 16 ft or 26 ft (TRUCK-1). Nothing is reserved: it only sets the truck line and the calendar label. */
+  truckSize: z.enum(JOB_TRUCK_SIZES).default('16'),
+  /** No longer used (TRUCK-1): trucks are not picked or reserved. Accepted and dropped. */
   truckIds: z
     .array(z.string().refine(isUuid, 'Choose trucks from the list'))
     .max(10)
     .default([])
-    .transform((ids) => [...new Set(ids)]),
+    .transform((): string[] => []),
   customerComments: optionalText(4000),
   scopeOfWork: optionalText(8000),
   internalNotes: optionalText(4000),
@@ -182,15 +188,6 @@ export const jobDetailsInput = z.object({
 });
 
 export type JobDetails = z.infer<typeof jobDetailsInput>;
-
-/** The picked trucks, in the business's truck order; refuses one that is unknown or retired. */
-async function pickedTrucks(s: Scope, ids: string[]) {
-  if (!ids.length) return [];
-  const active = await trucksOf(s);
-  const picked = active.filter((t) => ids.includes(t.id));
-  if (picked.length !== ids.length) throw new ValidationError('A chosen truck is no longer in Settings › Trucks. Reload the page and choose again.');
-  return picked;
-}
 
 // ---------------------------------------------------------------- service type from the addresses
 
@@ -266,9 +263,6 @@ export async function createJobInScope(
 ) {
   await loadCustomer(s, input.customerId);
   const { decision, values: typeValues } = await serviceTypeColumns(s, { ...input, distanceTenths: null, routeStates: null });
-  const picked = await pickedTrucks(s, input.truckIds ?? []);
-  // Picking trucks sets how many the move needs.
-  if (picked.length) input = { ...input, trucks: picked.length };
   const settings = await loadSettings(s.ctx);
   const [jobNumber] = await nextRecordNumber(s, jobEntity, hhmcJobs.jobNumber, 'J');
   const job = await createRecord(s, jobEntity, {
@@ -289,12 +283,11 @@ export async function createJobInScope(
       .from(hhmcCatalogItems)
       .where(and(s.where(hhmcCatalogItems), eq(hhmcCatalogItems.isDefaultForLocal, true), eq(hhmcCatalogItems.isActive, true)))
       .orderBy(asc(hhmcCatalogItems.sortOrder));
-    // Picked trucks put in their own truck line ("26' Truck Local" for a 26' truck), one line
-    // per size; a truck whose size is not in its name (e.g. "Van") uses the default truck line.
-    const truckLines = picked.length ? await truckLinesFor(s, picked) : null;
+    // The default truck line follows the chosen size ("26' Truck Local" for a 26 ft truck).
+    const sized = await localTruckItem(s, input.truckSize);
     let order = 0;
-    for (const item of defaults) {
-      if (truckLines && isTruckLine(item.name)) continue;
+    for (const listed of defaults) {
+      const item = sized && isTruckLine(listed.name) ? sized : listed;
       await createRecord(s, quoteLineEntity, {
         quoteId: quote.id,
         section: item.section,
@@ -303,21 +296,6 @@ export async function createJobInScope(
         unit: item.unit,
         qtyHundredths: 100 * Math.max(1, input.trucks),
         rateCents: item.rateCents,
-        sortOrder: order++,
-      });
-    }
-    for (const t of truckLines ?? []) {
-      const item = t.item ?? defaults.find((d) => isTruckLine(d.name));
-      if (!item) continue;
-      await createRecord(s, quoteLineEntity, {
-        quoteId: quote.id,
-        section: item.section,
-        catalogItemId: item.id,
-        name: item.name,
-        unit: item.unit,
-        qtyHundredths: 100 * t.trucks.length,
-        rateCents: item.rateCents,
-        description: t.trucks.join(', '),
         sortOrder: order++,
       });
     }
@@ -335,22 +313,36 @@ export async function createJobInScope(
   return job;
 }
 
-/** The local truck line for each size among the picked trucks (null item = size unknown). */
-async function truckLinesFor(s: Scope, picked: { name: string }[]) {
+/** The local truck line item for a truck size ("26' Truck Local"), or null when it is not in the catalog. */
+async function localTruckItem(s: Scope, size: JobTruckSize) {
   const catalog = await s.db
     .select()
     .from(hhmcCatalogItems)
     .where(and(s.where(hhmcCatalogItems), eq(hhmcCatalogItems.isActive, true)));
-  const groups = new Map<string, { item: (typeof catalog)[number] | null; trucks: string[] }>();
-  for (const truck of picked) {
-    const size = truckSizeOf(truck.name);
-    const item = size ? (catalog.find((c) => sameName(c.name, `${size}' Truck Local`)) ?? null) : null;
-    const key = item?.id ?? 'default';
-    const group = groups.get(key) ?? { item, trucks: [] };
-    group.trucks.push(truck.name);
-    groups.set(key, group);
+  return catalog.find((c) => sameName(c.name, `${size}' Truck Local`)) ?? null;
+}
+
+/**
+ * A changed truck size swaps the truck lines of the editable quote to the same line for the new
+ * size ("16' Truck Long Distance - Day" → "26' Truck Long Distance - Day"), at the catalog rate.
+ */
+async function swapTruckLines(s: Scope, jobId: string, from: JobTruckSize, to: JobTruckSize) {
+  // A locked quote (signed, booked or done) keeps its price: only the size on the work request changes.
+  const quote = await editableQuote(s, jobId).then(
+    (r) => r.quote,
+    (e: unknown) => {
+      if (e instanceof ValidationError) return null;
+      throw e;
+    },
+  );
+  if (!quote) return;
+  const catalog = await s.db.select().from(hhmcCatalogItems).where(and(s.where(hhmcCatalogItems), eq(hhmcCatalogItems.isActive, true)));
+  const lines = await s.db.select().from(hhmcQuoteLines).where(and(s.where(hhmcQuoteLines), eq(hhmcQuoteLines.quoteId, quote.id)));
+  for (const line of lines) {
+    if (!isTruckLine(line.name) || !line.name.includes(`${from}'`)) continue;
+    const item = catalog.find((c) => sameName(c.name, line.name.replace(`${from}'`, `${to}'`)));
+    if (item) await updateRecord(s, quoteLineEntity, line.id, { catalogItemId: item.id, name: item.name, rateCents: item.rateCents, unit: item.unit });
   }
-  return [...groups.values()];
 }
 
 export async function createJob(ctx: BusinessContext, raw: unknown) {
@@ -369,16 +361,13 @@ export async function updateJob(ctx: BusinessContext, jobId: string, raw: unknow
     const newDate = input.moveDate ?? null;
     if (newDate !== job.moveDate && (job.stage === 'booked' || job.stage === 'completed'))
       throw new ValidationError(job.stage === 'booked' ? 'This move is booked: use "Reschedule" to change its date.' : 'This move is done: its date can no longer change.');
-    const picked = await pickedTrucks(s, input.truckIds);
     // New addresses make the old mileage wrong: clear it, so it is looked up again (or retyped).
     const stops = (j: { originAddress: string | null; extraStops: string[]; destinationAddress: string | null }) =>
       [j.originAddress ?? '', ...j.extraStops, j.destinationAddress ?? ''].join('\n');
     const routeChanged = stops(job) !== stops(input);
-    // Picked trucks also set the truck count of the move days (until the move is booked; a booked
-    // move's days are changed by releasing the booking first).
-    // Without picked trucks, a changed truck count (0 for labor only) reaches the days the same way
-    // (QA, Dec 3 2026: Trucks 0 left the day at 1, and the deposit booked a truck).
-    const dayTrucks = picked.length ? picked.length : input.trucks !== undefined && input.trucks !== job.trucks ? input.trucks : null;
+    // A changed truck count (0 for labor only) reaches the move days (until the move is booked)
+    // (QA, Dec 3 2026: Trucks 0 left the day at 1).
+    const dayTrucks = input.trucks !== undefined && input.trucks !== job.trucks ? input.trucks : null;
     if (dayTrucks !== null && job.stage !== 'booked' && job.stage !== 'completed') {
       const days = await s.db.select().from(hhmcJobDays).where(and(s.where(hhmcJobDays), eq(hhmcJobDays.jobId, jobId)));
       for (const d of days) if (d.trucks !== dayTrucks) await updateRecord(s, jobDayEntity, d.id, { trucks: dayTrucks });
@@ -390,7 +379,7 @@ export async function updateJob(ctx: BusinessContext, jobId: string, raw: unknow
       if (onOld) await updateRecord(s, jobDayEntity, onOld.id, { dayDate: newDate });
       else if (days.length === 0) {
         const settings = await loadSettings(ctx);
-        await createRecord(s, jobDayEntity, { jobId, dayDate: newDate, startTime: '08:00', durationMinutes: Math.round(settings.defaultJobHours * 60), crewSize: input.crewSize ?? job.crewSize, trucks: picked.length || (input.trucks ?? job.trucks) });
+        await createRecord(s, jobDayEntity, { jobId, dayDate: newDate, startTime: '08:00', durationMinutes: Math.round(settings.defaultJobHours * 60), crewSize: input.crewSize ?? job.crewSize, trucks: input.trucks ?? job.trucks });
       }
     }
     // The route's states and the distance only stay while the addresses are the same.
@@ -402,9 +391,9 @@ export async function updateJob(ctx: BusinessContext, jobId: string, raw: unknow
     const updated = await updateRecord(s, jobEntity, jobId, {
       ...input,
       ...typeValues,
-      ...(picked.length ? { trucks: picked.length } : {}),
       ...(routeChanged ? { distanceTenths: null, driveMinutes: null, distanceSource: null } : {}),
     });
+    if (input.truckSize !== job.truckSize && job.stage !== 'completed') await swapTruckLines(s, jobId, job.truckSize, input.truckSize);
     const overridden = typeValues.serviceTypeSource === 'manual' && (job.serviceTypeSource !== 'manual' || job.serviceType !== typeValues.serviceType);
     if (overridden) await logServiceTypeOverride(s, jobId, job.serviceType, typeValues.serviceType, decision);
     return updated;

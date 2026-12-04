@@ -22,8 +22,7 @@ import {
   reopenLeadAction,
   updateLeadAction,
 } from '../actions';
-import { listTrucks } from '../services/booking';
-import { ServiceTypeFields, TruckPicker } from './jobs';
+import { ServiceTypeFields, TruckSizeField } from './jobs';
 import { prefillFromParams, type ContactPrefill } from '../contact-query';
 import { CORE, P } from '../permissions';
 import { BEDROOMS, CALL_OUTCOME_LABELS, LEAD_STATUS_LABELS } from '../rules';
@@ -212,7 +211,6 @@ export async function LeadPage({ ctx, params, basePath }: PortalPageProps) {
   const canWrite = can(ctx, P.leadsWrite);
   const canConvert = canWrite && can(ctx, P.jobsWrite) && can(ctx, CORE.customersRead) && lead.status === 'new';
   const preview = canConvert ? await conversionPreview(ctx, lead.id) : null;
-  const trucks = canConvert ? await listTrucks(ctx) : [];
   const team = canConvert ? await teamNames(ctx) : [];
   const stops = leadStops(lead);
   const mapLink = directionsLink(stops);
@@ -319,7 +317,7 @@ export async function LeadPage({ ctx, params, basePath }: PortalPageProps) {
                   <ServiceTypeFields idPrefix="cv" />
                   <Field label="Movers" htmlFor="cv-crew"><input id="cv-crew" name="crewSize" type="number" min={1} max={20} defaultValue={2} className={inputClass} /></Field>
                   <Field label="Trucks" htmlFor="cv-trucks"><input id="cv-trucks" name="trucks" type="number" min={0} max={10} defaultValue={1} className={inputClass} /></Field>
-                  <TruckPicker trucks={trucks} idPrefix="cv-truck" />
+                  <TruckSizeField idPrefix="cv-truck" />
                   <Field label="Assigned to" htmlFor="cv-owner" help="Owner of the new work request. The log records who converted it.">
                     <Select id="cv-owner" name="ownerName" defaultValue={lead.ownerName && team.includes(lead.ownerName) ? lead.ownerName : ctx.actor.name}>
                       {team.map((n) => <option key={n} value={n}>{n === ctx.actor.name ? `${n} (you)` : n}</option>)}

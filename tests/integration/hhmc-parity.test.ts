@@ -36,22 +36,21 @@ const detailsOf = (j: typeof hhmcJobs.$inferSelect, change: Record<string, unkno
   customerComments: j.customerComments, scopeOfWork: j.scopeOfWork, internalNotes: j.internalNotes, ...change,
 });
 
-describe('booking when no truck is free (OPS-4)', () => {
-  it('a day that needs a truck and finds none is refused; "book without a truck" books it with no truck yet', async () => {
+describe('no truck availability (TRUCK-1, replaces OPS-4)', () => {
+  it('more moves than trucks on one day all book; each day is one appointment holding no truck', async () => {
     const ctx = await gm();
     const date = dayFromNow(1200 + Math.floor(Math.random() * 300));
-    // One move per active truck at the same time takes them all (other test files may add trucks).
     const fleet = (await withScope(ctx, 'scheduling.read', (s) => trucksOf(s))).length;
     for (let i = 0; i < fleet; i++) await bookedJob(ctx, date);
-    const { job: fourth, estimate: fourthEstimate } = await signedJob(ctx, date);
-    await payDeposit(ctx, fourthEstimate.id);
-    await expect(bookJob(ctx, fourth.id)).rejects.toThrow(/No truck is free on .* book it without a truck for now/);
-    expect((await job(ctx, fourth.id)).stage).toBe('estimate_sent'); // nothing changed
-    await bookJob(ctx, fourth.id, new Date(), { allowNoTruck: true });
-    const [day] = await daysOf(ctx, fourth.id);
-    const [appt] = await appointmentsOf(ctx, [day.id]);
-    expect(appt.resourceId).toBeNull();
-    expect(appt.notes).toContain('no truck yet');
+    const { job: extra, estimate } = await signedJob(ctx, date);
+    await payDeposit(ctx, estimate.id);
+    await bookJob(ctx, extra.id);
+    expect((await job(ctx, extra.id)).stage).toBe('booked');
+    const [day] = await daysOf(ctx, extra.id);
+    const appts = await appointmentsOf(ctx, [day.id]);
+    expect(appts).toHaveLength(1);
+    expect(appts[0].resourceId).toBeNull();
+    expect(appts[0].notes).toMatch(/16 ft truck/);
   });
 });
 

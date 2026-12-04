@@ -24,7 +24,6 @@ export type NextKind =
   | 'record_deposit'
   | 'add_day'
   | 'book'
-  | 'truck'
   | 'invite'
   | 'email_booking'
   | 'hours'
@@ -43,7 +42,7 @@ export type JobStatusInput = {
   depositCovered: boolean;
   refundedCents: number;
   refundPending: boolean;
-  days: { dayDate: string; trucks: number; actualTime: TimeEntry[]; actualMinutes: number | null; timeDecision: TimeDecision | null; trucksReserved: number }[];
+  days: { dayDate: string; trucks: number; actualTime: TimeEntry[]; actualMinutes: number | null; timeDecision: TimeDecision | null }[];
   invoice: { status: InvoiceStatus; balanceCents: number; dueDate: string; pastDue: boolean } | null;
   emails: { kind: CustomerEmailKind; status: string; createdAt: Date }[];
   invites: { active: number; changes: number; shouldCancel: boolean };
@@ -57,7 +56,6 @@ const hasTime = (d: JobStatusInput['days'][number]) => (d.actualTime?.length ?? 
 export function jobStatus(i: JobStatusInput): JobStatus {
   const booked = i.stage === 'booked' || i.stage === 'completed' || i.stage === 'closed';
   const signed = i.estimate?.status === 'signed';
-  const missingTrucks = i.days.reduce((t, d) => t + Math.max(0, d.trucks - d.trucksReserved), 0);
   const lastDay = i.days.map((d) => d.dayDate).sort().at(-1) ?? null;
   const firstDay = i.days.map((d) => d.dayDate).sort()[0] ?? null;
   const pastWithoutHours = i.days.filter((d) => d.dayDate < i.today && !hasTime(d)).map((d) => d.dayDate).sort();
@@ -84,7 +82,6 @@ export function jobStatus(i: JobStatusInput): JobStatus {
   if (i.stage === 'cancelled') booking = { label: 'Cancelled', tone: 'neutral' };
   else if (i.stage === 'lost') booking = { label: 'Lost', tone: 'neutral' };
   else if (i.stage === 'completed' || i.stage === 'closed') booking = { label: 'Move done', tone: 'green', detail: lastDay ? formatDay(lastDay) : undefined };
-  else if (booked && missingTrucks > 0) booking = { label: 'Booked · no truck', tone: 'red', detail: `${missingTrucks} truck${missingTrucks === 1 ? '' : 's'} not reserved` };
   else if (booked) booking = { label: 'Booked', tone: 'green', detail: firstDay ? formatDay(firstDay) : undefined };
   else if (needsScheduling) booking = { label: 'Paid, needs scheduling', tone: 'red', detail: i.bookingIssue ?? undefined };
   else booking = { label: 'Not booked', tone: 'neutral' };
@@ -125,9 +122,8 @@ export function jobStatus(i: JobStatusInput): JobStatus {
     if (!booked) {
       if (i.days.length === 0) return { kind: 'add_day', text: 'Deposit paid. Add the move day under Job days, then book it.' };
       if (needsScheduling) return { kind: 'book', text: `Paid, needs scheduling: ${i.bookingIssue ?? 'the move is not on the calendar.'} Book it again, change the date, or refund the deposit.` };
-      return { kind: 'book', text: 'Deposit paid. Confirm the move to reserve the trucks and crew.' };
+      return { kind: 'book', text: 'Deposit paid. Check the date with the customer, then confirm the move.' };
     }
-    if (missingTrucks > 0) return { kind: 'truck', text: `Booked, but ${missingTrucks} truck${missingTrucks === 1 ? ' is' : 's are'} not reserved. Reschedule to a free day, or add a truck in Calendar.` };
     if (i.invites.changes > 0 || i.invites.shouldCancel) return { kind: 'invite', text: 'The days changed since the calendar invite was sent: send the update.' };
     if (!sentKind('booking') && i.invites.active === 0) return { kind: 'email_booking', text: 'Booked. Email the booking confirmation and calendar invite.' };
     if (lastDay && lastDay >= i.today) return { kind: 'wait', text: lastDay === firstDay ? `Booked for ${formatDay(firstDay)}.` : `Booked ${formatDay(firstDay)} – ${formatDay(lastDay)}.` };

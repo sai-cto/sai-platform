@@ -34,7 +34,6 @@ export function MoveDetails({
   job,
   customer,
   dayDates,
-  pickedTrucks,
   source,
   lead,
   basePath,
@@ -46,7 +45,6 @@ export function MoveDetails({
   customer: Customer | null;
   /** The move's job days ("yyyy-mm-dd"), in order. */
   dayDates: string[];
-  pickedTrucks: string[];
   source: SourceRecord[];
   lead: { id: string; leadNumber: string } | null;
   basePath: string;
@@ -114,8 +112,7 @@ export function MoveDetails({
         <Fact label="Weight">{weight ?? '—'}</Fact>
         <Fact label="Bedrooms">{job.bedrooms ?? '—'}</Fact>
         <Fact label="Crew and trucks">
-          {`${job.crewSize} movers · ${job.ownTruck ? "customer's own truck" : `${job.trucks} truck${job.trucks === 1 ? '' : 's'}`}`}
-          <span className="block text-xs text-zinc-500">{pickedTrucks.length ? `Trucks: ${pickedTrucks.join(', ')}` : 'Any free truck'}</span>
+          {`${job.crewSize} movers · ${job.ownTruck ? "customer's own truck" : job.trucks === 0 ? 'labor only' : `${job.trucks > 1 ? `${job.trucks} × ` : ''}${job.truckSize} ft truck`}`}
           {job.cornellian ? <span className="block text-xs text-zinc-500">Cornellian</span> : null}
         </Fact>
         <Fact label="Source">

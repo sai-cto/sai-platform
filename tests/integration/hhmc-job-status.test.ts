@@ -16,7 +16,7 @@ const base: JobStatusInput = {
   depositCovered: true,
   refundedCents: 0,
   refundPending: false,
-  days: [{ dayDate: '2027-03-20', trucks: 1, actualTime: [], actualMinutes: null, timeDecision: null, trucksReserved: 0 }],
+  days: [{ dayDate: '2027-03-20', trucks: 1, actualTime: [], actualMinutes: null, timeDecision: null }],
   invoice: null,
   emails: [{ kind: 'estimate', status: 'sent', createdAt: new Date('2027-03-01T12:00:00Z') }],
   invites: { active: 0, changes: 0, shouldCancel: false },
@@ -30,11 +30,8 @@ describe('work request status', () => {
     expect(s.next.kind).toBe('book');
   });
 
-  it('booked with a truck missing is not shown as plainly booked', () => {
-    const s = jobStatus({ ...base, stage: 'booked', bookingStatus: 'confirmed', emails: [...base.emails, { kind: 'booking' as const, status: 'sent', createdAt: new Date('2027-03-02T12:00:00Z') }].reverse() });
-    expect(s.booking).toMatchObject({ tone: 'red', label: 'Booked · no truck' });
-    expect(s.next.kind).toBe('truck');
-    const ok = jobStatus({ ...base, stage: 'booked', bookingStatus: 'confirmed', days: [{ ...base.days[0], trucksReserved: 1 }] });
+  it('booked is booked: trucks are not reserved or checked (TRUCK-1)', () => {
+    const ok = jobStatus({ ...base, stage: 'booked', bookingStatus: 'confirmed' });
     expect(ok.booking).toMatchObject({ tone: 'green', label: 'Booked' });
     // Booked, but nothing told the customer yet.
     expect(ok.notified).toMatchObject({ tone: 'amber', label: 'Booking not emailed' });
@@ -42,7 +39,7 @@ describe('work request status', () => {
   });
 
   it('a labor-only day needs no truck', () => {
-    const s = jobStatus({ ...base, stage: 'booked', days: [{ ...base.days[0], trucks: 0, trucksReserved: 0 }], invites: { active: 1, changes: 0, shouldCancel: false } });
+    const s = jobStatus({ ...base, stage: 'booked', days: [{ ...base.days[0], trucks: 0 }], invites: { active: 1, changes: 0, shouldCancel: false } });
     expect(s.booking.label).toBe('Booked');
   });
 

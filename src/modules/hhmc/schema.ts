@@ -82,6 +82,10 @@ export type BookingStatus = 'confirmed' | 'needs_scheduling';
 export type TimeEntry = { minutes: number; rateCents: number | null };
 export type TimeDecision = 'bill_estimate' | 'no_time';
 export type DeliveryStatus = 'not_sent' | 'sending' | 'sent' | 'failed' | 'bounced';
+/** The truck sizes a work request can use (TRUCK-1). */
+export const JOB_TRUCK_SIZES = ['16', '26'] as const;
+export type JobTruckSize = (typeof JOB_TRUCK_SIZES)[number];
+
 export type LeadStatus = 'new' | 'disqualified' | 'converted';
 export type Rating = 'hot' | 'warm' | 'cold';
 
@@ -170,9 +174,11 @@ export const hhmcJobs = tenantTable(
     bedrooms: text('bedrooms'),
     crewSize: integer('crew_size').notNull().default(2),
     trucks: integer('trucks').notNull().default(1),
-    /** Specific trucks picked for this move (core resources of kind "truck"). Booking takes these
-     *  first; the truck lines on a new quote follow their sizes. Empty = any free truck. */
+    /** No longer used (TRUCK-1): trucks are not assigned or reserved; kept for history. */
     truckIds: uuid('truck_ids').array().$type<string[]>().notNull().default(sql`'{}'::uuid[]`),
+    /** The truck the move uses, 16 ft or 26 ft (TRUCK-1). Nothing is reserved; it sets the truck
+     *  line on a new quote and shows on the calendar. */
+    truckSize: text('truck_size').$type<JobTruckSize>().notNull().default('16'),
     customerComments: text('customer_comments'),
     scopeOfWork: text('scope_of_work'),
     internalNotes: text('internal_notes'),

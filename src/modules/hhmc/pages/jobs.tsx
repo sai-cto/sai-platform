@@ -14,10 +14,9 @@ import { Card, EmptyState, Field, PageHeader, Table, Td, Th, inputClass } from '
 import { Pagination } from '@/ui/pagination';
 import { createJobAction } from '../actions';
 import { CORE, P } from '../permissions';
-import { BEDROOMS, JOB_TYPES, SERVICE_TYPE_LABELS, STAGE_LABELS, truckSizeOf } from '../rules';
-import { listTrucks } from '../services/booking';
+import { BEDROOMS, JOB_TYPES, SERVICE_TYPE_LABELS, STAGE_LABELS } from '../rules';
 import { formatRoute } from '../services/maps';
-import { LEAD_SOURCES, SERVICE_TYPES, STAGES, type hhmcJobs } from '../schema';
+import { JOB_TRUCK_SIZES, LEAD_SOURCES, SERVICE_TYPES, STAGES, type hhmcJobs, type JobTruckSize } from '../schema';
 import { contactPage, listContacts } from '../services/directory';
 import { looksLikeContact, newContactHref } from '../contact-query';
 import { JOBS_PAGE_SIZE, listJobs } from '../services/jobs';
@@ -97,29 +96,17 @@ export async function JobsPage({ ctx, searchParams, basePath }: PortalPageProps)
   );
 }
 
-export type TruckChoice = { id: string; name: string };
-
-/** "Trucks for this move": the fleet from Settings › Trucks as checkboxes. A picked truck is
- *  booked for the move and puts in its own truck line ("26' Truck Local") on a new quote. */
-export function TruckPicker({ trucks, picked = [], idPrefix }: { trucks: TruckChoice[]; picked?: string[]; idPrefix: string }) {
-  if (!trucks.length) return null;
+/** "Truck": 16 ft or 26 ft (TRUCK-1). Nothing is reserved; it sets the truck line on a new quote
+ *  and shows on the calendar. */
+export function TruckSizeField({ defaultValue = '16', idPrefix }: { defaultValue?: JobTruckSize; idPrefix: string }) {
   return (
-    <fieldset className="sm:col-span-2 lg:col-span-4">
-      <legend className="mb-1 text-sm font-medium">Trucks for this move</legend>
-      <div className="flex flex-wrap gap-x-5 gap-y-1">
-        {trucks.map((t) => {
-          const size = truckSizeOf(t.name);
-          return (
-            <label key={t.id} htmlFor={`${idPrefix}-${t.id}`} className="flex items-center gap-1.5 text-sm">
-              <input id={`${idPrefix}-${t.id}`} type="checkbox" name="truckIds" value={t.id} defaultChecked={picked.includes(t.id)} />
-              {t.name}
-              <span className="text-xs text-zinc-500">{size ? `(${size}' truck line)` : '(default truck line)'}</span>
-            </label>
-          );
-        })}
-      </div>
-      <p className="mt-1 text-xs text-zinc-500">Optional. Picked trucks set the number of trucks, are booked for this move, and add their truck line to a new quote. Leave all unticked to use any free truck.</p>
-    </fieldset>
+    <Field label="Truck" htmlFor={`${idPrefix}-size`}>
+      <Select id={`${idPrefix}-size`} name="truckSize" defaultValue={defaultValue}>
+        {JOB_TRUCK_SIZES.map((size) => (
+          <option key={size} value={size}>{`${size} ft truck`}</option>
+        ))}
+      </Select>
+    </Field>
   );
 }
 
@@ -160,12 +147,10 @@ export function ServiceTypeFields({ job, idPrefix }: { job?: Pick<typeof hhmcJob
  */
 export function JobFields({
   job,
-  trucks = [],
   dateLocked,
   show = 'all',
 }: {
   job?: typeof hhmcJobs.$inferSelect;
-  trucks?: TruckChoice[];
   dateLocked?: string;
   show?: 'all' | 'locations' | 'details';
 }) {
@@ -190,7 +175,7 @@ export function JobFields({
               </Select>
             </Field>
             <div className="flex items-end pb-2"><Check name="tentative" label="Date is tentative" defaultChecked={job?.tentative} /></div>
-            <TruckPicker trucks={trucks} picked={job?.truckIds ?? []} idPrefix="jf-truck" />
+            <TruckSizeField defaultValue={job?.truckSize} idPrefix="jf-truck" />
           </>
         ) : null}
         {locations ? (
@@ -252,7 +237,7 @@ function DetailsCarried({ job }: { job: typeof hhmcJobs.$inferSelect }) {
       <Hidden name="trucks" value={String(job.trucks)} />
       <Hidden name="bedrooms" value={job.bedrooms} />
       {job.tentative ? <Hidden name="tentative" value="on" /> : null}
-      {job.truckIds.map((id) => <Hidden key={id} name="truckIds" value={id} />)}
+      <Hidden name="truckSize" value={job.truckSize} />
       <Hidden name="companyName" value={job.companyName} />
       <Hidden name="poNumber" value={job.poNumber} />
       <Hidden name="source" value={job.source} />
@@ -282,7 +267,6 @@ export async function NewJobPage({ ctx, basePath, searchParams }: PortalPageProp
   // "Find a customer" narrows the list by name, email or phone (any format), like Contacts.
   const find = searchParams.find?.trim() ?? '';
   const rows = find ? (await listContacts(ctx, { q: find })).rows.map((r) => r.customer) : (await listCustomers(ctx, { limit: 500 })).rows;
-  const trucks = await listTrucks(ctx);
   // Repeat customer (Contacts → "New estimate / work request"): keep who they are and how they
   // usually move; only the new addresses and dates need entering.
   const repeat = searchParams.customer ? await contactPage(ctx, searchParams.customer).catch(() => null) : null;
@@ -331,7 +315,7 @@ export async function NewJobPage({ ctx, basePath, searchParams }: PortalPageProp
           {last ? (
             <p className="text-xs text-zinc-500">{`Last move (${last.jobNumber}, ${formatDay(last.moveDate)}): ${[last.originAddress, last.destinationAddress].filter(Boolean).join(' → ') || 'no addresses'}`}</p>
           ) : null}
-          <JobFields job={prefill ? { ...prefill, truckIds: [] } : undefined} trucks={trucks} />
+          <JobFields job={prefill} />
           <p className="text-xs text-zinc-500">The mileage is looked up from Google Maps as soon as the work request is saved (once a maps key is set up).</p>
         </ActionForm>
       </Card>

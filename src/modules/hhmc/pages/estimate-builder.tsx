@@ -25,8 +25,6 @@ export const ACCESS_LABELS: Record<AccessFlag, string> = {
 type Job = typeof hhmcJobs.$inferSelect;
 type Item = { id: string; name: string; section: SectionKey; unit: string; rateCents: number; category: string };
 
-/** The truck priced when no truck is picked on the work request (the builder no longer asks). */
-const DEFAULT_TRUCK_SIZE = '16';
 
 export function EstimateBuilder({
   slug,
@@ -34,7 +32,6 @@ export function EstimateBuilder({
   job,
   catalog,
   hasLines,
-  pickedTrucks = [],
   cornellianPerHour,
   route,
 }: {
@@ -43,8 +40,6 @@ export function EstimateBuilder({
   job: Job;
   catalog: Item[];
   hasLines: boolean;
-  /** Names of the trucks picked on the work request. */
-  pickedTrucks?: string[];
   cornellianPerHour: number;
   /** The route as on the work request: miles and drive time, and the embedded map (when a browser key is set). */
   route?: { text: string | null; embed: string | null };
@@ -88,8 +83,7 @@ export function EstimateBuilder({
         {/* Truck, distance, packing and coverage are not asked here any more (managers' feedback
             round 1): the stored values and the usual choices are sent as they are. */}
         {job.ownTruck ? <input type="hidden" name="ownTruck" value="on" /> : null}
-        {pickedTrucks.length ? <input type="hidden" name="usePickedTrucks" value="on" /> : null}
-        <input type="hidden" name="truckSize" value={DEFAULT_TRUCK_SIZE} />
+        <input type="hidden" name="truckSize" value={job.truckSize} />
         <input type="hidden" name="truckCount" value={Math.max(job.trucks, 1)} />
         <input type="hidden" name="truckDays" value="1" />
         <input type="hidden" name="miles" value={miles} />

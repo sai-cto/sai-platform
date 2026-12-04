@@ -88,8 +88,6 @@ export function JobStatusBar({
             {anchor('#payments', 'Refund instead ↓', false)}
           </>
         );
-      case 'truck':
-        return anchor('#reschedule', 'Reschedule ↓');
       case 'invite':
         return anchor('#calendar-invites', 'Send the update ↓');
       case 'email_booking':

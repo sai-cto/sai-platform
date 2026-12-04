@@ -3,13 +3,13 @@
  *
  * - A job has 1..n Job Days (multi-day moves, ref §3.4 "Add/Edit MultiDay Move").
  * - Book (manual, ref §11 Q3) books each day through the core's bookAppointment: one
- *   appointment per truck, trucks being core resources of kind "truck". A sold-out date (a
+ *   appointment per day; trucks are not assigned or reserved (TRUCK-1). A sold-out date (a
  *   business-wide unavailability) refuses the booking. Release Booking cancels them.
  * - The schedule is one calendar (ref §10 "one calendar with day/week/month views").
  */
 import { and, asc, eq, gte, inArray, isNull, like, lt, ne } from 'drizzle-orm';
 import { z } from 'zod';
-import { appointments, customers, resources, unavailability } from '@/core/db/schema/tenant';
+import { appointments, customers, unavailability } from '@/core/db/schema/tenant';
 import { withScope, type Scope } from '@/core/db/scope';
 import { takeLock } from '@/core/db/lock';
 import { NotFoundError, ValidationError } from '@/core/errors';
@@ -18,14 +18,13 @@ import { authorize } from '@/core/rbac/permissions';
 import { appointmentEntity, resourceEntity, unavailabilityEntity } from '@/core/records/core-entities';
 import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
 import { formatClock, formatDay } from '@/ui/format';
-import { bookAppointment, findConflicts } from '@/core/scheduling/scheduling';
+import { bookAppointment } from '@/core/scheduling/scheduling';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { jobDayEntity, jobEntity, noteEntity } from '../entities';
 import { CORE, P } from '../permissions';
 import { addDays, isDateText, isTimeText, localDate, localTime, STAGE_LABELS } from '../rules';
-import { hhmcEstimates, hhmcJobDays, hhmcJobs, hhmcNotes, type TimeDecision, type TimeEntry } from '../schema';
+import { hhmcEstimates, hhmcJobDays, hhmcJobs, hhmcNotes, type JobTruckSize, type TimeDecision, type TimeEntry } from '../schema';
 import { parseMoney } from './pricing';
-import { loadSettings } from '../settings';
 import { cancelQueued, enqueue, queueMoveReminders } from './automations';
 import { loadCustomer, loadJob, money, personName, trucksOf } from './common';
 import { optionalText, parse } from './input';
@@ -165,16 +164,8 @@ export function timeEntriesOf(day: Pick<typeof hhmcJobDays.$inferSelect, 'actual
 
 export { trucksOf };
 
-/** The fleet, for the "Trucks for this move" checkboxes. */
-export async function listTrucks(ctx: BusinessContext) {
-  return withScope(ctx, P.jobsRead, async (s) => (await trucksOf(s)).map((t) => ({ id: t.id, name: t.name })));
-}
-
 export type BookingOptions = {
-  /**
-   * Book even when no truck is free on a day: the day is booked with "no truck yet" and the
-   * calendar says so. Without it, a day that needs a truck and finds none stops the booking.
-   */
+  /** No longer used (TRUCK-1): trucks are never checked. Accepted so old callers still work. */
   allowNoTruck?: boolean;
   /**
    * Record a move that already happened (managers only, P.jobsBookPast): allows a move date
@@ -211,60 +202,26 @@ export function pastMoveGuard(ctx: BusinessContext, firstDay: string, now: Date,
 }
 
 /**
- * Books one appointment per truck for each day (the picked trucks first, then the rest of the
- * fleet). A picked truck that is busy stops the booking, so the office decides; it is never
- * swapped silently. A day that needs a truck and finds none free stops it too, unless the
- * office chose to book without a truck for now.
+ * Puts each move day on the calendar as ONE appointment (DECISIONS TRUCK-1). Trucks are not
+ * assigned or reserved and nothing checks whether a truck or crew is free: the managers plan
+ * that themselves. The appointment says how many movers and which truck size the move uses.
  */
-async function bookDays(s: Scope, job: typeof hhmcJobs.$inferSelect, days: (typeof hhmcJobDays.$inferSelect)[], options: BookingOptions) {
-  // One booking at a time per business: two moves booked at the same moment must not both
-  // take the same free truck (the conflict check below reads, then writes).
-  await takeLock(s, `hhmc-booking-trucks:${s.ctx.business.id}`);
-  const fleet = await trucksOf(s);
-  const picked = job.truckIds.map((id) => fleet.find((t) => t.id === id)).filter((t) => t !== undefined);
-  if (picked.length < job.truckIds.length)
-    throw new ValidationError('A truck picked on this work request has been retired in Settings › Trucks. Pick the trucks again under "Change details".');
-  const trucks = [...picked, ...fleet.filter((t) => !job.truckIds.includes(t.id))];
+async function bookDays(s: Scope, job: typeof hhmcJobs.$inferSelect, days: (typeof hhmcJobDays.$inferSelect)[]) {
   const tz = s.ctx.business.timeZone;
   for (const day of days) {
     const startsAt = localTime(day.dayDate, day.startTime, tz);
     const endsAt = new Date(startsAt.getTime() + day.durationMinutes * 60_000);
-    // Every picked truck goes, even if the day was set up for fewer. A labor-only day (no truck)
-    // gets ONE appointment with no truck: it is on the calendar but holds none of the fleet.
-    const needed = Math.max(day.trucks, picked.length);
-    const count = Math.max(1, needed);
-    const taken = new Set<string>();
-    for (const truck of picked) {
-      if ((await findConflicts(s, { startsAt, endsAt, resourceId: truck.id })).length > 0)
-        throw new ValidationError(`${truck.name} is already booked on ${formatDay(day.dayDate)}. Pick another truck on the work request, or change the day.`);
-    }
-    for (let i = 0; i < count; i++) {
-      let resourceId: string | null = null;
-      for (const truck of needed === 0 ? [] : trucks) {
-        if (taken.has(truck.id)) continue;
-        if ((await findConflicts(s, { startsAt, endsAt, resourceId: truck.id })).length === 0) {
-          resourceId = truck.id;
-          break;
-        }
-      }
-      // A labor-only day (no truck needed) is fine without one; a day that needs one is not.
-      if (!resourceId && i < needed && fleet.length > 0 && !options.allowNoTruck) {
-        const free = i === 0 ? 'No truck is free' : `Only ${i} of the ${needed} trucks needed ${i === 1 ? 'is' : 'are'} free`;
-        throw new ValidationError(`${free} on ${formatDay(day.dayDate)} at that time. Change the day or time, free a truck, or book it without a truck for now.`);
-      }
-      if (resourceId) taken.add(resourceId);
-      await bookAppointment(s, {
-        customerId: job.customerId,
-        kind: JOB_DAY_KIND,
-        startsAt,
-        endsAt,
-        status: 'confirmed',
-        resourceId,
-        subjectType: jobDayEntity.key,
-        subjectId: day.id,
-        notes: `${job.jobNumber} · M:${day.crewSize} / T:${day.trucks}${resourceId || needed === 0 ? '' : ' · no truck yet'}`,
-      });
-    }
+    await bookAppointment(s, {
+      customerId: job.customerId,
+      kind: JOB_DAY_KIND,
+      startsAt,
+      endsAt,
+      status: 'confirmed',
+      resourceId: null,
+      subjectType: jobDayEntity.key,
+      subjectId: day.id,
+      notes: `${job.jobNumber} · ${day.crewSize} movers · ${day.trucks === 0 || job.ownTruck ? 'labor only' : `${day.trucks > 1 ? `${day.trucks} × ` : ''}${job.truckSize} ft truck`}`,
+    });
   }
 }
 
@@ -318,7 +275,7 @@ export async function bookJob(ctx: BusinessContext, jobId: string, now: Date = n
 
 /** Books the days and makes the job Confirmed: on the calendar, "You're booked" and reminders queued. */
 async function confirmBooking(s: Scope, job: typeof hhmcJobs.$inferSelect, days: (typeof hhmcJobDays.$inferSelect)[], options: BookingOptions, now: Date, pastReason: string | null = null) {
-  await bookDays(s, job, days, options);
+  await bookDays(s, job, days);
   // The move date is the first booked day (lists, dashboard and calendar must agree). The
   // booking result is kept on the job, apart from the payment.
   await updateRecord(s, jobEntity, job.id, { moveDate: days[0].dayDate, bookingStatus: 'confirmed', bookingIssue: null, bookingCheckedAt: now });
@@ -400,7 +357,7 @@ export async function rescheduleJob(ctx: BusinessContext, jobId: string, raw: un
     await releaseAppointments(s, jobId, 'Rescheduled');
     const moved = [];
     for (const d of days) moved.push(await updateRecord(s, jobDayEntity, d.id, { dayDate: addDays(d.dayDate, shift), ...(startTime ? { startTime } : {}) }));
-    await bookDays(s, job, moved, { allowNoTruck: input.allowNoTruck });
+    await bookDays(s, job, moved);
     await updateRecord(s, jobEntity, jobId, { moveDate: moved[0].dayDate });
     // The reminders follow the move: the old ones stop, new ones are queued for the new date
     // (none for a past date).
@@ -508,20 +465,18 @@ export type ScheduleEntry = {
   startsAt: Date;
   endsAt: Date;
   crewSize: number;
+  /** Trucks the day uses (0 = labor only) and their size (TRUCK-1: nothing is reserved). */
   trucks: number;
-  truckNames: string[];
-  unassignedTrucks: number;
+  truckSize: JobTruckSize;
 };
 
 export type ScheduleDay = {
   date: string;
   entries: ScheduleEntry[];
-  crewBooked: number;
-  trucksBooked: number;
   soldOut: { id: string; reason: string } | null;
 };
 
-/** Booked job days between two local dates (inclusive from, exclusive to), with daily capacity. */
+/** Booked job days between two local dates (inclusive from, exclusive to). No truck or crew capacity (TRUCK-1). */
 export async function scheduleBetween(ctx: BusinessContext, from: string, to: string) {
   if (!isDateText(from) || !isDateText(to) || to <= from) throw new ValidationError('Choose a valid date range.');
   return withScope(ctx, CORE.schedulingRead, async (s) => {
@@ -530,12 +485,11 @@ export async function scheduleBetween(ctx: BusinessContext, from: string, to: st
     const start = localTime(from, '00:00', tz);
     const end = localTime(to, '00:00', tz);
     const rows = await s.db
-      .select({ appointment: appointments, day: hhmcJobDays, job: hhmcJobs, customer: customers, truck: resources })
+      .select({ appointment: appointments, day: hhmcJobDays, job: hhmcJobs, customer: customers })
       .from(appointments)
       .innerJoin(hhmcJobDays, eq(hhmcJobDays.id, appointments.subjectId))
       .innerJoin(hhmcJobs, eq(hhmcJobs.id, hhmcJobDays.jobId))
       .innerJoin(customers, eq(customers.id, hhmcJobs.customerId))
-      .leftJoin(resources, eq(resources.id, appointments.resourceId))
       .where(
         and(
           s.where(appointments),
@@ -550,21 +504,20 @@ export async function scheduleBetween(ctx: BusinessContext, from: string, to: st
       .select()
       .from(unavailability)
       .where(and(s.where(unavailability), isNull(unavailability.resourceId), lt(unavailability.startsAt, end), gte(unavailability.endsAt, start)));
-    const settings = await loadSettings(ctx);
-    const trucks = await trucksOf(s);
 
     const days = new Map<string, ScheduleDay>();
     for (let d = from; d < to; d = addDays(d, 1)) {
       const dayStart = localTime(d, '00:00', tz);
       const dayEnd = localTime(addDays(d, 1), '00:00', tz);
       const block = blocks.find((b) => b.startsAt < dayEnd && b.endsAt > dayStart);
-      days.set(d, { date: d, entries: [], crewBooked: 0, trucksBooked: 0, soldOut: block ? { id: block.id, reason: block.reason } : null });
+      days.set(d, { date: d, entries: [], soldOut: block ? { id: block.id, reason: block.reason } : null });
     }
     const byDay = new Map<string, ScheduleEntry>();
     for (const r of rows) {
-      let entry = byDay.get(r.day.id);
-      if (!entry) {
-        entry = {
+      // One entry per move day (a day booked before TRUCK-1 may have one appointment per truck).
+      if (byDay.has(r.day.id)) continue;
+      {
+        const entry: ScheduleEntry = {
           dayId: r.day.id,
           jobId: r.job.id,
           jobNumber: r.job.jobNumber,
@@ -574,28 +527,16 @@ export async function scheduleBetween(ctx: BusinessContext, from: string, to: st
           startsAt: r.appointment.startsAt,
           endsAt: r.appointment.endsAt,
           crewSize: r.day.crewSize,
-          trucks: r.day.trucks,
-          truckNames: [],
-          unassignedTrucks: 0,
+          trucks: r.job.ownTruck ? 0 : r.day.trucks,
+          truckSize: r.job.truckSize,
         };
         byDay.set(r.day.id, entry);
         const date = localDate(r.appointment.startsAt, tz);
         const day = days.get(date);
-        if (day) {
-          day.entries.push(entry);
-          day.crewBooked += r.day.crewSize;
-          day.trucksBooked += r.day.trucks;
-        }
+        if (day) day.entries.push(entry);
       }
-      if (r.truck) entry.truckNames.push(r.truck.name);
-      else if (r.day.trucks > 0) entry.unassignedTrucks++;
     }
-    return {
-      days: [...days.values()],
-      crewCapacity: settings.crewCapacityPerDay,
-      truckCapacity: trucks.length > 0 ? trucks.length : settings.truckCapacityPerDay,
-      trucks,
-    };
+    return { days: [...days.values()] };
   });
 }
 

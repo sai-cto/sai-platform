@@ -26,7 +26,6 @@ import { formatDay } from './parts';
 
 const KIND_LABEL: Record<TodayException['kind'], string> = {
   paid_needs_scheduling: 'Booking',
-  no_truck: 'Truck',
   missing_hours: 'Hours',
   email_failed: 'Email',
   invite_update: 'Calendar invite',
@@ -256,14 +255,7 @@ export async function TodayPage({ ctx, basePath, searchParams }: PortalPageProps
                               </p>
                             ) : null}
                             <p className="flex flex-wrap items-center gap-1.5 text-sm">
-                              {d.trucksNeeded === 0 ? (
-                                <Badge tone="neutral">Labor only</Badge>
-                              ) : d.missingTrucks > 0 ? (
-                                <Badge tone="red">{`No truck${d.truckNames.length ? ` for ${d.missingTrucks}` : ''}`}</Badge>
-                              ) : null}
-                              {d.truckNames.map((t) => (
-                                <Badge key={t} tone="blue">{t}</Badge>
-                              ))}
+                              {d.trucks === 0 ? <Badge tone="neutral">Labor only</Badge> : <Badge tone="blue">{`${d.trucks > 1 ? `${d.trucks} × ` : ''}${d.truckSize} ft truck`}</Badge>}
                               <Badge tone="neutral">{`${d.crewSize} movers`}</Badge>
                             </p>
                             {d.phone ? (

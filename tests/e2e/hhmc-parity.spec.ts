@@ -34,7 +34,6 @@ test('reschedule a booked move in one step', async ({ page }) => {
   await unfold(page, 'Reschedule', page.getByLabel('New move date'));
   await page.getByLabel('New move date').fill(target);
   await page.getByLabel('Reason (optional)').fill('Customer asked');
-  await page.getByLabel('Book without a truck if none is free').check();
   await page.getByRole('button', { name: 'Reschedule', exact: true }).click();
   await expect(page.getByText('Rescheduled.')).toBeVisible();
   expect((await jobOf('J-000009')).days[0]).toBe(target);

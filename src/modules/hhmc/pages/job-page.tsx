@@ -51,13 +51,13 @@ import { AttemptKey } from './attempt-key';
 import { Disclosure } from './disclosure';
 import { JobFields, areaClass } from './jobs';
 import { ManualPaymentFields } from './payment-fields';
-import { Check, EstimateStatusBadge, Fact, InvoiceStatusBadge, Note, Select, StageBadge, formatDay, formatTime } from './parts';
+import { EstimateStatusBadge, Fact, InvoiceStatusBadge, Note, Select, StageBadge, formatDay, formatTime } from './parts';
 import { QuoteEditor } from './quote-editor';
 import { MoveDetails } from './move-details';
 import { EstimateBuilder } from './estimate-builder';
 import { loadSettings } from '../settings';
 import { directionsLink, embedMapUrl, formatRoute, mapsConfigured, routeStops } from '../services/maps';
-import { depositCovered, listTrucks } from '../services/booking';
+import { depositCovered } from '../services/booking';
 import { setMileageAction } from '../actions';
 import { SourceRecords } from './source-records';
 import { cardOnFileLabel } from '../services/saved-cards';
@@ -113,8 +113,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   // Confirmed = the 20% deposit is paid (managers' feedback round 1): bookJob refuses otherwise.
   const depositOk = signed !== null && depositCovered(depositPaid, signed.depositCents);
   const settings = await loadSettings(ctx);
-  const fleet = await listTrucks(ctx);
-  const pickedTrucks = job.truckIds.map((id) => fleet.find((t) => t.id === id)?.name).filter((n): n is string => Boolean(n));
   const stops = routeStops(job);
   const mapLink = directionsLink(stops);
   const embed = embedMapUrl(stops);
@@ -125,7 +123,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   const team = canEstimate ? await teamNames(ctx) : [];
   const today = localDate(new Date(), tz);
   const pendingRefund = (await pendingRefundsFor(ctx, (data.payments ?? []).map((p) => p.id))).size > 0;
-  const trucksReserved = (dayId: string) => booked.filter((b) => b.appointment.subjectId === dayId && b.appointment.status !== 'canceled' && b.truck).length;
   const status = jobStatus({
     today,
     stage: job.stage,
@@ -137,7 +134,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
     depositCovered: depositOk,
     refundedCents,
     refundPending: pendingRefund,
-    days: days.map((d) => ({ dayDate: d.dayDate, trucks: d.trucks, actualTime: d.actualTime, actualMinutes: d.actualMinutes, timeDecision: d.timeDecision, trucksReserved: trucksReserved(d.id) })),
+    days: days.map((d) => ({ dayDate: d.dayDate, trucks: d.trucks, actualTime: d.actualTime, actualMinutes: d.actualMinutes, timeDecision: d.timeDecision })),
     invoice: openInvoice ? { status: openInvoice.status, balanceCents: Math.max(balanceOf(openInvoice), 0), dueDate: openInvoice.dueDate, pastDue: isPastDue(openInvoice.status, openInvoice.dueDate, today) } : null,
     emails: await jobEmails(ctx, job.id),
     invites: { active: invites.active.length, changes: invites.changes.length, shouldCancel: invites.shouldCancel },
@@ -217,16 +214,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                 Confirm move
               </ConfirmButton>
             ) : null}
-            {canBook && job.stage === 'estimate_sent' && signed && depositOk && days.length > 0 ? (
-              <ConfirmButton
-                action={bookJobAction.bind(null, slug, mode, job.id, true)}
-                confirmTitle="Confirm without a truck for now?"
-                confirmBody="Confirms the move even if no truck is free on a day; the calendar shows it as having no truck yet until you sort the trucks out."
-                confirmLabel="Confirm without a truck"
-              >
-                Confirm without a truck
-              </ConfirmButton>
-            ) : null}
             {canBook && job.stage === 'estimate_sent' && signed && !depositOk && days.length > 0 && days[0].dayDate >= today ? (
               <DialogButton label="Confirm move (no deposit)" title="Confirm this move without the deposit?" testId="book-no-deposit">
                 <ActionForm action={bookWithoutDepositAction.bind(null, slug, mode, job.id)} submitLabel="Confirm move">
@@ -236,9 +223,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                   <Field label="Reason (required)" htmlFor="bnd-reason">
                     <input id="bnd-reason" name="noDepositReason" required minLength={5} maxLength={300} className={inputClass} placeholder="e.g. Pays by check on the day; regular customer" />
                   </Field>
-                  <label className="flex items-center gap-2 text-sm text-zinc-700">
-                    <input type="checkbox" name="allowNoTruck" /> Confirm even if no truck is free on a day
-                  </label>
                 </ActionForm>
               </DialogButton>
             ) : null}
@@ -455,7 +439,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               canWrite && job.stage !== 'closed' && job.stage !== 'cancelled' ? (
                 <DialogButton label="Edit" title="Edit move details" description="Dates, crew, trucks, addresses and notes. Saving looks the route up again when an address changes." testId="edit-move-details" wide>
                   <ActionForm action={updateJobAction.bind(null, slug, mode, job.id)} submitLabel="Save" resetOnSuccess={false}>
-                    <JobFields show="all" job={job} trucks={fleet} dateLocked={job.stage === 'booked' ? 'Confirmed: change the date with Reschedule.' : job.stage === 'completed' ? 'The move is done.' : undefined} />
+                    <JobFields show="all" job={job} dateLocked={job.stage === 'booked' ? 'Confirmed: change the date with Reschedule.' : job.stage === 'completed' ? 'The move is done.' : undefined} />
                   </ActionForm>
                 </DialogButton>
               ) : null
@@ -467,7 +451,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               job={job}
               customer={customer}
               dayDates={days.map((d) => d.dayDate)}
-              pickedTrucks={pickedTrucks}
               source={source}
               lead={data.lead}
               basePath={basePath}
@@ -481,7 +464,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                   job={job}
                   catalog={data.catalog.map((c) => ({ id: c.id, name: c.name, section: c.section, unit: c.unit, rateCents: c.rateCents, category: c.category }))}
                   hasLines={quote.lines.length > 0}
-                  pickedTrucks={pickedTrucks}
                   cornellianPerHour={settings.cornellianDiscountPerHour}
                   route={{ text: routeText, embed }}
                 />
@@ -522,7 +504,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                     <Field label="New start time (optional)" htmlFor="rs-time"><input id="rs-time" name="startTime" type="time" className={inputClass} /></Field>
                     <Field label="Reason (optional)" htmlFor="rs-reason"><input id="rs-reason" name="reason" maxLength={300} className={inputClass} placeholder="e.g. Customer asked" /></Field>
                   </div>
-                  <Check name="allowNoTruck" label="Book without a truck if none is free" />
                   {canBookPast ? (
                     <Field label="Only for a date before today: why (managers)" htmlFor="rs-past" help="A past date is refused unless you give a reason. Use it only to record when a move really happened.">
                       <input id="rs-past" name="pastMoveReason" maxLength={300} className={inputClass} placeholder="Leave empty for a normal reschedule" />
@@ -649,7 +630,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                         <Td className="whitespace-nowrap">{formatClock(d.startTime)}</Td>
                         <Td>{(d.durationMinutes / 60).toFixed(1)}</Td>
                         <Td className="whitespace-nowrap">{`M:${d.crewSize} / T:${d.trucks}`}</Td>
-                        <Td>{appts.length ? appts.map((a) => `${formatTime(a.appointment.startsAt, tz)} ${a.truck ?? (d.trucks === 0 ? 'labor only' : 'no truck free')}`).join(', ') : '—'}</Td>
+                        <Td>{appts.length ? `Booked ${formatTime(appts[0].appointment.startsAt, tz)}` : '—'}</Td>
                         <Td>{timeText(d)}</Td>
                         <Td className="sticky right-0 bg-white text-right">
                           {canWrite && quoteEditable(job.stage) ? <ConfirmButton action={removeJobDayAction.bind(null, slug, mode, job.id, d.id)} variant="ghost">Remove</ConfirmButton> : null}

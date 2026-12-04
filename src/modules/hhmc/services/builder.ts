@@ -29,14 +29,14 @@ import { ACCESS_FLAGS, hhmcCatalogItems, hhmcEstimates, type AccessFlag, type St
 import { loadSettings, type HhmcSettings } from '../settings';
 import { optionalText, parse } from './input';
 import { formatRoute, routeStops, routeThrough, type Route, type Unmatched } from './maps';
-import { loadJob, trucksOf } from './common';
+import { loadJob } from './common';
 import { parseQty, type SectionKey } from './pricing';
 import { editableQuote, quoteLines, syncMileageLines } from './quote';
 import { refreshServiceType } from './jobs';
 import { syncDayLines } from './day-charges';
 import { sectionOfItem } from '../charge-groups';
 
-import { quoteEditable, TRUCK_SIZES, truckSizeOf, type TruckSize } from '../rules';
+import { quoteEditable, TRUCK_SIZES, type TruckSize } from '../rules';
 export { TRUCK_SIZES, type TruckSize };
 
 export type CatalogRow = { id: string; name: string; section: SectionKey; category?: string | null; unit: string; rateCents: number; isActive: boolean };
@@ -265,10 +265,7 @@ export async function applyBuilder(ctx: BusinessContext, jobId: string, raw: unk
         return { catalogItemId: id, qtyHundredths: q };
       });
     const settings = await loadSettings(ctx);
-    // The trucks picked on the work request, each at its size (a truck with no size in its
-    // name, e.g. "Van", is priced at the size chosen in the builder).
-    const picked = f.usePickedTrucks && job.truckIds.length ? (await trucksOf(s)).filter((t) => job.truckIds.includes(t.id)) : [];
-    const truckSizes = picked.length ? picked.map((t) => truckSizeOf(t.name) ?? f.truckSize) : undefined;
+    // The truck size is the one chosen on the work request (TRUCK-1); trucks are not picked.
     const result = buildLines(
       {
         crewSize: f.crewSize,
@@ -281,7 +278,7 @@ export async function applyBuilder(ctx: BusinessContext, jobId: string, raw: unk
         ownTruck: f.ownTruck,
         truckSize: f.truckSize,
         truckCount: f.truckCount,
-        truckSizes,
+        truckSizes: undefined,
         truckDaysHundredths: f.truckDays,
         distanceTenths,
         materials,
@@ -302,7 +299,7 @@ export async function applyBuilder(ctx: BusinessContext, jobId: string, raw: unk
       crewSize: f.crewSize,
       cornellian: f.cornellian,
       ownTruck: f.ownTruck,
-      trucks: f.ownTruck ? 0 : (truckSizes?.length ?? f.truckCount),
+      trucks: f.ownTruck ? 0 : f.truckCount,
       distanceTenths,
       driveMinutes,
       distanceSource: distanceTenths === null ? null : job.distanceSource === 'maps' && job.distanceTenths === distanceTenths ? 'maps' : 'manual',

@@ -12,7 +12,7 @@
  * Read only: the actions are the existing services (bookJob, refundJobPayment, retryReconciliation …).
  */
 import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
-import { appointments, customers, resources } from '@/core/db/schema/tenant';
+import { appointments, customers } from '@/core/db/schema/tenant';
 import { withScope, type Scope } from '@/core/db/scope';
 import { can } from '@/core/rbac/permissions';
 import type { BusinessContext } from '@/core/tenancy/context';
@@ -20,7 +20,7 @@ import { formatDay } from '@/ui/format';
 import { estimateEntity } from '../entities';
 import { CORE, P } from '../permissions';
 import { addDays, localDate, localTime } from '../rules';
-import { hhmcCustomerEmails, hhmcEstimates, hhmcInvoices, hhmcJobDays, hhmcJobs } from '../schema';
+import { hhmcCustomerEmails, hhmcEstimates, hhmcInvoices, hhmcJobDays, hhmcJobs, type JobTruckSize } from '../schema';
 import { depositCovered, JOB_DAY_KIND, timeEntriesOf } from './booking';
 import { pendingRefunds } from './card-payments';
 import { money, personName } from './common';
@@ -40,17 +40,15 @@ export type Departure = {
   pickup: string | null;
   dropoff: string | null;
   crewSize: number;
-  trucksNeeded: number;
-  truckNames: string[];
-  /** Trucks this day needs that are not reserved (0 = all reserved, or a labor-only day). */
-  missingTrucks: number;
+  /** Trucks the day uses (0 = labor only) and their size (TRUCK-1: nothing is reserved). */
+  trucks: number;
+  truckSize: JobTruckSize;
   arrivalWindow: string | null;
   notes: string | null;
 };
 
 export type ExceptionKind =
   | 'paid_needs_scheduling'
-  | 'no_truck'
   | 'missing_hours'
   | 'email_failed'
   | 'invite_update'
@@ -84,7 +82,7 @@ export type TodayException = {
 };
 
 /** Kinds in the order a duty manager deals with them (money and moves at risk first). */
-export const KIND_ORDER: ExceptionKind[] = ['paid_needs_scheduling', 'no_truck', 'refund_pending', 'payment_check_failed', 'payment_check_stale', 'email_failed', 'invite_update', 'missing_hours', 'payment_mismatch', 'estimate_prepared'];
+export const KIND_ORDER: ExceptionKind[] = ['paid_needs_scheduling', 'refund_pending', 'payment_check_failed', 'payment_check_stale', 'email_failed', 'invite_update', 'missing_hours', 'payment_mismatch', 'estimate_prepared'];
 
 const DAY_MS = 86_400_000;
 
@@ -92,12 +90,11 @@ const DAY_MS = 86_400_000;
 export async function departuresBetween(s: Scope, from: string, to: string): Promise<Departure[]> {
   const tz = s.ctx.business.timeZone;
   const rows = await s.db
-    .select({ appointment: appointments, day: hhmcJobDays, job: hhmcJobs, customer: customers, truck: resources })
+    .select({ appointment: appointments, day: hhmcJobDays, job: hhmcJobs, customer: customers })
     .from(appointments)
     .innerJoin(hhmcJobDays, eq(hhmcJobDays.id, appointments.subjectId))
     .innerJoin(hhmcJobs, eq(hhmcJobs.id, hhmcJobDays.jobId))
     .innerJoin(customers, eq(customers.id, hhmcJobs.customerId))
-    .leftJoin(resources, eq(resources.id, appointments.resourceId))
     .where(
       and(
         s.where(appointments),
@@ -111,9 +108,9 @@ export async function departuresBetween(s: Scope, from: string, to: string): Pro
     .orderBy(asc(appointments.startsAt));
   const byDay = new Map<string, Departure>();
   for (const r of rows) {
-    let d = byDay.get(r.day.id);
-    if (!d) {
-      d = {
+    // One entry per move day (a day booked before TRUCK-1 may have one appointment per truck).
+    if (byDay.has(r.day.id)) continue;
+    byDay.set(r.day.id, {
         dayId: r.day.id,
         jobId: r.job.id,
         jobNumber: r.job.jobNumber,
@@ -125,17 +122,12 @@ export async function departuresBetween(s: Scope, from: string, to: string): Pro
         pickup: r.job.originAddress,
         dropoff: r.job.destinationAddress,
         crewSize: r.day.crewSize,
-        trucksNeeded: Math.max(r.day.trucks, r.job.truckIds.length),
-        truckNames: [],
-        missingTrucks: 0,
+        trucks: r.job.ownTruck ? 0 : r.day.trucks,
+        truckSize: r.job.truckSize,
         arrivalWindow: r.job.arrivalWindow,
         notes: r.day.notes,
-      };
-      byDay.set(r.day.id, d);
-    }
-    if (r.truck) d.truckNames.push(r.truck.name);
+      });
   }
-  for (const d of byDay.values()) d.missingTrucks = Math.max(0, d.trucksNeeded - d.truckNames.length);
   return [...byDay.values()];
 }
 
@@ -176,22 +168,6 @@ export async function exceptionsInScope(s: Scope, now: Date, health: ReconcileHe
     });
   }
 
-  // 2. Upcoming move days that need a truck and have none (booked "without a truck for now").
-  for (const d of await departuresBetween(s, today, addDays(today, 14))) {
-    if (d.missingTrucks > 0)
-      out.push({
-        key: `truck:${d.dayId}`,
-        kind: 'no_truck',
-        severity: d.date <= addDays(today, 2) ? 'red' : 'amber',
-        title: d.missingTrucks === 1 ? 'No truck reserved' : `${d.missingTrucks} trucks not reserved`,
-        detail: `${formatDay(d.date)}: the move needs ${d.trucksNeeded} truck${d.trucksNeeded === 1 ? '' : 's'}${d.truckNames.length ? `, has ${d.truckNames.join(', ')}` : ''}. Reserve one, or arrange a rental and note it.`,
-        when: d.date,
-        jobId: d.jobId,
-        jobNumber: d.jobNumber,
-        customerName: d.customerName,
-        action: { type: 'open_job', label: 'Assign truck' },
-      });
-  }
 
   // 3. Hours not entered: past move days of booked jobs (the invoice waits for them).
   if (can(s.ctx, P.jobsWrite)) {

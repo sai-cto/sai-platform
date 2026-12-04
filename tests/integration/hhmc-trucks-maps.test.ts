@@ -11,10 +11,7 @@ import { withScope } from '@/core/db/scope';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { P } from '@/modules/hhmc/permissions';
 import { truckSizeOf } from '@/modules/hhmc/rules';
-import { addTruck, bookJob, jobDaysOf, scheduleBetween } from '@/modules/hhmc/services/booking';
-import { archiveRecord } from '@/core/records/records';
-import { resourceEntity } from '@/core/records/core-entities';
-import { CORE } from '@/modules/hhmc/permissions';
+import { bookJob, scheduleBetween } from '@/modules/hhmc/services/booking';
 import { applyBuilder, buildLines, refreshMileage, setMileageByHand, type BuilderInput, type CatalogRow } from '@/modules/hhmc/services/builder';
 import { and, eq } from 'drizzle-orm';
 import { hhmcNotes } from '@/modules/hhmc/schema';
@@ -80,7 +77,7 @@ async function change(ctx: BusinessContext, id: string, patch: Record<string, un
   return updateJob(ctx, id, {
     companyName: j.companyName, poNumber: j.poNumber, originAddress: j.originAddress, destinationAddress: j.destinationAddress,
     extraStops: j.extraStops, moveDate: j.moveDate, tentative: j.tentative, arrivalWindow: j.arrivalWindow, serviceType: j.serviceType,
-    jobType: j.jobType, bedrooms: j.bedrooms, crewSize: j.crewSize, trucks: j.trucks, truckIds: j.truckIds, customerComments: j.customerComments,
+    jobType: j.jobType, bedrooms: j.bedrooms, crewSize: j.crewSize, trucks: j.trucks, truckSize: j.truckSize, customerComments: j.customerComments,
     scopeOfWork: j.scopeOfWork, internalNotes: j.internalNotes, ownerName: j.ownerName, coordinators: j.coordinators, rating: j.rating,
     source: j.source, sourceDetail: j.sourceDetail,
     ...patch,
@@ -261,28 +258,41 @@ describe('mileage through every stop', () => {
   });
 });
 
-describe('picking specific trucks', () => {
-  it('picked trucks set the count and put in their own truck lines on the new quote', async () => {
+describe('a 16 ft or 26 ft truck, nothing reserved (TRUCK-1)', () => {
+  const truckLines = async (ctx: BusinessContext, jobId: string) =>
+    (await withScope(ctx, P.jobsRead, (s) => quoteSummary(s, jobId))).lines.filter((l) => /truck/i.test(l.name)).map((l) => l.name);
+
+  it('a new work request starts with the truck line of its size (16 ft unless chosen)', async () => {
     const ctx = await admin();
-    const t = tag();
-    const big = await addTruck(ctx, `Test truck ${t} · 26'`);
-    const van = await addTruck(ctx, `Test van ${t}`);
-    const job = await newCustomerJob(ctx, { trucks: '1', truckIds: [big.id, van.id] });
-    expect(await jobOf(ctx, job.id)).toMatchObject({ trucks: 2, truckIds: [big.id, van.id] });
-    const quote = await withScope(ctx, P.jobsRead, (s) => quoteSummary(s, job.id));
-    const trucks = quote.lines.filter((l) => /truck/i.test(l.name));
-    expect(trucks.map((l) => [l.name, l.qtyHundredths, l.description])).toEqual(
-      expect.arrayContaining([
-        ["26' Truck Local", 100, `Test truck ${t} · 26'`],
-        ["16' Truck Local", 100, `Test van ${t}`], // no size in the name: the default truck line
-      ]),
-    );
-    expect(trucks).toHaveLength(2);
+    const small = await newCustomerJob(ctx);
+    const big = await newCustomerJob(ctx, { truckSize: '26' });
+    expect((await jobOf(ctx, small.id)).truckSize).toBe('16');
+    expect((await jobOf(ctx, big.id)).truckSize).toBe('26');
+    expect(await truckLines(ctx, small.id)).toEqual(["16' Truck Local"]);
+    expect(await truckLines(ctx, big.id)).toEqual(["26' Truck Local"]);
   });
 
-  it('an unknown truck is refused', async () => {
+  it('changing the size swaps the truck line on the quote', async () => {
     const ctx = await admin();
-    await expect(newCustomerJob(ctx, { truckIds: ['00000000-0000-4000-8000-000000000000'] })).rejects.toThrow(/no longer in Settings/);
+    const job = await newCustomerJob(ctx);
+    await change(ctx, job.id, { truckSize: '26' });
+    expect(await truckLines(ctx, job.id)).toEqual(["26' Truck Local"]);
+  });
+
+  it('two moves on the same day and time both book: no truck is assigned or checked', async () => {
+    const ctx = await admin();
+    const moveDay = day(40 + (counter % 20));
+    const ids: string[] = [];
+    for (const size of ['26', '26', '16']) {
+      const job = await newCustomerJob(ctx, { moveDate: moveDay, truckSize: size });
+      const est = await sendEstimate(ctx, job.id);
+      { const c = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]); await signEstimateByLink(c, { consent: true, initials: { valuation: 'RR', terms: 'RR', booklets: 'RR' }, signatureName: 'Robin Route', ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
+      await bookJob(ctx, job.id);
+      ids.push(job.id);
+    }
+    const schedule = await scheduleBetween(ctx, moveDay, (await import('@/modules/hhmc/rules')).addDays(moveDay, 1));
+    const entries = schedule.days[0].entries.filter((e) => ids.includes(e.jobId));
+    expect(entries.map((e) => e.truckSize).sort()).toEqual(['16', '26', '26']);
   });
 
   it('the builder prices each picked truck at its own size', () => {
@@ -296,52 +306,6 @@ describe('picking specific trucks', () => {
       ["16' Truck Local", 100],
       ["26' Truck Local", 200],
     ]);
-  });
-
-  it('booking takes the picked truck; a second move cannot take the same truck at the same time', async () => {
-    const ctx = await admin();
-    const truck = await addTruck(ctx, `Test truck ${tag()} · 22'`);
-    const moveDay = day(40 + (counter % 20));
-    const booked = async () => {
-      const job = await newCustomerJob(ctx, { moveDate: moveDay, truckIds: [truck.id] });
-      const est = await sendEstimate(ctx, job.id);
-      const link = await customerLinkFor(ctx, est.id);
-      { const c = await buildLinkContext(link.split('/l/')[1]); await signEstimateByLink(c, { consent: true, initials: { valuation: 'RR', terms: 'RR', booklets: 'RR' }, signatureName: 'Robin Route', ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
-      return job;
-    };
-    const first = await booked();
-    await bookJob(ctx, first.id);
-    const schedule = await scheduleBetween(ctx, moveDay, (await import('@/modules/hhmc/rules')).addDays(moveDay, 1));
-    expect(schedule.days[0].entries.find((e) => e.jobId === first.id)?.truckNames).toEqual([truck.name]);
-
-    const second = await booked();
-    await expect(bookJob(ctx, second.id)).rejects.toThrow(new RegExp(`${truck.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is already booked`));
-  });
-
-  it('trucks picked after the move day exists: the day follows, and booking takes every picked truck', async () => {
-    const ctx = await admin();
-    const a = await addTruck(ctx, `Test truck ${tag()} · 16'`);
-    const b = await addTruck(ctx, `Test truck ${tag()} · 26'`);
-    const job = await newCustomerJob(ctx, { moveDate: day(70 + (counter % 20)) });
-    await change(ctx, job.id, { truckIds: [a.id, b.id] });
-    const days = await withScope(ctx, P.jobsRead, (s) => jobDaysOf(s, job.id));
-    expect(days.map((d) => d.trucks)).toEqual([2]);
-    const est = await sendEstimate(ctx, job.id);
-    { const c = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]); await signEstimateByLink(c, { consent: true, initials: { valuation: 'RR', terms: 'RR', booklets: 'RR' }, signatureName: 'Robin Route', ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
-    await bookJob(ctx, job.id);
-    const d = days[0].dayDate;
-    const schedule = await scheduleBetween(ctx, d, (await import('@/modules/hhmc/rules')).addDays(d, 1));
-    expect(schedule.days[0].entries.find((e) => e.jobId === job.id)?.truckNames.sort()).toEqual([a.name, b.name].sort());
-  });
-
-  it('a retired picked truck stops the booking with a clear message', async () => {
-    const ctx = await admin();
-    const truck = await addTruck(ctx, `Test truck ${tag()} · 22'`);
-    const job = await newCustomerJob(ctx, { moveDate: day(95 + (counter % 20)), truckIds: [truck.id] });
-    const est = await sendEstimate(ctx, job.id);
-    { const c = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]); await signEstimateByLink(c, { consent: true, initials: { valuation: 'RR', terms: 'RR', booklets: 'RR' }, signatureName: 'Robin Route', ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
-    await withScope(ctx, CORE.schedulingWrite, (s) => archiveRecord(s, resourceEntity, truck.id));
-    await expect(bookJob(ctx, job.id)).rejects.toThrow(/retired/);
   });
 });
 
