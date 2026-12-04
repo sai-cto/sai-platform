@@ -126,7 +126,8 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await asOwner((sql) => sql`update hhmc_job_days set day_date = current_date - 1 where job_id = (select id from hhmc_jobs where job_number = ${jobNumber} and environment = 'live')`);
   await page.goto(jobUrl);
   await page.getByLabel(/Actual hours/).fill('1');
-  await page.getByRole('button', { name: 'Save', exact: true }).first().click();
+  // The Save of the job-day form (notes and details have their own Save buttons).
+  await page.locator('form', { has: page.getByLabel(/Actual hours/) }).getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Create invoice' }).click();
   await expect(page).toHaveURL(/\/app\/invoices\/[0-9a-f-]{36}$/);
   // 2 Men 1 h $195 + truck $195 = $390 − $136.50 deposit = $253.50, the same by any card (FEE-0).
