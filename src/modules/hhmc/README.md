@@ -82,8 +82,8 @@ mock card provider (see "Before going live").
 | Per-mile lines follow the route miles unless a manager typed the quantity; overrides are logged | FB2-3 |
 | Lines on the quote and on a draft invoice are edited in place (Edit on the line) | FB2 #11 |
 | Line = Qty × Rate − discount (% or $); section = Σ lines; subtotal = Σ sections | ref §4.2 |
-| Total = subtotal + Service Tax (if on). The Card Convenience Fee (if on) is added **only when paying by card**: "paid by card" = total + fee on (subtotal + tax). New quotes: tax OFF, card fee ON (manager settings) | ref §4.2; H4 / P5-15 (NEEDS JAI REVIEW) |
-| Deposit = 20% × (subtotal + tax); paid by card + the fee % on the deposit (only when the estimate has the card fee on) | ref §4.2; prompt |
+| Total = subtotal + Service Tax (if on). **No card fee** (Dec 2026): a card pays exactly the total. New quotes: tax OFF | ref §4.2; FEE-0 |
+| Deposit = 20% × (subtotal + tax); a card pays exactly the deposit | ref §4.2; FEE-0 |
 | Integer cents, half-up | prompt |
 | Examples A ($709.80; $141.96), B ($2,406.01; $481.20), C ($202.80 − $40.56 = $162.24) | ref §4.2 — acceptance tests in `hhmc-pricing.test.ts` |
 | Discounts Friends & Family / Repeat Customer, 5% each; Cornellian is a movers' rate $20/hr lower (estimate builder) | ref §4.3; managers Nov 2026 (P5C-9) |
@@ -118,7 +118,7 @@ mock card provider (see "Before going live").
 | Rule | Source |
 |---|---|
 | Built from the signed estimate; hourly Transportation Labor replaced by actual hours (rounded up to 15 min) when entered | ref §2.1 step 12, §4.1; prompt |
-| Balance due = (subtotal + tax) − deposit received (its base, not the card fee paid on it) − payments credited; paying it by card adds the fee. Example C: $156.00 cash, $162.24 by card | ref §4.2 example C, §7.1; P5-15 |
+| Balance due = (subtotal + tax) − deposit received (its base) − payments credited; a card pays exactly the balance. Example C: $156.00 | ref §4.2 example C, §7.1; FEE-0 |
 | Statuses Draft → Sent → Partially Paid → Paid, or Void (only without payments) | ref §2.2; prompt |
 | Terms Due On Receipt / Net 7 / 15 / 30 / 60 set the due date | ref §7.1 |
 | Creating the invoice marks the job Completed; paying it in full closes the job | prompt lifecycle; P5-7 |

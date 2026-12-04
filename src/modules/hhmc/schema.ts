@@ -299,6 +299,9 @@ export const hhmcQuoteLines = tenantTable(
     discountValue: integer('discount_value'),
     description: text('description'),
     sortOrder: integer('sort_order').notNull().default(0),
+    /** Set on the charges of an added move day (its truck day and labor), made from the catalog
+     *  when the day is added and removed with it. Null: an ordinary line (the first day's). */
+    jobDayId: uuid('job_day_id'),
   },
   (t) => [
     sameTenant('hhmc_quote_lines_quote_fk', t, t.quoteId, hhmcQuotes),

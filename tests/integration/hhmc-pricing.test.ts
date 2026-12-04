@@ -20,17 +20,18 @@ const FOUR = 400; // 4% in basis points
 const TWENTY = 2000;
 
 describe('pricing: worked examples (ref §4.2)', () => {
-  it('A — local, 2 movers: $709.80 total; deposit $136.50 + $5.46 = $141.96', () => {
+  it('A — local, 2 movers: $682.50 total; deposit $136.50 by card, no card fee (FEE-0)', () => {
     const lines: PriceLine[] = [
       { section: 'transportation_labor', qtyHundredths: 250, rateCents: 19500 }, // 2 Men 2.5 h × $195
       { section: 'transportation_labor', qtyHundredths: 100, rateCents: 19500 }, // 16' truck 1 day × $195
     ];
     const totals = computeTotals(lines, { serviceTaxOn: false, convenienceFeeOn: true, serviceTaxBp: FOUR, convenienceFeeBp: FOUR });
     expect(totals.subtotalCents).toBe(68250);
-    expect(totals.convenienceFeeCents).toBe(2730);
-    expect(totals.totalCents).toBe(70980);
+    // Even a quote that still has the old card fee switched on is priced without it.
+    expect(totals.convenienceFeeCents).toBe(0);
+    expect(totals.totalCents).toBe(68250);
     const deposit = computeDeposit(totals, TWENTY, { byCard: true, convenienceFeeBp: FOUR });
-    expect(deposit).toEqual({ depositCents: 13650, cardFeeCents: 546, totalDueCents: 14196 });
+    expect(deposit).toEqual({ depositCents: 13650, cardFeeCents: 0, totalDueCents: 13650 });
   });
 
   it('B — intrastate, ~283 miles: $2,313.47 + $92.54 = $2,406.01; deposit $481.20', () => {
@@ -50,19 +51,19 @@ describe('pricing: worked examples (ref §4.2)', () => {
     expect(deposit.totalDueCents).toBe(48120);
   });
 
-  it('C — invoice after the job: $202.80 − $40.56 = $162.24; then paid to $0.00', () => {
+  it('C — invoice after the job: $195.00 − $39.00 = $156.00; then paid to $0.00', () => {
     const totals = computeTotals([{ section: 'transportation_labor', qtyHundredths: 100, rateCents: 19500 }], {
       serviceTaxOn: false,
       convenienceFeeOn: true,
       serviceTaxBp: FOUR,
       convenienceFeeBp: FOUR,
     });
-    expect(totals.totalCents).toBe(20280);
-    // The deposit was 20% of $195 = $39.00, paid by card: + $1.56 = $40.56 received.
+    expect(totals.totalCents).toBe(19500);
+    // The deposit was 20% of $195 = $39.00, paid by card with no fee.
     const deposit = computeDeposit(totals, TWENTY, { byCard: true, convenienceFeeBp: FOUR });
-    expect(deposit.totalDueCents).toBe(4056);
-    expect(balanceDueCents(totals.totalCents, deposit.totalDueCents, 0)).toBe(16224);
-    expect(balanceDueCents(totals.totalCents, deposit.totalDueCents, 16224)).toBe(0);
+    expect(deposit.totalDueCents).toBe(3900);
+    expect(balanceDueCents(totals.totalCents, deposit.totalDueCents, 0)).toBe(15600);
+    expect(balanceDueCents(totals.totalCents, deposit.totalDueCents, 15600)).toBe(0);
   });
 });
 
@@ -89,8 +90,8 @@ describe('pricing: lines, sections and rounding', () => {
     expect(totals.sections.valuation).toBe(0);
     expect(totals.subtotalCents).toBe(1833);
     expect(totals.serviceTaxCents).toBe(73); // 73.32
-    expect(totals.convenienceFeeCents).toBe(76); // 4% of 1906 = 76.24
-    expect(totals.totalCents).toBe(1982);
+    expect(totals.convenienceFeeCents).toBe(0); // no card fee (FEE-0)
+    expect(totals.totalCents).toBe(1906);
   });
 
   it('rounds half-up', () => {

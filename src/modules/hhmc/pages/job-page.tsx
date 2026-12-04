@@ -176,7 +176,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               >
                 <ActionForm action={makeEstimateAction.bind(null, slug, mode, job.id)} submitLabel={liveEstimate ? 'Make new version' : 'Make estimate'}>
                   <p className="text-sm text-zinc-700">
-                    Freezes the quote as the customer&apos;s estimate, for {formatMoney(baseTotalCents(quote.totals))}{quote.options.convenienceFeeOn ? ` (${formatMoney(quote.totals.totalCents)} by card)` : ''}.
+                    Freezes the quote as the customer&apos;s estimate, for {formatMoney(baseTotalCents(quote.totals))}.
                     {liveEstimate ? ` Version ${liveEstimate.version} will be voided.` : ''} No email is sent: then press &quot;Email estimate to customer&quot; to preview and send it.
                   </p>
                   <Field label="Sent by" htmlFor="me-sender" help="The name on the estimate. The activity log still records who pressed the button.">
@@ -429,7 +429,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">{`${e.estimateNumber} v${e.version}`}</span>
                         <EstimateStatusBadge status={e.status} delivery={e.deliveryStatus} />
-                        <span className="tabular-nums">{formatMoney(baseTotalCents(e))}{e.snapshot.convenienceFeeOn ? <span className="text-xs text-zinc-500">{` (card ${formatMoney(e.totalCents)})`}</span> : null}</span>
+                        <span className="tabular-nums">{formatMoney(baseTotalCents(e))}</span>
                         <span className="text-xs text-zinc-500">
                           {[`Made${e.createdByName ? ` by ${e.createdByName}` : ''} ${formatDateTime(e.sentAt)}`, e.viewedAt ? `viewed ${formatDateTime(e.viewedAt)}` : null, e.signedAt ? `signed ${formatDateTime(e.signedAt)} by ${e.signatureName}` : null, e.expiresAt && waiting ? `expires ${formatDateTime(e.expiresAt)}` : null].filter(Boolean).join(' · ')}
                         </span>

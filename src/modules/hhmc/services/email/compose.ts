@@ -67,15 +67,15 @@ export const MERGE_FIELDS: { key: string; label: string; kinds: EmailKind[] }[] 
   { key: 'estimateTitle', label: 'Estimate title', kinds: ['estimate'] },
   { key: 'estimateNumber', label: 'Estimate number', kinds: ['estimate'] },
   { key: 'estimateTotal', label: 'Estimate total', kinds: ['estimate'] },
-  { key: 'estimateTotalByCard', label: 'Estimate total paid by credit card', kinds: ['estimate'] },
+  { key: 'estimateTotalByCard', label: 'Estimate total paid by card (same as the total: no card fee)', kinds: ['estimate'] },
   { key: 'depositDue', label: 'Deposit', kinds: ['estimate'] },
-  { key: 'depositDueByCard', label: 'Deposit paid by credit card (with the card fee)', kinds: ['estimate'] },
+  { key: 'depositDueByCard', label: 'Deposit paid by card (same as the deposit: no card fee)', kinds: ['estimate'] },
   { key: 'validUntil', label: 'Estimate valid until', kinds: ['estimate'] },
   { key: 'invoiceNumber', label: 'Invoice number', kinds: ['invoice'] },
   { key: 'invoiceTotal', label: 'Invoice total', kinds: ['invoice'] },
   { key: 'depositPaid', label: 'Deposit received', kinds: ['invoice'] },
   { key: 'balanceDue', label: 'Balance due', kinds: ['invoice'] },
-  { key: 'balanceDueByCard', label: 'Balance due paid by credit card (with the card fee)', kinds: ['invoice'] },
+  { key: 'balanceDueByCard', label: 'Balance due paid by card (same as the balance: no card fee)', kinds: ['invoice'] },
   { key: 'dueDate', label: 'Invoice due date', kinds: ['invoice'] },
 ];
 
@@ -194,15 +194,15 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
     const expired = !e.signedAt && e.expiresAt !== null && e.expiresAt.getTime() <= now.getTime();
     if (expired) throw new ValidationError('This estimate has expired: send a new version first.');
     const deposit = computeDeposit(e, snap.depositBp, { byCard: false, convenienceFeeBp: snap.convenienceFeeBp });
-    const depositByCard = computeDeposit(e, snap.depositBp, { byCard: snap.convenienceFeeOn, convenienceFeeBp: snap.convenienceFeeBp });
     const values = {
       ...common(s.ctx, customer, job),
       estimateTitle: snap.title,
       estimateNumber: e.estimateNumber,
       estimateTotal: formatMoney(baseTotalCents(e)),
-      estimateTotalByCard: formatMoney(e.totalCents),
+      // No card fee (FEE-0): the "by card" fields older templates use are the same amounts.
+      estimateTotalByCard: formatMoney(baseTotalCents(e)),
       depositDue: formatMoney(deposit.depositCents),
-      depositDueByCard: formatMoney(depositByCard.totalDueCents),
+      depositDueByCard: formatMoney(deposit.depositCents),
       validUntil: e.expiresAt ? formatDateTime(e.expiresAt) : '',
       link,
     };
@@ -237,11 +237,7 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
               { label: 'Subtotal', value: formatMoney(e.subtotalCents) },
               ...(snap.serviceTaxOn ? [{ label: `Service tax ${pct(snap.serviceTaxBp)}`, value: formatMoney(e.serviceTaxCents) }] : []),
               { label: 'Total', value: formatMoney(e.subtotalCents + e.serviceTaxCents), strong: true },
-              ...(snap.convenienceFeeOn ? [{ label: `If paid by credit card (+${pct(snap.convenienceFeeBp)} card fee; debit cards: no fee)`, value: formatMoney(e.totalCents), muted: true }] : []),
               { label: `Deposit to hold your date (${pct(snap.depositBp)})`, value: formatMoney(deposit.depositCents) },
-              ...(snap.convenienceFeeOn && depositByCard.cardFeeCents > 0
-                ? [{ label: `Deposit by credit card (+${pct(snap.convenienceFeeBp)} card fee)`, value: formatMoney(depositByCard.totalDueCents), muted: true }]
-                : []),
               ...(e.depositPaidCents > 0 ? [{ label: 'Deposit paid', value: `-${formatMoney(e.depositPaidCents)}` }] : []),
               ...(e.depositPaidCents > 0
                 ? [{ label: 'Balance after deposit (invoiced after the move)', value: formatMoney(Math.max(e.subtotalCents + e.serviceTaxCents - e.depositPaidCents, 0)), strong: true }]
@@ -339,9 +335,6 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
                 { label: 'Deposit received', value: `-${formatMoney(invoice.depositReceivedCents)}` },
                 { label: 'Payments received', value: `-${formatMoney(invoice.paidCents)}` },
                 { label: 'Balance due', value: formatMoney(balance), strong: true },
-                ...(invoice.convenienceFeeOn && balance > 0
-                  ? [{ label: `If paid by credit card (+${pct(invoice.convenienceFeeBp)} card fee; debit cards: no fee)`, value: formatMoney(cardBalanceOf(invoice)), muted: true }]
-                  : []),
                 ...(invoice.refundedCents > 0 ? [{ label: 'Refunded to you', value: formatMoney(invoice.refundedCents), muted: true }] : []),
               ],
               payments: paid.map(

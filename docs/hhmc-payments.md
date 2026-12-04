@@ -58,14 +58,11 @@ Authorize.net website) are ignored by the console.
 
 ## Card fee
 
-- Setting: **Settings › Business settings › Credit card fee (%)** (4 by default).
-- Added to **credit** cards only. Authorize.net does not say whether a card is credit or debit, so
-  the customer chooses on the page; the choice is stored with the payment and the card.
-- Shown before paying, on the receipt and on the invoice.
-- **Legal risk, before going live:** NYSDOT's 27 Feb 2024 policy treats credit-card surcharges in
-  New York movers' tariffs as not allowed, and NY General Business Law §518 limits any card
-  surcharge. See `docs/legal/esignature-compliance.md`. A lawyer must confirm before real customers
-  pay the fee; the setting can be turned off at any time.
+None (DECISIONS FEE-0, NYSDOT Case 30181). A card is charged exactly the amount due. The page still
+asks credit or debit and stores the answer with the payment, but it changes nothing. Payments taken
+before December 2026 keep their recorded fee (`payments.fee_cents`), shown on their receipts as it
+was charged; open estimates and invoices that carried the fee were re-priced by migration 0027 (log:
+`hhmc_card_fee_removal_log`).
 
 ## Webhook and daily check
 
@@ -122,7 +119,7 @@ Code: `src/core/payments/authorizenet-api.ts` (keys, the one request function),
 
 ## Going live (needs the CTO's written approval)
 
-1. The lawyer's answers in `docs/legal/esignature-compliance.md`, the card fee first.
+1. The lawyer's answers in `docs/legal/esignature-compliance.md` (the card fee is gone: FEE-0).
 2. Generate live keys in the real account (Movegistics uses the same account: generating a new
    Transaction Key can stop Movegistics until it gets the new key; coordinate first, or create a
    separate API user if the account allows it).

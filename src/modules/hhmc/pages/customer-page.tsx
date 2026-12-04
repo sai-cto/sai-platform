@@ -58,9 +58,6 @@ function Prices({ e }: { e: typeof hhmcEstimates.$inferSelect }) {
       <div className="flex justify-between border-t border-zinc-200 pt-1"><dt>Subtotal</dt><dd>{formatMoney(e.subtotalCents)}</dd></div>
       {s.serviceTaxOn ? <div className="flex justify-between"><dt>{`Service tax ${pct(s.serviceTaxBp)}`}</dt><dd>{formatMoney(e.serviceTaxCents)}</dd></div> : null}
       <div className="flex justify-between text-base font-semibold"><dt>Total</dt><dd>{formatMoney(baseTotalCents(e))}</dd></div>
-      {s.convenienceFeeOn ? (
-        <div className="flex justify-between text-zinc-700"><dt>{`If you pay by credit card (+${pct(s.convenienceFeeBp)} card fee; debit cards: no fee)`}</dt><dd>{formatMoney(e.totalCents)}</dd></div>
-      ) : null}
     </dl>
   );
 }
@@ -160,18 +157,8 @@ async function EstimateReview({ ctx, basePath }: PortalPageProps) {
             </div>
             <div className="text-right">
               <dt className="text-xs font-medium tracking-wide text-zinc-500 uppercase">Due today</dt>
-              {s.convenienceFeeOn && deposit.cardFeeCents > 0 && mode === 'mock' ? (
-                <>
-                  {/* Only one way to pay here (a card, fee included): the headline is what the button charges. */}
-                  <dd className="mt-0.5 text-2xl leading-tight font-bold text-zinc-900 tabular-nums" data-testid="summary-due-today">{formatMoney(deposit.totalDueCents)}</dd>
-                  <dd className="text-xs text-zinc-600">{`deposit ${formatMoney(deposit.depositCents)} + card fee ${formatMoney(deposit.cardFeeCents)}`}</dd>
-                </>
-              ) : (
-                <>
-                  <dd className="mt-0.5 text-2xl leading-tight font-bold text-zinc-900 tabular-nums" data-testid="summary-due-today">{formatMoney(deposit.depositCents)}</dd>
-                  <dd className="text-xs text-zinc-600">{s.convenienceFeeOn && deposit.cardFeeCents > 0 ? `deposit by debit card · ${formatMoney(deposit.totalDueCents)} by credit card` : 'deposit'}</dd>
-                </>
-              )}
+              <dd className="mt-0.5 text-2xl leading-tight font-bold text-zinc-900 tabular-nums" data-testid="summary-due-today">{formatMoney(deposit.depositCents)}</dd>
+              <dd className="text-xs text-zinc-600">deposit</dd>
             </div>
           </dl>
           <p className="mt-3 text-sm text-zinc-700">{`Estimated total ${formatMoney(baseTotalCents(e))}. The rest is invoiced after your move, from the hours actually worked.`}</p>
@@ -214,7 +201,7 @@ async function EstimateReview({ ctx, basePath }: PortalPageProps) {
           </table>
         </div>
         <div className="mt-3 sm:ml-auto sm:max-w-sm"><Prices e={e} /></div>
-        <p className="mt-3 text-xs text-zinc-600">{`${signed && paid ? 'Deposit (paid)' : 'Deposit due now'}: ${pct(s.depositBp)} = ${formatMoney(deposit.depositCents)}${s.convenienceFeeOn ? ` (+ ${pct(s.convenienceFeeBp)} card fee ${formatMoney(deposit.cardFeeCents)} = ${formatMoney(deposit.totalDueCents)} by credit card; no fee by debit card)` : ''}. The rest is invoiced after your move.`}</p>
+        <p className="mt-3 text-xs text-zinc-600">{`${signed && paid ? 'Deposit (paid)' : 'Deposit due now'}: ${pct(s.depositBp)} = ${formatMoney(deposit.depositCents)}. The rest is invoiced after your move.`}</p>
         {s.scopeOfWork?.trim() ? (
           <>
             <h2 className="mt-5 text-sm font-semibold">Scope of work</h2>
@@ -246,12 +233,12 @@ async function EstimateReview({ ctx, basePath }: PortalPageProps) {
             kind="deposit"
             debitTotalCents={deposit.depositCents}
             creditTotalCents={deposit.totalDueCents}
-            feeLabel={deposit.cardFeeCents > 0 ? `+${pct(s.convenienceFeeBp)} card fee ${formatMoney(deposit.cardFeeCents)}` : null}
+            feeLabel={null}
             billing={{ ...splitName(s.customerName), address: origin[0] ?? '', city: origin.length > 2 ? origin[origin.length - 2] : '', state: stateZip?.[1] ?? '', zip: stateZip?.[2] ?? '' }}
             savedCard={null}
             brandColor={brand.color}
           />
-          <p className="mt-3 text-xs text-zinc-500">{`The deposit is ${settings.depositPercent}% of the price before any card fee. Once it is paid we reserve your crew and truck, and this page shows whether your date is booked.`}</p>
+          <p className="mt-3 text-xs text-zinc-500">{`The deposit is ${settings.depositPercent}% of the price. Once it is paid we reserve your crew and truck, and this page shows whether your date is booked.`}</p>
         </Card>
         </div>
       )}
@@ -329,9 +316,6 @@ async function InvoicePay({ ctx, basePath }: PortalPageProps) {
           <div className="flex justify-between"><dt>Deposit received</dt><dd>{`− ${formatMoney(invoice.depositReceivedCents)}`}</dd></div>
           <div className="flex justify-between"><dt>Payments received</dt><dd>{`− ${formatMoney(invoice.paidCents)}`}</dd></div>
           <div className="flex justify-between text-base font-semibold"><dt>Balance due</dt><dd>{formatMoney(Math.max(balance, 0))}</dd></div>
-          {invoice.convenienceFeeOn && balance > 0 ? (
-            <div className="flex justify-between text-zinc-700"><dt>{`Paid by credit card (+${pctOf(invoice.convenienceFeeBp)} card fee; debit cards: no fee)`}</dt><dd>{formatMoney(byCard)}</dd></div>
-          ) : null}
           {invoice.refundedCents > 0 ? <div className="flex justify-between text-zinc-700"><dt>Refunded to you</dt><dd>{formatMoney(invoice.refundedCents)}</dd></div> : null}
         </dl>
         <Receipt lines={receipt} />
@@ -350,7 +334,7 @@ async function InvoicePay({ ctx, basePath }: PortalPageProps) {
             kind="invoice"
             debitTotalCents={balance}
             creditTotalCents={byCard}
-            feeLabel={byCard > balance ? `+${pctOf(invoice.convenienceFeeBp)} card fee ${formatMoney(byCard - balance)}` : null}
+            feeLabel={null}
             billing={{ firstName: '', lastName: '', address: '', city: '', state: '', zip: '' }}
             savedCard={saved ? { label: saved.card, totalCents: saved.totalCents } : null}
             brandColor={brand.color}

@@ -119,7 +119,7 @@ async function knownMove(ctx: BusinessContext) {
   });
   const men = catalog.find((c) => c.name === '2 Men')!;
   await addQuoteLine(ctx, job.id, { section: 'transportation_labor', catalogItemId: men.id, qty: '2.5' });
-  await setQuoteOptions(ctx, job.id, { serviceTaxOn: false, convenienceFeeOn: true });
+  await setQuoteOptions(ctx, job.id, { serviceTaxOn: false });
   const estimate = await sendEstimate(ctx, job.id);
   const customer = await buildLinkContext((await customerLinkFor(ctx, estimate.id)).split('/l/')[1]);
   await openEstimateByLink(customer);
@@ -206,9 +206,9 @@ describe('dashboard: every number opens the records behind it', () => {
     // Due on receipt today: open, not yet past due.
     expect(lists.past_due.rows.some((r) => r.id === move.invoice.id)).toBe(false);
 
-    // Collected: what the customer paid, card fee included.
+    // Collected: what the customer paid (a card pays exactly the deposit: no card fee).
     const payments = lists.collected.rows.filter((r) => r.jobId === move.job.id);
-    expect(payments.map((r) => r.amountCents).sort((a, b) => a! - b!)).toEqual([10000, 14196]);
+    expect(payments.map((r) => r.amountCents).sort((a, b) => a! - b!)).toEqual([10000, 13650]);
     expect(payments.find((r) => r.id === move.cashPayment.id)).toMatchObject({ href: { kind: 'invoice', id: move.invoice.id }, status: { kind: 'payment', label: 'Cash' } });
     expect(payments.find((r) => r.id === move.depositPayment.id)).toMatchObject({ href: { kind: 'job', id: move.job.id } });
 

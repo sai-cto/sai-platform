@@ -497,3 +497,10 @@ No new dependencies.
 | ANET-11 | **Our link to each transaction is a reference in its description** (`[ref <22 characters>]`), pointing at `payment_references` (written before the charge, on its own connection so it survives a failed request). Merchant-defined fields are still sent. | Found against the real sandbox: Authorize.net returns merchant-defined fields only in its immediate answer, never in transaction details, so the webhook, the lost-answer check and reconciliation could not tell our payments apart. |
 
 No new dependencies (one removed: `stripe`).
+
+## No card fee (4 Dec 2026)
+
+| # | Decision | Why |
+|---|---|---|
+| FEE-0 | **No credit-card fee, anywhere.** A card is charged exactly the amount due (deposit, invoice balance, staff card payment). The fee is removed from checkout, estimates, invoices, receipts, PDFs, emails and settings (`convenienceFeePercent` and `cardFeeOnByDefault` are gone). Supersedes P5-6, H4's fee half, P5-15 and ANET-10; ANET-4's credit/debit choice is still recorded but changes nothing. Migration 0027 re-prices unsigned estimates (draft, sent, viewed, no deposit) and unpaid invoices (draft, sent, partially paid, where money received does not exceed the new total), copying every old value into `hhmc_card_fee_removal_log` first. Signed estimates, paid invoices and payments are never changed: the columns that held the fee stay, so history reads as it was, and a person decides any refund. | The CTO's instruction, citing NYSDOT Case 30181. |
+

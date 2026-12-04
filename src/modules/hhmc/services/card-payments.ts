@@ -6,12 +6,11 @@
  * - The customer types their card ONLY into Authorize.net's hosted form (Accept.js). We never see
  *   the number or the security code; we get a one-time token, charge it, and save the card as an
  *   Authorize.net customer profile. Authorize.net does not say whether a card is credit or debit,
- *   so the customer says so on the page (the card fee is for credit cards only).
+ *   so the customer says so on the page (kept on the payment and the saved card for the records).
  * - Signing the estimate and paying the deposit (20% of the estimate) is one step on the
  *   customer's page. Paying it saves the card and CONFIRMS the move: it goes on the calendar.
- * - The card fee (Settings › "Card convenience fee", 4%) is added to CREDIT card payments only,
- *   and only when the estimate or invoice has the fee switched on. The customer sees the fee and
- *   the total before they pay.
+ * - No card fee (Dec 2026, DECISIONS FEE-0): a card is charged exactly the amount due. NYSDOT no
+ *   longer allows movers' card surcharges. Payments taken earlier with a fee keep it on record.
  * - After the move a manager charges the saved card for the invoice balance. A decline keeps
  *   the invoice open; the manager is told and can send the payment link instead.
  * - A manager can refund a payment in full or in part, with a reason. Before the day's batch
@@ -71,7 +70,7 @@ import { loadCustomer, loadEstimate, loadInvoice, loadJob, money, personName, PU
 import { applyDeposit, depositJob, estimateForDeposit } from './estimates';
 import { assertInvoiceOpen, balanceOf, creditInvoice } from './invoices';
 import { depositsReceived, moveStage } from './jobs';
-import { balanceDueCents, baseTotalCents, cardFeeOnPayment, mulDivRound, parseMoney } from './pricing';
+import { balanceDueCents, baseTotalCents, mulDivRound, parseMoney } from './pricing';
 import { anetProfileFor, brandLabel, cardLabel, cardOnFile, merchantCustomerId, saveCard } from './saved-cards';
 
 /** How card payments work here: Authorize.net's hosted form, the test-card choice (no processor), or not at all. */
@@ -112,9 +111,15 @@ export function parseFunding(value: unknown): CardFunding {
 
 type FeeRule = { convenienceFeeOn: boolean; convenienceFeeBp: number };
 
-/** The card fee on `baseCents`: only when the fee is on, and only for a credit card. */
+/**
+ * The card fee on a payment: always 0 (FEE-0). An older estimate or invoice may still say its fee
+ * was on; it is not charged any more.
+ */
 export function cardFeeFor(baseCents: number, rule: FeeRule, funding: CardFunding): number {
-  return rule.convenienceFeeOn && funding === 'credit' ? cardFeeOnPayment(baseCents, rule.convenienceFeeBp) : 0;
+  void baseCents;
+  void rule;
+  void funding;
+  return 0;
 }
 
 const ATTEMPT_KEY = /^[A-Za-z0-9_-]{8,80}$/;

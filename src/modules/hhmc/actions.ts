@@ -368,7 +368,7 @@ export async function removeQuoteLineAction(slug: string, mode: string, jobId: s
 
 export async function quoteOptionsAction(slug: string, mode: string, jobId: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
-    await setQuoteOptions(ctx, jobId, { serviceTaxOn: ticked(form, 'serviceTaxOn'), convenienceFeeOn: ticked(form, 'convenienceFeeOn') });
+    await setQuoteOptions(ctx, jobId, { serviceTaxOn: ticked(form, 'serviceTaxOn') });
     return 'Saved.';
   });
 }
@@ -508,7 +508,6 @@ export async function invoiceOptionsAction(slug: string, mode: string, id: strin
       terms: text(form, 'terms'),
       invoiceDate: text(form, 'invoiceDate'),
       serviceTaxOn: ticked(form, 'serviceTaxOn'),
-      convenienceFeeOn: ticked(form, 'convenienceFeeOn'),
       remarks: text(form, 'remarks'),
     });
     return 'Saved.';

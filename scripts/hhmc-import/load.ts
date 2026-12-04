@@ -417,7 +417,7 @@ export async function loadIntoHhmc(batch: Batch, n: Normalized): Promise<{ stats
       arrivalWindow: null, serviceType: job.serviceType, jobType: job.jobType, crewSize: 2, trucks: 1, scopeOfWork: null,
       lines: [{ section: 'transportation_labor', name: 'Movegistics estimate total (line items were not in the export)', unit: 'each', qtyHundredths: 100, rateCents: total, discountType: null, discountValue: null, totalCents: total, description: null }],
       sections: { ...Object.fromEntries(SECTION_KEYS.map((k) => [k, 0])), transportation_labor: total } as Record<SectionKey, number>,
-      serviceTaxOn: false, convenienceFeeOn: false, serviceTaxBp: bp(settings.serviceTaxPercent), convenienceFeeBp: bp(settings.convenienceFeePercent), depositBp,
+      serviceTaxOn: false, convenienceFeeOn: false, serviceTaxBp: bp(settings.serviceTaxPercent), convenienceFeeBp: 0, depositBp,
       termsTitle: 'Terms & Conditions (as sent from Movegistics)', termsBody: '', valuation: 'Basic Coverage: $0.60 per pound per article.',
     };
     const live = e.status === 'sent' || e.status === 'viewed' || e.status === 'signed';
@@ -457,7 +457,7 @@ export async function loadIntoHhmc(batch: Batch, n: Normalized): Promise<{ stats
       invoiceEntity,
       {
         invoiceNumber: i.sid, jobId, customerId: customerId(i.contactSid), status: i.status, terms: 'due_on_receipt', invoiceDate: i.invoiceDate, dueDate: i.dueDate,
-        poNumber: i.poNumber, serviceTaxOn: false, convenienceFeeOn: false, serviceTaxBp: bp(settings.serviceTaxPercent), convenienceFeeBp: bp(settings.convenienceFeePercent),
+        poNumber: i.poNumber, serviceTaxOn: false, convenienceFeeOn: false, serviceTaxBp: bp(settings.serviceTaxPercent), convenienceFeeBp: 0,
         subtotalCents: i.amountCents, serviceTaxCents: 0, convenienceFeeCents: 0, totalCents: i.amountCents, depositReceivedCents: i.depositCreditCents, paidCents: paid,
         sentAt: i.status === 'draft' ? null : at(i.invoiceDate), paidAt: i.status === 'paid' ? at(i.invoiceDate) : null,
         remarks: `Imported from Movegistics (made by ${i.ownerName ?? 'unknown'}). Balance as Movegistics showed it on import.`,

@@ -62,8 +62,9 @@ describe('recording payments', () => {
     const last = await pay('card', balance - 3 * quarter);
     expect(last.ok && last.invoice.status).toBe('paid');
     for (const r of [...results, last]) expect(r.ok && r.payment.provider).toBe('manual');
-    // Only card pays the card fee (the invoice has it on), as before.
-    expect(last.ok && last.payment.amountCents).toBeGreaterThan(balance - 3 * quarter);
+    // A card pays exactly what is owed: no card fee (FEE-0).
+    expect(last.ok && last.payment.amountCents).toBe(balance - 3 * quarter);
+    expect(last.ok && last.payment.feeCents).toBe(0);
   });
 
   it('recording never reaches a processor, even when one is configured and the token would be declined', async () => {

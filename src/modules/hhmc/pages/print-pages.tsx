@@ -147,7 +147,6 @@ function EstimateBody({ snap, money, customer, extra, signature }: { snap: Snaps
           ['Subtotal', formatMoney(money.subtotalCents)],
           ...(snap.serviceTaxOn ? ([[`Service tax ${pct(snap.serviceTaxBp)}`, formatMoney(money.serviceTaxCents)]] as [string, string][]) : []),
           ['Total', formatMoney(money.subtotalCents + money.serviceTaxCents), true],
-          ...(snap.convenienceFeeOn ? ([[`If paid by credit card (+${pct(snap.convenienceFeeBp)}; debit: no fee)`, formatMoney(money.totalCents)]] as [string, string][]) : []),
           [`Deposit (${pct(snap.depositBp)})`, formatMoney(money.depositCents)],
         ]}
       />

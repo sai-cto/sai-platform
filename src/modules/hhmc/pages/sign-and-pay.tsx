@@ -8,8 +8,8 @@
  * Authorize.net). The number and security code go from the customer's browser straight to
  * Authorize.net and never touch this page's code or our server: we get a one-time token back.
  *
- * Authorize.net does not tell us whether a card is credit or debit, so the customer chooses; the
- * card fee (credit cards only) and the exact total are on the button before they press it.
+ * Authorize.net does not tell us whether a card is credit or debit, so the customer says which (kept
+ * for the records). There is no card fee (FEE-0): the exact total is on the button.
  */
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -31,7 +31,7 @@ export type CardFormProps = {
   /** Present while the estimate still has to be signed. */
   sign: SignPart | null;
   kind: 'deposit' | 'invoice';
-  /** What is paid by debit card (no fee) and by credit card (with the fee, when it is on). */
+  /** What is paid by card: the same for credit and debit (no card fee, FEE-0). */
   debitTotalCents: number;
   creditTotalCents: number;
   feeLabel: string | null;
@@ -287,7 +287,7 @@ export function SignAndPay(p: CardFormProps) {
                 </label>
                 <label className="flex min-h-11 items-center gap-3 rounded-md border border-zinc-200 px-3">
                   <input type="radio" name={`${id}-funding`} className="size-5" checked={funding === 'debit'} onChange={() => setFunding('debit')} data-testid="funding-debit" />
-                  <span className="flex-1">Debit or prepaid card (no fee)</span>
+                  <span className="flex-1">Debit or prepaid card</span>
                   <span className="tabular-nums font-medium">{formatMoney(p.debitTotalCents)}</span>
                 </label>
               </fieldset>

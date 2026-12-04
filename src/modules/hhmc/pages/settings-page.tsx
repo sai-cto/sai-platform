@@ -3,7 +3,7 @@
  * mixed up it's almost impossible to remember where everything is"; "Automations and tags are
  * all separate"). Areas: Line items (by cost category), Discounts, Automatic emails ("When X →
  * send Y", with the email text right there; no tags), Documents and branding, Trucks.
- * The numbers (deposit %, tax %, card fee %, long-distance miles, Cornellian $/hr, branding)
+ * The numbers (deposit %, tax %, long-distance miles, Cornellian $/hr, branding)
  * are module settings in Business settings (an area of this Settings since the managers' feedback round 1).
  */
 import { MERGE_FIELDS, TEMPLATE_KEYS } from '../services/email/compose';
@@ -295,7 +295,7 @@ export async function SettingsPage({ ctx, searchParams, basePath }: PortalPagePr
                 ))}
             </ul>
           </Card>
-          <p className="text-sm text-zinc-600">{`Deposit ${settings.depositPercent}% · service tax ${settings.serviceTaxPercent}% · card fee ${settings.convenienceFeePercent}% · ${settings.roundingMinutes}-minute billing · estimates expire after ${settings.estimateExpiryDays} days.`} Changed in {consoleSettings}.</p>
+          <p className="text-sm text-zinc-600">{`Deposit ${settings.depositPercent}% · service tax ${settings.serviceTaxPercent}% · ${settings.roundingMinutes}-minute billing · estimates expire after ${settings.estimateExpiryDays} days.`} Changed in {consoleSettings}.</p>
         </div>
       ) : null}
 

@@ -22,7 +22,7 @@ import {
 import { CORE, P } from '../permissions';
 import { INVOICE_STATUS_LABELS, isPastDue, localDate, TERMS_LABELS } from '../rules';
 import { INVOICE_TERMS } from '../schema';
-import { balanceOf, cardBalanceOf, INVOICES_PAGE_SIZE, listInvoices } from '../services/invoices';
+import { balanceOf, INVOICES_PAGE_SIZE, listInvoices } from '../services/invoices';
 import { invoiceQuery } from '../services/list-params';
 import { ExportButton } from './export-button';
 import { baseTotalCents, formatQty, lineTotalCents, SECTIONS, sectionLabel } from '../services/pricing';
@@ -162,7 +162,6 @@ export async function InvoicePage({ ctx, params, basePath }: PortalPageProps) {
                     <Field label="Remarks" htmlFor="io-remarks"><input id="io-remarks" name="remarks" defaultValue={invoice.remarks ?? ''} className={inputClass} /></Field>
                   </div>
                   <Check name="serviceTaxOn" label={`Service tax ${pct(invoice.serviceTaxBp)}`} defaultChecked={invoice.serviceTaxOn} />
-                  <Check name="convenienceFeeOn" label={`Card convenience fee ${pct(invoice.convenienceFeeBp)} on card payments`} defaultChecked={invoice.convenienceFeeOn} />
                 </ActionForm>
               </Disclosure>
             ) : null}
@@ -223,9 +222,6 @@ export async function InvoicePage({ ctx, params, basePath }: PortalPageProps) {
               <div className="flex justify-between"><dt>Deposit received</dt><dd>{`− ${formatMoney(invoice.depositReceivedCents)}`}</dd></div>
               <div className="flex justify-between"><dt>Payments</dt><dd>{`− ${formatMoney(invoice.paidCents)}`}</dd></div>
               <div className="flex justify-between border-t border-zinc-200 pt-1 font-semibold"><dt>Balance due</dt><dd data-testid="balance-due">{formatMoney(Math.max(balance, 0))}</dd></div>
-              {invoice.convenienceFeeOn && balance > 0 ? (
-                <div className="flex justify-between text-zinc-700"><dt>{`Paid by credit card (+${pct(invoice.convenienceFeeBp)} card fee; debit: no fee)`}</dt><dd data-testid="balance-due-card">{formatMoney(cardBalanceOf(invoice))}</dd></div>
-              ) : null}
               {invoice.refundedCents > 0 ? <div className="flex justify-between text-amber-800"><dt>Refunded to the customer</dt><dd data-testid="invoice-refunded">{formatMoney(invoice.refundedCents)}</dd></div> : null}
             </dl>
           </Card>
@@ -242,7 +238,7 @@ export async function InvoicePage({ ctx, params, basePath }: PortalPageProps) {
             <Card title="Receive a payment" description="Cash, check or a card taken in Shopify: recorded only, nothing is charged.">
               <ActionForm action={invoicePaymentAction.bind(null, slug, mode, invoice.id)} submitLabel="Record payment">
                 <AttemptKey />
-                <Field label="Amount credited ($)" htmlFor="ip-amount" help={invoice.convenienceFeeOn ? `Card (Shopify): this plus the ${pct(invoice.convenienceFeeBp)} card fee is recorded.` : undefined}><input id="ip-amount" name="amount" inputMode="decimal" defaultValue={(balance / 100).toFixed(2)} className={inputClass} /></Field>
+                <Field label="Amount credited ($)" htmlFor="ip-amount"><input id="ip-amount" name="amount" inputMode="decimal" defaultValue={(balance / 100).toFixed(2)} className={inputClass} /></Field>
                 <ManualPaymentFields id="ip" today={localDate(new Date(), ctx.business.timeZone)} />
               </ActionForm>
             </Card>

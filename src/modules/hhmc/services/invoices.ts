@@ -65,7 +65,7 @@ export function balanceOf(invoice: Money) {
   return balanceDueCents(baseTotalCents(invoice), invoice.depositReceivedCents, invoice.paidCents);
 }
 
-/** What paying the whole balance by card costs (balance + card fee when the fee is on). */
+/** What paying the whole balance by card costs: exactly the balance (no card fee, FEE-0). */
 export function cardBalanceOf(invoice: Money) {
   return cardChargeCents(Math.max(balanceOf(invoice), 0), invoice);
 }
@@ -139,9 +139,10 @@ export async function createInvoice(
       dueDate: dueDateFor(invoiceDate, terms),
       poNumber: job.poNumber,
       serviceTaxOn: estimate.snapshot.serviceTaxOn,
-      convenienceFeeOn: estimate.snapshot.convenienceFeeOn,
+      // No card fee (FEE-0), even when an older signed estimate had one.
+      convenienceFeeOn: false,
       serviceTaxBp: estimate.snapshot.serviceTaxBp,
-      convenienceFeeBp: estimate.snapshot.convenienceFeeBp,
+      convenienceFeeBp: 0,
       // The deposit's base amount: the card fee paid on it was a fee, not a credit (H4).
       depositReceivedCents: estimate.depositPaidCents > 0 ? estimate.depositCents : 0,
     });
@@ -288,7 +289,7 @@ export async function removeInvoiceLine(ctx: BusinessContext, invoiceId: string,
 export async function updateInvoiceOptions(
   ctx: BusinessContext,
   invoiceId: string,
-  input: { terms: string; serviceTaxOn: boolean; convenienceFeeOn: boolean; invoiceDate?: string; remarks?: string },
+  input: { terms: string; serviceTaxOn: boolean; invoiceDate?: string; remarks?: string },
 ) {
   if (!(INVOICE_TERMS as readonly string[]).includes(input.terms)) throw new ValidationError('Choose the terms.');
   if (input.invoiceDate && !isDateText(input.invoiceDate)) throw new ValidationError('Enter the invoice date as a date.');
@@ -301,7 +302,8 @@ export async function updateInvoiceOptions(
       invoiceDate,
       dueDate: dueDateFor(invoiceDate, terms),
       serviceTaxOn: input.serviceTaxOn,
-      convenienceFeeOn: input.convenienceFeeOn,
+      // No card fee (FEE-0): saving a draft's options turns an old fee off.
+      convenienceFeeOn: false,
       remarks: input.remarks?.trim().slice(0, 2000) || null,
     });
     return recalculate(s, updated);

@@ -200,7 +200,7 @@ export const quoteEntity: EntityDef<typeof hhmcQuotes> = {
   titleOf: () => 'quote',
   listColumns: [
     { key: 'serviceTaxOn', label: 'Service tax', format: 'boolean' },
-    { key: 'convenienceFeeOn', label: 'Card fee', format: 'boolean' },
+    { key: 'convenienceFeeOn', label: 'Card fee (before Dec 2026)', format: 'boolean' },
     { key: 'updatedAt', label: 'Changed', format: 'datetime' },
   ],
   searchColumns: [],

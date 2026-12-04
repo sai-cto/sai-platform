@@ -141,7 +141,6 @@ export async function ChargeBalance({ ctx, invoice, payments: rows }: { ctx: Bus
           confirmBody={
             <dl className="space-y-1 tabular-nums">
               <div className="flex justify-between gap-3"><dt>{`Balance of ${invoice.invoiceNumber} (invoice less deposit and payments)`}</dt><dd>{formatMoney(quote.baseCents)}</dd></div>
-              <div className="flex justify-between gap-3"><dt>{quote.feeCents > 0 ? `Credit card fee (${quote.feePercent}%)` : quote.funding === 'debit' ? 'Card fee (debit card: none)' : 'Card fee'}</dt><dd>{formatMoney(quote.feeCents)}</dd></div>
               <div className="flex justify-between gap-3 border-t border-zinc-200 pt-1 font-semibold text-zinc-900"><dt>{`Charged to ${quote.card}`}</dt><dd>{formatMoney(quote.totalCents)}</dd></div>
               <p className="pt-1 text-xs">{`The customer is charged now${receipt ? ' and gets a receipt by email' : '. No receipt email goes out automatically (Settings): send one from Emails if they want it'}. If the card is declined, the invoice stays open and you can send the payment link.`}</p>
             </dl>

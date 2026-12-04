@@ -1,6 +1,6 @@
 /**
  * HHMC settings: the numbers a manager may need to change without a developer (Settings tab).
- * Sources: ref §4.2 (deposit, 4% charges), §4.1 (15-minute rounding), §4.3 (30-day expiry),
+ * Sources: ref §4.2 (deposit; no card fee since Dec 2026, DECISIONS FEE-0), §4.1 (15-minute rounding), §4.3 (30-day expiry),
  * §3.12 (capacity), §4.3 (calendar defaults). Percentages are stored as plain numbers (4 = 4%).
  */
 import { z } from 'zod';
@@ -11,9 +11,7 @@ import type { BusinessContext } from '@/core/tenancy/context';
 export const settingsSchema = z.object({
   depositPercent: z.number().min(0).max(100),
   serviceTaxPercent: z.number().min(0).max(100),
-  convenienceFeePercent: z.number().min(0).max(100),
   serviceTaxOnByDefault: z.boolean(),
-  cardFeeOnByDefault: z.boolean(),
   autoSendDueEmails: z.boolean(),
   automaticCustomerEmails: z.boolean(),
   liveCustomerEmails: z.boolean(),
@@ -43,11 +41,9 @@ export type HhmcSettings = z.infer<typeof settingsSchema>;
 export const settingsDefaults: HhmcSettings = {
   depositPercent: 20,
   serviceTaxPercent: 4,
-  convenienceFeePercent: 4,
-  // H4 (NEEDS JAI REVIEW): until a manager confirms what the 4% is, new quotes charge no
-  // service tax, and the card fee applies only to payments made by card.
+  // H4 (NEEDS JAI REVIEW): until a manager confirms HHMC charges service tax, new quotes have none.
+  // No card fee setting (FEE-0): a card pays exactly what is owed.
   serviceTaxOnByDefault: false,
-  cardFeeOnByDefault: true,
   // Off until someone decides automatic emails should go out on a schedule (P5-15).
   autoSendDueEmails: false,
   // NO automatic customer emails (managers, Nov 2026): the only email a customer gets is one a
@@ -80,11 +76,9 @@ export const settingsDefaults: HhmcSettings = {
 
 // prettier-ignore
 export const settingsFields: SettingField[] = [
-  { key: 'depositPercent', label: 'Deposit (%)', type: 'number', help: 'Of subtotal + service tax. Paid by credit card, the card fee is added on top.' },
+  { key: 'depositPercent', label: 'Deposit (%)', type: 'number', help: 'Of subtotal + service tax. A card is charged exactly this amount (no card fee).' },
   { key: 'serviceTaxPercent', label: 'Service tax (%)', type: 'number', help: 'Applied when "Service tax" is ticked on a quote or invoice.' },
-  { key: 'convenienceFeePercent', label: 'Credit card fee (%)', type: 'number', help: 'Added to payments made with a CREDIT card, so the business does not absorb the card company\'s charge. Debit cards, cash and checks never pay it. Applies to estimates sent from now on; the customer sees the fee and the total before paying.' },
   { key: 'serviceTaxOnByDefault', label: 'New quotes include service tax', type: 'boolean', help: 'Off until a manager confirms HHMC charges service tax (DECISIONS H4).' },
-  { key: 'cardFeeOnByDefault', label: 'New quotes add the card fee to card payments', type: 'boolean', help: 'The fee is only ever added when the customer pays by card. Cash and check never pay it.' },
   { key: 'autoSendDueEmails', label: 'Send due automatic emails on a schedule', type: 'boolean', help: 'The hosting scheduler runs every 15 minutes. Off: due emails go out only when the tech team presses "Run due emails".' },
   { key: 'liveCustomerEmails', label: 'Email customers from Live', type: 'boolean', help: 'On: managers can send estimate and invoice emails to real customers from hiredhands@studentagencies.com (after a preview and a confirm). Off: Send is refused in Live. Test mode always sends, and only to the test inbox.' },
   { key: 'automaticCustomerEmails', label: 'Automatic customer emails (drip, reminders, receipts)', type: 'boolean', help: 'Off (recommended): no email ever goes to a customer by itself; only a manager pressing Send emails them. On: the automation rules queue emails again (estimate drip, booking, receipts, past due …).' },

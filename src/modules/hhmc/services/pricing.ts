@@ -6,10 +6,10 @@
  *   section   = Σ lines                             (7 sections, ref §3.4)
  *   subtotal  = Σ sections
  *   tax       = round(subtotal × service tax %)      only if on
- *   fee       = round((subtotal + tax) × card fee %) only if on
- *   total     = subtotal + tax + fee
- *   deposit   = round(deposit % × (subtotal + tax)); paid by card: + round(deposit × card fee %)
- *   balance   = total − deposit received (incl. its card fee) − payments
+ *   fee       = 0 (no card fee since Dec 2026, DECISIONS FEE-0)
+ *   total     = subtotal + tax
+ *   deposit   = round(deposit % × (subtotal + tax)); a card pays exactly this
+ *   balance   = total − deposit received − payments
  *
  * The three worked examples in ref §4.2 are acceptance tests (tests/integration/hhmc-pricing.test.ts).
  */
@@ -120,17 +120,15 @@ export function computeTotals(lines: PriceLine[], options: PriceOptions): Totals
   }
   const subtotalCents = SECTION_KEYS.reduce((sum, key) => sum + sections[key], 0);
   const serviceTaxCents = options.serviceTaxOn ? percentOf(subtotalCents, options.serviceTaxBp) : 0;
-  // The same rounding as a real card charge (cardFeeOnPayment), so the "paid by card" figure
-  // shown is exactly what paying the whole amount by card costs.
-  const convenienceFeeCents = options.convenienceFeeOn
-    ? cardFeeOnPayment(subtotalCents + serviceTaxCents, options.convenienceFeeBp)
-    : 0;
+  // No card fee (Dec 2026, DECISIONS FEE-0): NYSDOT no longer allows movers' card surcharges, so
+  // a card pays exactly what is owed. The field stays (always 0) because older estimates and
+  // invoices recorded a fee and are kept as they were.
   return {
     sections,
     subtotalCents,
     serviceTaxCents,
-    convenienceFeeCents,
-    totalCents: subtotalCents + serviceTaxCents + convenienceFeeCents,
+    convenienceFeeCents: 0,
+    totalCents: subtotalCents + serviceTaxCents,
   };
 }
 
@@ -148,9 +146,10 @@ export function computeDeposit(
   depositBp: number,
   options: { byCard: boolean; convenienceFeeBp: number },
 ): Deposit {
+  // No card fee (FEE-0): the options are ignored and kept only so callers need not change.
+  void options;
   const depositCents = percentOf(totals.subtotalCents + totals.serviceTaxCents, depositBp);
-  const cardFeeCents = options.byCard ? cardFeeOnPayment(depositCents, options.convenienceFeeBp) : 0;
-  return { depositCents, cardFeeCents, totalDueCents: depositCents + cardFeeCents };
+  return { depositCents, cardFeeCents: 0, totalDueCents: depositCents };
 }
 
 /**
@@ -161,9 +160,10 @@ export function baseTotalCents(totals: Pick<Totals, 'subtotalCents' | 'serviceTa
   return totals.subtotalCents + totals.serviceTaxCents;
 }
 
-/** What is charged to a card for `baseCents` owed: + the card fee % when the fee is on. */
-export function cardChargeCents(baseCents: number, fee: { convenienceFeeOn: boolean; convenienceFeeBp: number }): number {
-  return baseCents + (fee.convenienceFeeOn ? cardFeeOnPayment(baseCents, fee.convenienceFeeBp) : 0);
+/** What is charged to a card for `baseCents` owed: exactly that amount (no card fee, FEE-0). */
+export function cardChargeCents(baseCents: number, fee?: { convenienceFeeOn: boolean; convenienceFeeBp: number }): number {
+  void fee;
+  return baseCents;
 }
 
 /**

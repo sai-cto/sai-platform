@@ -72,7 +72,7 @@ export async function seedDemoData(s: Scope): Promise<void> {
   const now = new Date();
   const tz = s.ctx.business.timeZone;
   const settings = settingsDefaults;
-  const options = { serviceTaxBp: bp(settings.serviceTaxPercent), convenienceFeeBp: bp(settings.convenienceFeePercent) };
+  const options = { serviceTaxBp: bp(settings.serviceTaxPercent), convenienceFeeBp: 0 };
   const depositBp = bp(settings.depositPercent);
   const today = localDate(now, tz);
 
@@ -198,7 +198,7 @@ export async function seedDemoData(s: Scope): Promise<void> {
     }),
   );
 
-  const quotes = await seedRecords(s, quoteEntity, jobs.map((job) => ({ jobId: job.id, serviceTaxOn: settings.serviceTaxOnByDefault, convenienceFeeOn: settings.cardFeeOnByDefault })));
+  const quotes = await seedRecords(s, quoteEntity, jobs.map((job) => ({ jobId: job.id, serviceTaxOn: settings.serviceTaxOnByDefault, convenienceFeeOn: false })));
 
   const linesFor = (i: number): (PriceLine & { name: string; unit: string; catalogItemId: string })[] => {
     const job = JOBS[i];
@@ -269,7 +269,7 @@ export async function seedDemoData(s: Scope): Promise<void> {
   for (const { job, i } of estimatedJobs) {
     const demo = JOBS[i];
     const lines = linesFor(i).map((l, n) => ({ ...l, discountType: i === 4 && n === 0 ? ('percent' as const) : null, discountValue: i === 4 && n === 0 ? 500 : null }));
-    const opts = { ...options, serviceTaxOn: settings.serviceTaxOnByDefault, convenienceFeeOn: settings.cardFeeOnByDefault };
+    const opts = { ...options, serviceTaxOn: settings.serviceTaxOnByDefault, convenienceFeeOn: false };
     const totals = computeTotals(lines, opts);
     const sentAt = new Date(job.createdAt.getTime() + (6 + i) * 3600 * 1000);
     const signed = ['booked', 'completed', 'closed'].includes(demo.stage) || (demo.stage === 'estimate_sent' && i === 5);

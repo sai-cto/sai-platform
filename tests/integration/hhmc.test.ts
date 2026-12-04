@@ -64,7 +64,7 @@ async function newLead(ctx: BusinessContext, extra: Record<string, unknown> = {}
   });
 }
 
-/** A converted job with Example A's quote (2 Men 2.5 h + 16' truck, card fee on): $709.80. */
+/** A converted job with Example A's quote (2 Men 2.5 h + 16' truck, no card fee): $682.50. */
 async function exampleAJob(ctx: BusinessContext) {
   const lead = await newLead(ctx);
   const { job } = await convertLead(ctx, lead.id, { serviceType: 'local', jobType: 'Local Full Service Move', crewSize: 2, trucks: 1 });
@@ -74,7 +74,7 @@ async function exampleAJob(ctx: BusinessContext) {
   });
   const men = catalog.find((c) => c.name === '2 Men')!;
   await addQuoteLine(ctx, job.id, { section: 'transportation_labor', catalogItemId: men.id, qty: '2.5' });
-  await setQuoteOptions(ctx, job.id, { serviceTaxOn: false, convenienceFeeOn: true });
+  await setQuoteOptions(ctx, job.id, { serviceTaxOn: false });
   return { lead, job };
 }
 
@@ -139,13 +139,13 @@ describe('the whole life of one move', () => {
 
     // The quote reproduces Example A.
     const quote = await withScope(ctx, P.jobsRead, (s) => quoteSummary(s, job.id));
-    expect(quote.totals.totalCents).toBe(70980);
-    expect(quote.deposit.totalDueCents).toBe(14196);
+    expect(quote.totals.totalCents).toBe(68250);
+    expect(quote.deposit.totalDueCents).toBe(13650);
 
     // Send → Estimate Sent, "Please Sign" email, four drip emails queued.
     const estimate = await sendEstimate(ctx, job.id);
     expect(estimate.status).toBe('sent');
-    expect(estimate.totalCents).toBe(70980);
+    expect(estimate.totalCents).toBe(68250);
     expect(estimate.documentFileId).toBeNull(); // set by the follow-up update; read again below
     expect((await loadJobAs(ctx, job.id)).stage).toBe('estimate_sent');
     expect((await emailsAbout(ctx, estimate.id)).map((n) => n.subject)).toEqual([expect.stringMatching(/^Your Hired Hands estimate for /)]);
@@ -166,11 +166,11 @@ describe('the whole life of one move', () => {
     expect(signed.documentFileId).not.toBeNull();
     expect((await queueOf(ctx, job.id)).filter((r) => r.trigger === 'estimate_sent').every((r) => r.q.status === 'cancelled')).toBe(true);
 
-    // Deposit by card (mock): 20% of $682.50 + 4% card fee = $141.96; receipt sent at once.
+    // Deposit by card (mock): exactly 20% of $682.50 = $136.50 (no card fee); receipt sent at once.
     const deposit = await payDepositByLink(customer, { attemptKey: `t${tag()}` });
     expect(deposit.ok).toBe(true);
     if (!deposit.ok) return;
-    expect(deposit.payment.amountCents).toBe(14196);
+    expect(deposit.payment.amountCents).toBe(13650);
     expect((await queueOf(ctx, job.id)).find((r) => r.trigger === 'payment_received')?.q.status).toBe('sent');
     // Signing and paying does NOT book.
     expect((await loadJobAs(ctx, job.id)).stage).toBe('estimate_sent');
@@ -191,10 +191,10 @@ describe('the whole life of one move', () => {
     await setActualTime(ctx, job.id, days[0].id, String(65 / 60));
     const invoice = await createInvoice(ctx, job.id, { terms: 'net_7' });
     expect((await loadJobAs(ctx, job.id)).stage).toBe('completed');
-    // 2 Men 1.25 h × $195 = $243.75 + truck $195 = $438.75; + 4% = $17.55 → $456.30.
+    // 2 Men 1.25 h × $195 = $243.75 + truck $195 = $438.75, no card fee.
     expect(invoice.subtotalCents).toBe(43875);
-    expect(invoice.totalCents).toBe(45630);
-    // The deposit is credited at its base ($136.50); the $5.46 card fee was a fee, not a credit (H4).
+    expect(invoice.totalCents).toBe(43875);
+    expect(invoice.convenienceFeeCents).toBe(0);
     expect(invoice.depositReceivedCents).toBe(13650);
     expect(invoice.status).toBe('draft');
 
@@ -218,8 +218,8 @@ describe('the whole life of one move', () => {
     const paid = await payInvoiceByLink(invoiceCtx, { attemptKey: `t${tag()}` });
     expect(paid.ok).toBe(true);
     if (!paid.ok) return;
-    // Balance $438.75 − $136.50 = $302.25, paid by card + 4% = $314.34.
-    expect(paid.payment.amountCents).toBe(31434);
+    // Balance $438.75 − $136.50 = $302.25, charged exactly to the card.
+    expect(paid.payment.amountCents).toBe(30225);
     expect(paid.invoice.status).toBe('paid');
     const closed = await loadJobAs(ctx, job.id);
     expect(closed.stage).toBe('closed');
@@ -254,7 +254,7 @@ describe('estimates', () => {
     const v2 = await sendEstimate(ctx, job.id);
     expect(v2.version).toBe(2);
     expect(v2.estimateNumber).toBe(v1.estimateNumber);
-    expect(v2.totalCents).toBe(70980 + 3640); // + $35.00 + 4%
+    expect(v2.totalCents).toBe(68250 + 3500); // + $35.00, no card fee
     const rows = await withScope(ctx, P.jobsRead, (s) => s.db.select().from(hhmcEstimates).where(and(s.where(hhmcEstimates), eq(hhmcEstimates.jobId, job.id))));
     expect(rows.find((r) => r.id === v1.id)?.status).toBe('void');
     expect(rows.filter((r) => ['sent', 'viewed', 'signed'].includes(r.status))).toHaveLength(1);
@@ -469,7 +469,7 @@ describe('jobs, booking and the schedule', () => {
 });
 
 describe('invoices', () => {
-  it('Example C: $202.80 by card less a $40.56 deposit leaves $162.24 by card ($156.00 cash); part payments then Paid', async () => {
+  it('Example C: $195.00 less a $39.00 deposit leaves $156.00, by card or cash alike; part payments then Paid', async () => {
     const ctx = await admin();
     const lead = await newLead(ctx);
     const { job } = await convertLead(ctx, lead.id, { serviceType: 'local', jobType: 'Onsite Labor Only', crewSize: 2, trucks: 0 });
@@ -478,28 +478,28 @@ describe('invoices', () => {
     for (const l of lines.lines) await (await import('@/modules/hhmc/services/quote')).removeQuoteLine(ctx, job.id, l.id);
     await addQuoteLine(ctx, job.id, { section: 'transportation_labor', name: '2 Men', unit: 'hour', qty: '1', rate: '195' });
     const est = await sendEstimate(ctx, job.id);
-    expect(est.totalCents).toBe(20280);
+    expect(est.totalCents).toBe(19500);
     const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     const dep = await payDepositByLink(customer, { attemptKey: `t${tag()}` });
-    expect(dep.ok && dep.payment.amountCents).toBe(4056);
+    expect(dep.ok && dep.payment.amountCents).toBe(3900);
     await bookJob(ctx, job.id);
     const invoice = await createInvoice(ctx, job.id, { missingTime: 'bill_estimate' });
-    expect(invoice.totalCents).toBe(20280);
-    // H4: credits are in base money; the card fee is added to card payments only.
+    expect(invoice.totalCents).toBe(19500);
+    // FEE-0: a card pays exactly the balance.
     const { balanceOf, cardBalanceOf } = await import('@/modules/hhmc/services/invoices');
     expect(invoice.depositReceivedCents).toBe(3900);
     expect(balanceOf(invoice)).toBe(15600);
-    expect(cardBalanceOf(invoice)).toBe(16224); // ref §4.2 example C: $202.80 − $40.56 = $162.24 by card
+    expect(cardBalanceOf(invoice)).toBe(15600);
     await expect(createInvoice(ctx, job.id)).rejects.toThrow(/already has an invoice/);
     await sendInvoice(ctx, invoice.id);
     await expect(recordInvoicePayment(ctx, invoice.id, { amount: '200', method: 'cash', attemptKey: `t${tag()}` })).rejects.toThrow(/balance due is \$156\.00/);
     const part = await recordInvoicePayment(ctx, invoice.id, { amount: '100', method: 'check', attemptKey: `t${tag()}` });
     expect(part.ok && part.invoice.status).toBe('partially_paid');
-    // The rest by card: $56.00 credited, $58.24 charged (cash or check would never pay the fee).
+    // The rest by card: $56.00 credited and $56.00 charged.
     const rest = await recordInvoicePayment(ctx, invoice.id, { amount: '56', method: 'card', attemptKey: `t${tag()}` });
     expect(rest.ok && rest.invoice.status).toBe('paid');
-    expect(rest.ok && rest.payment.amountCents).toBe(5824);
+    expect(rest.ok && rest.payment.amountCents).toBe(5600);
     expect(part.ok && part.payment.amountCents).toBe(10000);
     expect((await loadJobAs(ctx, job.id)).stage).toBe('closed');
   });
@@ -648,10 +648,10 @@ describe('review gate round 1: regressions', () => {
     expect(est.id).toBeTruthy();
   });
 
-  it('a card deposit carries the card fee only when the estimate has it on', async () => {
+  it('a card deposit is exactly 20%, never with a card fee', async () => {
     const ctx = await admin();
     const { job } = await exampleAJob(ctx);
-    await setQuoteOptions(ctx, job.id, { serviceTaxOn: false, convenienceFeeOn: false });
+    await setQuoteOptions(ctx, job.id, { serviceTaxOn: false });
     const est = await sendEstimate(ctx, job.id);
     const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, sig);
@@ -796,14 +796,15 @@ describe('review gate round 3: regressions', () => {
   });
 });
 
-describe('H4: the card fee is charged on card payments only', () => {
-  it('new quotes default to no service tax and the card fee on; cash and check never pay the fee', async () => {
+describe('FEE-0: no card fee (NYSDOT Case 30181)', () => {
+  it('new quotes default to no service tax and no card fee; card and cash pay the same', async () => {
     const ctx = await admin();
     const lead = await newLead(ctx);
     const { job } = await convertLead(ctx, lead.id, {});
     const q = await withScope(ctx, P.jobsRead, (s) => quoteSummary(s, job.id));
     expect(q.quote.serviceTaxOn).toBe(false);
-    expect(q.quote.convenienceFeeOn).toBe(true);
+    expect(q.quote.convenienceFeeOn).toBe(false);
+    expect(q.totals.convenienceFeeCents).toBe(0);
     const est = await sendEstimate(ctx, job.id);
     const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });

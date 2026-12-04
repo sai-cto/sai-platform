@@ -104,9 +104,9 @@ describe('Authorize.net: accounts', () => {
     process.env.PAYMENT_PROVIDER = 'authorizenet';
   });
 
-  it('the fee applies to credit cards only, and only when it is on', () => {
+  it('no card fee on any card, even where the old fee switch is still on (FEE-0)', () => {
     const on = { convenienceFeeOn: true, convenienceFeeBp: 400 };
-    expect(cardFeeFor(10_000, on, 'credit')).toBe(400);
+    expect(cardFeeFor(10_000, on, 'credit')).toBe(0);
     expect(cardFeeFor(10_000, on, 'debit')).toBe(0);
     expect(cardFeeFor(10_000, on, 'prepaid')).toBe(0);
     expect(cardFeeFor(10_000, on, 'unknown')).toBe(0);
@@ -120,12 +120,11 @@ describe('Authorize.net: accounts', () => {
 });
 
 describe('Authorize.net: the deposit', () => {
-  it('credit card: 20% plus the 4% fee is charged with our numbers, the card is saved (CIM), the move is Confirmed and on the calendar', async () => {
+  it('credit card: exactly the 20% deposit is charged (no card fee) with our numbers, the card is saved (CIM), the move is Confirmed and on the calendar', async () => {
     const ctx = await gm();
     const { job, estimate } = await signedJob(ctx);
     const { quote, result } = await payDepositWith(ctx, estimate.id, 'visa');
-    expect(quote).toMatchObject({ baseCents: estimate.depositCents, feePercent: 4, funding: 'credit' });
-    expect(quote.feeCents).toBe(Math.floor((estimate.depositCents * 400) / 10_000));
+    expect(quote).toMatchObject({ baseCents: estimate.depositCents, feeCents: 0, feePercent: null, funding: 'credit', totalCents: estimate.depositCents });
     expect(result.status).toBe('succeeded');
 
     const [payment] = await paymentsOf(ctx, estimate.id);
@@ -170,7 +169,7 @@ describe('Authorize.net: the deposit', () => {
     const { estimate } = await signedJob(ctx);
     const customer = await estimateLinkCtx(ctx, estimate.id);
     const before = anet.calls.length;
-    await expect(payByLink(customer, { opaque: anet.token('visa'), funding: 'credit', billing: BILLING, attemptKey: `a${tag()}`, expectedTotalCents: estimate.depositCents, ip: null })).rejects.toThrow(/total has changed/);
+    await expect(payByLink(customer, { opaque: anet.token('visa'), funding: 'credit', billing: BILLING, attemptKey: `a${tag()}`, expectedTotalCents: estimate.depositCents + 156, ip: null })).rejects.toThrow(/total has changed/);
     expect(anet.calls.slice(before)).not.toContain('createTransactionRequest');
   });
 

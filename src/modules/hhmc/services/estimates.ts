@@ -404,14 +404,12 @@ export async function signEstimateByLink(ctx: BusinessContext, input: SignatureI
   });
 }
 
-/** The deposit the customer pays by card: deposit % × (subtotal + tax) + card fee (ref §4.2). */
+/** The deposit the customer pays by card: deposit % × (subtotal + tax), no card fee (FEE-0). */
 export function depositDueByCard(estimate: typeof hhmcEstimates.$inferSelect) {
   return computeDeposit(
     { subtotalCents: estimate.subtotalCents, serviceTaxCents: estimate.serviceTaxCents },
     estimate.snapshot.depositBp,
-    // The fee on a card deposit follows the estimate: with the card fee off, the deposit has none
-    // either (otherwise the invoice would credit back a fee it never charged; review round 1).
-    { byCard: estimate.snapshot.convenienceFeeOn, convenienceFeeBp: estimate.snapshot.convenienceFeeBp },
+    { byCard: false, convenienceFeeBp: 0 },
   );
 }
 

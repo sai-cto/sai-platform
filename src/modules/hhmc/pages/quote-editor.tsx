@@ -65,7 +65,6 @@ export function QuoteEditor({
   const [discountType, setDiscountType] = useState('');
   const [discount, setDiscount] = useState('');
   const [taxOn, setTaxOn] = useState(options.serviceTaxOn);
-  const [feeOn, setFeeOn] = useState(options.convenienceFeeOn);
 
   const item = catalog.find((c) => c.id === itemId);
   // Picking a group filters the Item list (charge-groups.ts says which item is in which group).
@@ -77,9 +76,9 @@ export function QuoteEditor({
     draftQty && draftRate !== null
       ? { section: item ? sectionOfItem(item) : section, qtyHundredths: draftQty, rateCents: draftRate, discountType: (discountType || null) as PriceLine['discountType'], discountValue: draftDiscount }
       : null;
-  const priced = { ...options, serviceTaxOn: taxOn, convenienceFeeOn: feeOn };
+  const priced = { ...options, serviceTaxOn: taxOn, convenienceFeeOn: false };
   const totals = computeTotals(draft ? [...lines, draft] : lines, priced);
-  const deposit = computeDeposit(totals, options.depositBp, { byCard: feeOn, convenienceFeeBp: options.convenienceFeeBp });
+  const deposit = computeDeposit(totals, options.depositBp, { byCard: false, convenienceFeeBp: 0 });
 
   return (
     <div>
@@ -236,27 +235,20 @@ export function QuoteEditor({
                 <input type="checkbox" name="serviceTaxOn" checked={taxOn} onChange={(e) => setTaxOn(e.target.checked)} className="size-4" />
                 Service tax {pct(options.serviceTaxBp)}
               </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="convenienceFeeOn" checked={feeOn} onChange={(e) => setFeeOn(e.target.checked)} className="size-4" />
-                Card convenience fee {pct(options.convenienceFeeBp)} on card payments
-              </label>
             </ActionForm>
           ) : (
             <p className="text-sm text-zinc-600">
-              The quote is locked. Service tax {taxOn ? 'on' : 'off'}; card fee {feeOn ? 'on' : 'off'}.
+              The quote is locked. Service tax {taxOn ? 'on' : 'off'}.
             </p>
           )}
         </div>
         <dl aria-label="Quote totals" className="space-y-1 text-sm tabular-nums">
           <div className="flex justify-between"><dt>Subtotal</dt><dd>{usd(totals.subtotalCents)}</dd></div>
           {taxOn ? <div className="flex justify-between"><dt>Service tax {pct(options.serviceTaxBp)}</dt><dd>{usd(totals.serviceTaxCents)}</dd></div> : null}
-          <div className="flex justify-between border-t border-zinc-200 pt-1 font-semibold"><dt>Total (cash or check)</dt><dd data-testid="quote-total">{usd(totals.subtotalCents + totals.serviceTaxCents)}</dd></div>
-          {feeOn ? (
-            <div className="flex justify-between text-zinc-700"><dt>Paid by card (+{pct(options.convenienceFeeBp)} card fee)</dt><dd data-testid="quote-card-total">{usd(totals.totalCents)}</dd></div>
-          ) : null}
+          <div className="flex justify-between border-t border-zinc-200 pt-1 font-semibold"><dt>Total</dt><dd data-testid="quote-total">{usd(totals.subtotalCents + totals.serviceTaxCents)}</dd></div>
           <div className="flex justify-between text-xs text-zinc-600">
-            <dt>Deposit {pct(options.depositBp)}{feeOn ? ` (by card +${pct(options.convenienceFeeBp)})` : ''}</dt>
-            <dd>{feeOn ? `${usd(deposit.depositCents)} + ${usd(deposit.cardFeeCents)} = ${usd(deposit.totalDueCents)}` : usd(deposit.depositCents)}</dd>
+            <dt>Deposit {pct(options.depositBp)}</dt>
+            <dd>{usd(deposit.depositCents)}</dd>
           </div>
           {draft ? <p className="text-xs text-amber-700">Includes the line being typed (not saved yet).</p> : null}
         </dl>

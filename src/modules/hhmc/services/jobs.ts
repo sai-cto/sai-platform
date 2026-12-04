@@ -282,7 +282,7 @@ export async function createJobInScope(
   });
   if (typeValues.serviceTypeSource === 'manual' && decision.serviceType && decision.serviceType !== typeValues.serviceType)
     await logServiceTypeOverride(s, job.id, null, typeValues.serviceType, decision);
-  const quote = await createRecord(s, quoteEntity, { jobId: job.id, serviceTaxOn: settings.serviceTaxOnByDefault, convenienceFeeOn: settings.cardFeeOnByDefault });
+  const quote = await createRecord(s, quoteEntity, { jobId: job.id, serviceTaxOn: settings.serviceTaxOnByDefault, convenienceFeeOn: false });
   if (typeValues.serviceType === 'local') {
     const defaults = await s.db
       .select()

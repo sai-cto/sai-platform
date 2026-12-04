@@ -36,9 +36,10 @@ export async function priceOptionsFor(
   const settings = await loadSettings(s.ctx);
   return {
     serviceTaxOn: quote.serviceTaxOn,
-    convenienceFeeOn: quote.convenienceFeeOn,
+    // No card fee (FEE-0), whatever an older quote recorded.
+    convenienceFeeOn: false,
     serviceTaxBp: bp(settings.serviceTaxPercent),
-    convenienceFeeBp: bp(settings.convenienceFeePercent),
+    convenienceFeeBp: 0,
     depositBp: bp(settings.depositPercent),
   };
 }
@@ -246,11 +247,12 @@ export async function applyDiscountToQuote(ctx: BusinessContext, jobId: string, 
 export async function setQuoteOptions(
   ctx: BusinessContext,
   jobId: string,
-  options: { serviceTaxOn: boolean; convenienceFeeOn: boolean },
+  options: { serviceTaxOn: boolean },
 ) {
   return withScope(ctx, P.jobsWrite, async (s) => {
     const { quote } = await editableQuote(s, jobId);
-    return updateRecord(s, quoteEntity, quote.id, options);
+    // The card fee switch is gone (FEE-0): saving the options always turns an old quote's fee off.
+    return updateRecord(s, quoteEntity, quote.id, { serviceTaxOn: options.serviceTaxOn, convenienceFeeOn: false });
   });
 }
 
