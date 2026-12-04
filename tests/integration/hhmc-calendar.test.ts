@@ -92,7 +92,7 @@ describe('calendar: confirmed moves only', () => {
     await signEstimateByLink(customer, { consent: true, initials: { valuation: 'CC', terms: 'CC', booklets: 'CC' }, signatureName: 'Casey Calendar', ip: null, userAgent: null });
     expect(await eventsOf(ctx, job.id)).toEqual([]);
     // Signed but the deposit is not paid: it cannot be confirmed yet.
-    await expect(bookJob(ctx, job.id)).rejects.toThrow(/deposit .* must be paid/);
+    await expect(bookJob(ctx, job.id)).rejects.toThrow(/deposit .* is not paid/);
     expect((await withScope(ctx, P.jobsRead, (s) => loadJob(s, job.id))).stage).toBe('estimate_sent');
 
     await payDepositByLink(customer, { attemptKey: `t${tag()}` });

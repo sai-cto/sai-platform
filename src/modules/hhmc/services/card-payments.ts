@@ -8,7 +8,7 @@
  *   Authorize.net customer profile. Authorize.net does not say whether a card is credit or debit,
  *   so the customer says so on the page (kept on the payment and the saved card for the records).
  * - Signing the estimate and paying the deposit (20% of the estimate) is one step on the
- *   customer's page. Paying it saves the card and CONFIRMS the move: it goes on the calendar.
+ *   customer's page. Paying it saves the card; a manager then confirms the move (BOOK-2).
  * - No card fee (Dec 2026, DECISIONS FEE-0): a card is charged exactly the amount due. NYSDOT no
  *   longer allows movers' card surcharges. Payments taken earlier with a fee keep it on record.
  * - After the move a manager charges the saved card for the invoice balance. A decline keeps
@@ -65,7 +65,7 @@ import { invoiceStatusAfterPayment } from '../rules';
 import { hhmcEstimates, hhmcInvoices } from '../schema';
 import { loadSettings } from '../settings';
 import { cancelQueued, receiptWillBeEmailed } from './automations';
-import { confirmAfterDeposit, depositCovered, releaseAppointments } from './booking';
+import { afterDepositPaid, depositCovered, releaseAppointments } from './booking';
 import { loadCustomer, loadEstimate, loadInvoice, loadJob, money, personName, PURPOSE } from './common';
 import { applyDeposit, depositJob, estimateForDeposit } from './estimates';
 import { assertInvoiceOpen, balanceOf, creditInvoice } from './invoices';
@@ -271,7 +271,7 @@ function cleanBilling(b: BillingInput): BillingInput {
 
 /**
  * The customer pays on their link: charges the card they typed into Authorize.net's hosted
- * form, saves it for the balance, and records the payment (a deposit confirms the move).
+ * form, saves it for the balance, and records the payment (a manager confirms the move afterwards).
  */
 export async function payByLink(ctx: BusinessContext, input: PayByLinkInput, now: Date = new Date()): Promise<PayResult> {
   if (!ATTEMPT_KEY.test(input.attemptKey)) throw new ValidationError('Reload the page and try again.');
@@ -316,7 +316,7 @@ export async function payByLink(ctx: BusinessContext, input: PayByLinkInput, now
     }
     return settlePayment(s, outcome, now);
   });
-  if (done.confirmJobId) return { ...done.result, message: depositMessage(await confirmAfterDeposit(ctx, done.confirmJobId, now), done.receipt) };
+  if (done.confirmJobId) return { ...done.result, message: depositMessage(await afterDepositPaid(ctx, done.confirmJobId, now), done.receipt) };
   return done.result;
 }
 
@@ -794,7 +794,7 @@ export async function handlePaymentEvent(ctx: BusinessContext, event: ProviderEv
   if ('payment' in event) {
     if (event.payment.metadata.sai_module !== 'hhmc') return 'not an HHMC payment';
     const done = await withScope(ctx, CORE.paymentsWrite, (s) => settlePayment(s, event.payment, now));
-    if (done.confirmJobId) await confirmAfterDeposit(ctx, done.confirmJobId, now);
+    if (done.confirmJobId) await afterDepositPaid(ctx, done.confirmJobId, now);
     return `payment ${done.result.status}`;
   }
   return withScope(ctx, CORE.paymentsWrite, async (s) => {

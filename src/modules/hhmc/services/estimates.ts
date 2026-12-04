@@ -40,7 +40,7 @@ import {
 } from './common';
 import { estimateDocument } from './document';
 import { certificateHtml, clausesFor, recordSignature, signedCopy, termsOf, validateEsign, type EsignInput } from './esign';
-import { confirmAfterDeposit, jobDaysOf } from './booking';
+import { afterDepositPaid, jobDaysOf } from './booking';
 import { moveStage } from './jobs';
 import { mockCard, saveCard } from './saved-cards';
 import { baseTotalCents, computeDeposit, lineTotalCents } from './pricing';
@@ -493,7 +493,7 @@ async function takeDeposit(
 /**
  * Pay Deposit with a TEST card (no card processor connected: local development, the demo site).
  * With Authorize.net connected the customer pays through its hosted card form instead
- * (card-payments.ts). The customer's page then confirms the move (confirmAfterDeposit).
+ * (card-payments.ts). The job then waits for a manager to confirm the move (afterDepositPaid, BOOK-2).
  */
 export async function payDepositByLink(ctx: BusinessContext, input: { cardToken?: string; attemptKey: string }) {
   const estimateId = ctx.link?.subjectId ?? '';
@@ -509,13 +509,13 @@ export async function payDepositByLink(ctx: BusinessContext, input: { cardToken?
 }
 
 /**
- * What the customer's page calls: pays with the test card, then confirms the move (a deposit
- * paid by card puts the move on the calendar; managers' feedback round 1).
+ * What the customer's page calls: pays the deposit, then marks the work request "Paid, needs
+ * scheduling" for a manager to confirm (BOOK-2: confirming is never automatic).
  */
 export async function payDepositAndConfirmByLink(ctx: BusinessContext, input: { cardToken?: string; attemptKey: string }) {
   const result = await payDepositByLink(ctx, input);
   if (!result.ok) return result;
-  return { ...result, booked: await confirmAfterDeposit(ctx, result.job.id) };
+  return { ...result, booked: await afterDepositPaid(ctx, result.job.id) };
 }
 
 /**

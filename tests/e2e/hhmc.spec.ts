@@ -91,19 +91,21 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   // Retry straight away, without reloading: a new attempt, not the declined one again.
   await customer.getByTestId('mock-card').selectOption('');
   await customer.getByTestId('sign-and-pay-button').click();
-  // After paying: the receipt first, then whether the move is booked (launch review #1).
+  // After paying: the receipt first, then the date is NOT confirmed yet: a manager does that (BOOK-2).
   await expect(customer.getByTestId('after-payment')).toContainText('Deposit received');
-  await expect(customer.getByTestId('booking-outcome')).toHaveAttribute('data-booked', 'true');
+  await expect(customer.getByTestId('booking-outcome')).toHaveAttribute('data-booked', 'false');
   // A tampered link is "not found".
   expect((await customer.request.get(`${linkPath}x`)).status()).toBe(404);
 
   await expect(customer.getByTestId('receipt')).not.toContainText('credit card fee');
 
-  // Staff: the deposit paid by card confirmed the move by itself, and the card is on file.
+  // Staff: the deposit is paid and the card is on file, but the move waits for a manager (BOOK-2).
   await page.reload();
   await expect(page.getByText('Deposit paid: $136.50')).toBeVisible();
+  await page.getByRole('button', { name: 'Confirm move', exact: true }).first().click();
+  await confirm(page, 'Confirm');
   await expect(page.getByText('Confirmed', { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Confirm move' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Confirm move', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('card-on-file').first()).toHaveText('Visa •••• 4242');
   const jobUrl = page.url();
   const jobNumber = (await page.getByRole('heading', { level: 1 }).innerText()).split(' ')[0];

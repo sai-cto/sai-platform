@@ -55,7 +55,7 @@ const freshDate = () => dayFromNow((far += 3));
 const customerPays = async (ctx: BusinessContext, estimateId: string) => payDepositAndConfirmByLink(await linkOf(ctx, estimateId), { attemptKey: `dep${tag()}` });
 
 describe('#1 a paid deposit with no booked move', () => {
-  it('two customers race for the last truck: one is booked, the other is "Paid, needs scheduling", each deposit recorded once, and each customer is told the truth', async () => {
+  it('two customers pay for the last truck: neither is confirmed by paying (BOOK-2); the manager confirms one, the other is refused and stays "Paid, needs scheduling"', async () => {
     const ctx = await gm();
     const date = freshDate();
     const trucks = await fleet(ctx);
@@ -65,37 +65,36 @@ describe('#1 a paid deposit with no booked move', () => {
     const b = await signedJob(ctx, date);
     const [ra, rb] = await Promise.all([customerPays(ctx, a.estimate.id), customerPays(ctx, b.estimate.id)]);
     expect(ra.ok && rb.ok).toBe(true);
-    const ja = await jobNow(ctx, a.job.id);
-    const jb = await jobNow(ctx, b.job.id);
-    const winner = ja.stage === 'booked' ? ja : jb;
-    const loser = ja.stage === 'booked' ? jb : ja;
-    expect([ja.stage, jb.stage].sort()).toEqual(['booked', 'estimate_sent']);
-    expect(winner.bookingStatus).toBe('confirmed');
-    expect(loser.bookingStatus).toBe('needs_scheduling');
-    expect(loser.bookingIssue).toMatch(/No truck is free/);
+    expect('booked' in ra && ra.booked).toBe(false);
+    expect('booked' in rb && rb.booked).toBe(false);
+    for (const id of [a.job.id, b.job.id]) {
+      expect(await jobNow(ctx, id)).toMatchObject({ stage: 'estimate_sent', bookingStatus: 'needs_scheduling' });
+      expect((await jobNow(ctx, id)).bookingIssue).toMatch(/Confirm move/);
+      expect(await appointmentsOf(ctx, id)).toHaveLength(0);
+    }
     // The deposits: exactly one payment each, both kept.
     expect(await paymentsOf(ctx, a.estimate.id)).toHaveLength(1);
     expect(await paymentsOf(ctx, b.estimate.id)).toHaveLength(1);
-    // The loser's page does not say the date is held; the winner's does.
-    const loserEstimate = loser.id === a.job.id ? a.estimate.id : b.estimate.id;
-    const winnerEstimate = loser.id === a.job.id ? b.estimate.id : a.estimate.id;
-    expect((await bookingOutcomeByLink(await linkOf(ctx, loserEstimate))).booked).toBe(false);
-    expect(await bookingOutcomeByLink(await linkOf(ctx, winnerEstimate))).toMatchObject({ booked: true, days: [{ date }] });
-    const loserResult = loser.id === a.job.id ? ra : rb;
-    expect('booked' in loserResult && loserResult.booked).toBe(false);
+    // Neither customer is told the date is held.
+    expect((await bookingOutcomeByLink(await linkOf(ctx, a.estimate.id))).booked).toBe(false);
+    expect((await bookingOutcomeByLink(await linkOf(ctx, b.estimate.id))).booked).toBe(false);
     expect(depositMessage(false, false)).toMatch(/office will confirm your move date/);
     expect(depositMessage(false, false)).not.toMatch(/booked|held|confirmed\b/);
-    // The managers' queue: exactly once, with the reason and a Rebook/Refund action.
-    const today = await todayFor(ctx);
-    const queued = today.exceptions.filter((e) => e.kind === 'paid_needs_scheduling' && e.jobId === loser.id);
-    expect(queued).toHaveLength(1);
+    // The managers' queue: both, once each, with a Book/Refund action.
+    const queued = (await todayFor(ctx)).exceptions.filter((e) => e.kind === 'paid_needs_scheduling' && (e.jobId === a.job.id || e.jobId === b.job.id));
+    expect(queued).toHaveLength(2);
     expect(queued[0].action).toMatchObject({ type: 'book_or_refund' });
-    expect(today.exceptions.some((e) => e.kind === 'paid_needs_scheduling' && e.jobId === winner.id)).toBe(false);
-    // Rebook: once a truck is free (a new one added), the manager books it and it leaves the queue.
+    // The manager confirms A: it takes the last truck. B is refused and stays in the queue.
+    await bookJob(ctx, a.job.id);
+    expect(await jobNow(ctx, a.job.id)).toMatchObject({ stage: 'booked', bookingStatus: 'confirmed', bookingIssue: null });
+    expect(await bookingOutcomeByLink(await linkOf(ctx, a.estimate.id))).toMatchObject({ booked: true, days: [{ date }] });
+    await expect(bookJob(ctx, b.job.id)).rejects.toThrow(/truck/i);
+    expect((await jobNow(ctx, b.job.id)).stage).toBe('estimate_sent');
+    // Once a truck is free (a new one added), the manager confirms B and it leaves the queue.
     await addTruck(ctx, `Rental ${tag()}`);
-    await bookJob(ctx, loser.id);
-    expect(await jobNow(ctx, loser.id)).toMatchObject({ stage: 'booked', bookingStatus: 'confirmed', bookingIssue: null });
-    expect((await todayFor(ctx)).exceptions.some((e) => e.jobId === loser.id && e.kind === 'paid_needs_scheduling')).toBe(false);
+    await bookJob(ctx, b.job.id);
+    expect(await jobNow(ctx, b.job.id)).toMatchObject({ stage: 'booked', bookingStatus: 'confirmed', bookingIssue: null });
+    expect((await todayFor(ctx)).exceptions.some((e) => e.jobId === b.job.id && e.kind === 'paid_needs_scheduling')).toBe(false);
   });
 
   it('a sold-out day: the deposit is kept, the move is not booked, the customer is not told the date is held; Refund clears it', async () => {
@@ -106,9 +105,11 @@ describe('#1 a paid deposit with no booked move', () => {
     const result = await customerPays(ctx, estimate.id);
     expect(result.ok && 'booked' in result && result.booked).toBe(false);
     expect(await jobNow(ctx, job.id)).toMatchObject({ stage: 'estimate_sent', bookingStatus: 'needs_scheduling' });
-    expect((await jobNow(ctx, job.id)).bookingIssue).toMatch(/sold out|unavailable|blocked|not available/i);
+    expect((await jobNow(ctx, job.id)).bookingIssue).toMatch(/Confirm move/);
     expect((await bookingOutcomeByLink(await linkOf(ctx, estimate.id))).booked).toBe(false);
-    expect(await notesOf(ctx, job.id)).toMatch(/Paid, needs scheduling/);
+    expect(await notesOf(ctx, job.id)).toMatch(/Deposit paid by card/);
+    // The manager cannot confirm it on a sold-out day.
+    await expect(bookJob(ctx, job.id)).rejects.toThrow(/sold out|unavailable|blocked|not available/i);
     // Refund the deposit from the queue: it leaves the queue.
     const [payment] = await paymentsOf(ctx, estimate.id);
     const refund = await refundJobPayment(ctx, payment.id, { amount: (payment.amountCents / 100).toFixed(2), reason: 'Date sold out, customer chose a refund' });
@@ -173,7 +174,7 @@ describe('#1 with Authorize.net: the browser loses the answer and the webhook ar
     expect((await todayFor(ctx)).exceptions.filter((e) => e.jobId === job.id && e.kind === 'paid_needs_scheduling')).toHaveLength(1);
   });
 
-  it('delayed webhook on a free day: booked once, the customer page then shows the booked date', async () => {
+  it('delayed webhook on a free day: recorded once, not confirmed by itself; once the manager confirms, the customer page shows the booked date', async () => {
     const ctx = await gm();
     const date = freshDate();
     const { job, estimate } = await signedJob(ctx, date);
@@ -186,6 +187,10 @@ describe('#1 with Authorize.net: the browser loses the answer and the webhook ar
     const charge = anet.all().filter((t) => t.type === 'charge').pop()!;
     const n = anet.notification('net.authorize.payment.authcapture.created', charge.transId);
     await handleAuthorizeNetWebhook(n.body, n.signature);
+    expect(await paymentsOf(ctx, estimate.id)).toHaveLength(1);
+    expect(await jobNow(ctx, job.id)).toMatchObject({ stage: 'estimate_sent', bookingStatus: 'needs_scheduling' });
+    expect((await bookingOutcomeByLink(customer)).booked).toBe(false);
+    await bookJob(ctx, job.id);
     expect(await jobNow(ctx, job.id)).toMatchObject({ stage: 'booked', bookingStatus: 'confirmed' });
     expect(await bookingOutcomeByLink(customer)).toMatchObject({ booked: true, days: [{ date }] });
   });
@@ -239,6 +244,7 @@ describe('#1 with Authorize.net: the browser loses the answer and the webhook ar
     const customer = await linkOf(ctx, estimate.id);
     const quote = await quoteByLink(customer, 'credit');
     await payByLink(customer, { opaque: anet.token('visa'), funding: 'credit', billing: BILLING, attemptKey: `a${tag()}`, expectedTotalCents: quote.totalCents, ip: null });
+    await bookJob(ctx, job.id);
     expect((await read(ctx, (s) => s.db.select().from(hhmcJobs).where(and(s.where(hhmcJobs), eq(hhmcJobs.id, job.id)))))[0].stage).toBe('booked');
     anet.settle(new Date());
     const [payment] = await paymentsOf(ctx, estimate.id);

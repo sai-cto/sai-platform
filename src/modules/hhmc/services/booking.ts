@@ -7,7 +7,7 @@
  *   business-wide unavailability) refuses the booking. Release Booking cancels them.
  * - The schedule is one calendar (ref §10 "one calendar with day/week/month views").
  */
-import { and, asc, eq, gte, inArray, isNull, lt, ne } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, like, lt, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { appointments, customers, resources, unavailability } from '@/core/db/schema/tenant';
 import { withScope, type Scope } from '@/core/db/scope';
@@ -23,7 +23,7 @@ import type { BusinessContext } from '@/core/tenancy/context';
 import { jobDayEntity, jobEntity, noteEntity } from '../entities';
 import { CORE, P } from '../permissions';
 import { addDays, isDateText, isTimeText, localDate, localTime, STAGE_LABELS } from '../rules';
-import { hhmcEstimates, hhmcJobDays, hhmcJobs, type TimeDecision, type TimeEntry } from '../schema';
+import { hhmcEstimates, hhmcJobDays, hhmcJobs, hhmcNotes, type TimeDecision, type TimeEntry } from '../schema';
 import { parseMoney } from './pricing';
 import { loadSettings } from '../settings';
 import { cancelQueued, enqueue, queueMoveReminders } from './automations';
@@ -182,9 +182,17 @@ export type BookingOptions = {
    * email or reminder is queued for a past move.
    */
   pastMoveReason?: string;
+  /**
+   * Confirm a move whose deposit is not paid (DECISIONS BOOK-2): some customers pay later or not at
+   * all (older customers, regulars). Required when the deposit is not covered; kept in a note.
+   */
+  noDepositReason?: string;
 };
 
 const PAST_REASON_MIN = 5;
+const NO_DEPOSIT_REASON_MIN = 5;
+/** The start of the note left when a move is confirmed without its deposit. */
+export const NO_DEPOSIT_NOTE = 'Confirmed without the deposit';
 
 /**
  * No bookings in the past (DECISIONS BOOK-1): a move whose first day is before today, in the
@@ -287,13 +295,24 @@ export async function bookJob(ctx: BusinessContext, jobId: string, now: Date = n
       .where(and(s.where(hhmcEstimates, 'include'), eq(hhmcEstimates.jobId, jobId), eq(hhmcEstimates.status, 'signed')))
       .limit(1);
     if (!signed) throw new ValidationError('The customer must sign the estimate before the move is confirmed.');
-    // Confirmed = the deposit (20%) is paid; the rest is due after the move (managers, Nov 2026).
-    if (!depositCovered(await depositsReceived(s, jobId), signed.depositCents))
-      throw new ValidationError(`The deposit (${money(signed.depositCents)}) must be paid before the move is confirmed and goes on the calendar.`);
+    // A manager confirms by hand (BOOK-2). Without the deposit, a reason is required and kept.
+    const received = await depositsReceived(s, jobId);
+    const noDepositReason = depositCovered(received, signed.depositCents) ? null : (options.noDepositReason ?? '').trim();
+    if (noDepositReason === '')
+      throw new ValidationError(`The deposit (${money(signed.depositCents)}) is not paid. To confirm the move without it, give a reason.`);
+    if (noDepositReason !== null && noDepositReason.length < NO_DEPOSIT_REASON_MIN)
+      throw new ValidationError('Give a reason for confirming without the deposit (at least a few words).');
     const days = await jobDaysOf(s, jobId);
     if (days.length === 0) throw new ValidationError('Add at least one job day before booking.');
     const pastReason = pastMoveGuard(ctx, days[0].dayDate, now, options.pastMoveReason, 'The move date');
     await confirmBooking(s, job, days, options, now, pastReason);
+    if (noDepositReason !== null)
+      await createRecord(s, noteEntity, {
+        jobId,
+        kind: 'note',
+        body: `${NO_DEPOSIT_NOTE} (${money(signed.depositCents)}; received ${money(received)}), by ${ctx.actor.name}. Reason: ${noDepositReason}`,
+        authorName: ctx.actor.name,
+      });
   });
 }
 
@@ -320,54 +339,28 @@ async function confirmBooking(s: Scope, job: typeof hhmcJobs.$inferSelect, days:
 }
 
 /**
- * The deposit was just paid by card: the move becomes Confirmed and goes on the calendar without
- * anyone in the office pressing a button (managers: "Confirmed = the deposit is paid").
+ * The deposit was just paid by card (BOOK-2: confirming is a manager's step, never automatic).
+ * The move is NOT put on the calendar: customers sometimes pay and then want to change the date.
+ * The job goes into the "Paid, needs scheduling" queue with a note, and a manager presses
+ * Confirm move. Returns true only when the move was already confirmed before the payment.
  *
- * Runs in its OWN transaction, after the payment is safely recorded: if the move cannot be put
- * on the calendar (no job day, a picked truck is busy, no truck is free, the date is sold out),
- * the payment stays recorded, the job stays "Estimate sent", its booking status becomes
- * "needs_scheduling" with the reason (the managers' "Paid, needs scheduling" queue) and a note
- * tells the office why. The customer is told the date is held ONLY when it was booked: a day
- * that needs a truck is never confirmed without one here (a manager may choose to).
- *
- * The caller is the customer's link or the card processor's webhook; neither holds the booking
- * permissions, so they are added here for this one step only.
+ * Runs in its OWN transaction, after the payment is safely recorded; a problem here never
+ * undoes the payment. The caller is the customer's link or the card processor's webhook.
  */
-export async function confirmAfterDeposit(ctx: BusinessContext, jobId: string, now: Date = new Date()): Promise<boolean> {
-  const system: BusinessContext = {
-    ...ctx,
-    permissions: new Set([...ctx.permissions, P.jobsRead, P.jobsWrite, P.jobsBook, CORE.schedulingRead, CORE.schedulingWrite, CORE.customersRead]),
-  };
-  const note = (body: string) =>
-    withScope(system, P.jobsWrite, (s) => createRecord(s, noteEntity, { jobId, kind: 'note', body, authorName: 'System' })).catch((error) => console.error('Could not add a note after a deposit:', error));
+export async function afterDepositPaid(ctx: BusinessContext, jobId: string, now: Date = new Date()): Promise<boolean> {
+  const system: BusinessContext = { ...ctx, permissions: new Set([...ctx.permissions, P.jobsRead, P.jobsWrite]) };
   try {
-    const confirmed = await withScope(system, P.jobsBook, async (s) => {
-      await takeLock(s, `hhmc-estimates:${jobId}`);
+    return await withScope(system, P.jobsWrite, async (s) => {
       await takeLock(s, `hhmc-booking:${jobId}`);
       const job = await loadJob(s, jobId);
       if (job.stage === 'booked') return true;
       if (job.stage !== 'estimate_sent') return false;
-      const [signed] = await s.db
-        .select({ depositCents: hhmcEstimates.depositCents })
-        .from(hhmcEstimates)
-        .where(and(s.where(hhmcEstimates, 'include'), eq(hhmcEstimates.jobId, jobId), eq(hhmcEstimates.status, 'signed')))
-        .limit(1);
-      if (!signed || !depositCovered(await depositsReceived(s, jobId), signed.depositCents)) return false;
-      const days = await jobDaysOf(s, jobId);
-      if (days.length === 0) throw new ValidationError('it has no job day (move date) yet');
-      if (days[0].dayDate < localDate(now, ctx.business.timeZone)) throw new ValidationError(`its move date (${formatDay(days[0].dayDate)}) is in the past.`);
-      await confirmBooking(s, job, days, {}, now);
-      await createRecord(s, noteEntity, { jobId, kind: 'note', body: 'Confirmed automatically: the deposit was paid by card. The move is on the calendar.', authorName: 'System' });
-      return true;
+      await updateRecord(s, jobEntity, jobId, { bookingStatus: 'needs_scheduling', bookingIssue: 'Deposit paid. Check the date with the customer, then press Confirm move.', bookingCheckedAt: now });
+      await createRecord(s, noteEntity, { jobId, kind: 'note', body: 'Deposit paid by card. The move is not on the calendar yet: check the date with the customer, then press Confirm move.', authorName: 'System' });
+      return false;
     });
-    return confirmed;
   } catch (error) {
-    if (!(error instanceof ValidationError)) console.error('Could not confirm a move after its deposit:', error);
-    const why = error instanceof ValidationError ? error.message : 'something went wrong on our side.';
-    await withScope(system, P.jobsWrite, (s) => updateRecord(s, jobEntity, jobId, { bookingStatus: 'needs_scheduling', bookingIssue: why.slice(0, 500), bookingCheckedAt: now })).catch((e) =>
-      console.error('Could not record a failed booking:', e),
-    );
-    await note(`Paid, needs scheduling: the deposit was paid by card, but the move could not be put on the calendar: ${why} Book it (Confirm move) or refund the deposit; the customer has been told the office will confirm the date.`);
+    console.error('Could not record the deposit on the work request:', error);
     return false;
   }
 }
@@ -476,6 +469,13 @@ export async function unconfirmMovesWithoutDeposit(s: Scope, options: { apply: b
       .limit(1);
     const received = await depositsReceived(s, job.id);
     if (signed && depositCovered(received, signed.depositCents)) continue;
+    // Confirmed without the deposit on purpose (BOOK-2): leave it on the calendar.
+    const [onPurpose] = await s.db
+      .select({ id: hhmcNotes.id })
+      .from(hhmcNotes)
+      .where(and(s.where(hhmcNotes), eq(hhmcNotes.jobId, job.id), like(hhmcNotes.body, `${NO_DEPOSIT_NOTE}%`)))
+      .limit(1);
+    if (onPurpose) continue;
     unconfirmed.push({ ...job, depositCents: signed?.depositCents ?? null, receivedCents: received });
   }
   if (!options.apply) return unconfirmed;

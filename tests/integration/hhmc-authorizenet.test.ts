@@ -22,7 +22,7 @@ import { archiveRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { signatureRecordEntity } from '@/modules/hhmc/entities';
 import { hhmcEstimates, hhmcInvoices, hhmcJobs, hhmcNotes, hhmcPaymentMethods, hhmcSignatureRecords } from '@/modules/hhmc/schema';
-import { setActualTime, jobDaysOf } from '@/modules/hhmc/services/booking';
+import { bookJob, setActualTime, jobDaysOf } from '@/modules/hhmc/services/booking';
 import { anetInvoiceNumber, cardFeeFor, chargeBalance, payByLink, paySavedCardByLink, quoteByLink, refundJobPayment, savedCardForLink } from '@/modules/hhmc/services/card-payments';
 import { verifyRecord } from '@/modules/hhmc/services/esign';
 import { customerLinkFor, sendEstimate, signEstimateByLink, signedCopyByLink } from '@/modules/hhmc/services/estimates';
@@ -82,6 +82,7 @@ async function invoicedJob(ctx: BusinessContext) {
   const { job, estimate } = await signedJob(ctx);
   const paid = await payDepositWith(ctx, estimate.id, 'visa');
   expect(paid.result.status).toBe('succeeded');
+  await bookJob(ctx, job.id);
   const [day] = await one(ctx, (s) => jobDaysOf(s, job.id));
   await setActualTime(ctx, job.id, day.id, '4');
   const invoice = await createInvoice(ctx, job.id);
@@ -120,7 +121,7 @@ describe('Authorize.net: accounts', () => {
 });
 
 describe('Authorize.net: the deposit', () => {
-  it('credit card: exactly the 20% deposit is charged (no card fee) with our numbers, the card is saved (CIM), the move is Confirmed and on the calendar', async () => {
+  it('credit card: exactly the 20% deposit is charged (no card fee) with our numbers, the card is saved (CIM); the move waits for a manager, who confirms it (BOOK-2)', async () => {
     const ctx = await gm();
     const { job, estimate } = await signedJob(ctx);
     const { quote, result } = await payDepositWith(ctx, estimate.id, 'visa');
@@ -140,6 +141,8 @@ describe('Authorize.net: the deposit', () => {
     const fields = Object.fromEntries(t.userFields.map((f) => [f.name, f.value]));
     expect(fields).toMatchObject({ sai_env: 'live', sai_module: 'hhmc', kind: 'deposit', job_id: job.id, estimate_id: estimate.id, customer_id: job.customerId, funding: 'credit', fee_cents: String(quote.feeCents) });
 
+    expect(await jobNow(ctx, job.id)).toMatchObject({ stage: 'estimate_sent', bookingStatus: 'needs_scheduling' });
+    await bookJob(ctx, job.id);
     expect((await jobNow(ctx, job.id)).stage).toBe('booked');
     const [day] = await one(ctx, (s) => jobDaysOf(s, job.id));
     const booked = await one(ctx, (s) => s.db.select().from(appointments).where(and(s.where(appointments), eq(appointments.subjectId, day.id))));
@@ -184,7 +187,7 @@ describe('Authorize.net: the deposit', () => {
     expect(await cardOnFileLabel(ctx, job.customerId)).toBeNull();
 
     expect((await payDepositWith(ctx, estimate.id, 'visa')).result.status).toBe('succeeded');
-    expect((await jobNow(ctx, job.id)).stage).toBe('booked');
+    expect(await jobNow(ctx, job.id)).toMatchObject({ stage: 'estimate_sent', bookingStatus: 'needs_scheduling' });
     expect((await paymentsOf(ctx, estimate.id)).map((p) => p.status)).toEqual(['failed', 'succeeded']);
   });
 
@@ -197,7 +200,7 @@ describe('Authorize.net: the deposit', () => {
     expect(result.status).toBe('succeeded');
     expect(anet.all().filter((t) => t.type === 'charge').length).toBe(charges + 1);
     expect(await paymentsOf(ctx, estimate.id)).toHaveLength(1);
-    expect((await jobNow(ctx, job.id)).stage).toBe('booked');
+    expect(await jobNow(ctx, job.id)).toMatchObject({ stage: 'estimate_sent', bookingStatus: 'needs_scheduling' });
   });
 });
 
@@ -300,7 +303,7 @@ describe('Authorize.net: the webhook', () => {
     expect(await handleAuthorizeNetWebhook(n.body, n.signature)).toMatchObject({ status: 200, body: 'payment succeeded' });
     expect(await handleAuthorizeNetWebhook(n.body, n.signature)).toMatchObject({ status: 200, body: 'duplicate' });
     expect(await paymentsOf(ctx, estimate.id)).toHaveLength(1);
-    expect((await notesOf(ctx, job.id)).match(/Confirmed automatically/g) ?? []).toHaveLength(1);
+    expect((await notesOf(ctx, job.id)).match(/Deposit paid by card/g) ?? []).toHaveLength(1);
   });
 
   it("Authorize.net's test ping (no payload) is acknowledged and ignored", async () => {

@@ -423,7 +423,7 @@ describe('jobs, booking and the schedule', () => {
     const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     // Confirmed only once the deposit is paid (managers' feedback round 1).
-    await expect(bookJob(ctx, job.id)).rejects.toThrow(/deposit .* must be paid/);
+    await expect(bookJob(ctx, job.id)).rejects.toThrow(/deposit .* is not paid/);
     await payDepositByLink(customer, { attemptKey: `t${tag()}` });
 
     const moveDay = (await loadJobAs(ctx, job.id)).moveDate!;

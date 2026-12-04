@@ -19,6 +19,7 @@ import {
   addQuoteLineAction,
   bookJobAction,
   bookPastMoveAction,
+  bookWithoutDepositAction,
   cancelJobAction,
   createInvoiceAction,
   estimateLinkAction,
@@ -209,7 +210,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                 action={bookJobAction.bind(null, slug, mode, job.id)}
                 variant="primary"
                 confirmTitle="Confirm this move?"
-                confirmBody={`The deposit is paid. Puts ${days.length} job day${days.length === 1 ? '' : 's'} on the calendar as the official work order and emails "You're booked". The balance stays due.`}
+                confirmBody={`The deposit is paid. Check the date with the customer first. Puts ${days.length} job day${days.length === 1 ? '' : 's'} on the calendar as the official work order and emails "You're booked". The balance stays due.`}
                 confirmLabel="Confirm"
               >
                 Confirm move
@@ -224,6 +225,21 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               >
                 Confirm without a truck
               </ConfirmButton>
+            ) : null}
+            {canBook && job.stage === 'estimate_sent' && signed && !depositOk && days.length > 0 && days[0].dayDate >= today ? (
+              <DialogButton label="Confirm move (no deposit)" title="Confirm this move without the deposit?" testId="book-no-deposit">
+                <ActionForm action={bookWithoutDepositAction.bind(null, slug, mode, job.id)} submitLabel="Confirm move">
+                  <p className="text-sm text-zinc-700">
+                    {`The deposit (${formatMoney(signed.depositCents)}) is not paid${depositPaid > 0 ? ` (received ${formatMoney(depositPaid)})` : ''}. Confirming puts ${days.length} job day${days.length === 1 ? '' : 's'} on the calendar and emails "You're booked". The whole amount stays due. The reason is kept in the notes.`}
+                  </p>
+                  <Field label="Reason (required)" htmlFor="bnd-reason">
+                    <input id="bnd-reason" name="noDepositReason" required minLength={5} maxLength={300} className={inputClass} placeholder="e.g. Pays by check on the day; regular customer" />
+                  </Field>
+                  <label className="flex items-center gap-2 text-sm text-zinc-700">
+                    <input type="checkbox" name="allowNoTruck" /> Confirm even if no truck is free on a day
+                  </label>
+                </ActionForm>
+              </DialogButton>
             ) : null}
             {canBookPast && job.stage === 'estimate_sent' && signed && days.length > 0 && days[0].dayDate < today ? (
               <DialogButton label="Record as a past move" title="Record a move that already happened?" testId="book-past-move">

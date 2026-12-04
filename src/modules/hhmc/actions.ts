@@ -416,8 +416,18 @@ export async function bookJobAction(slug: string, mode: string, jobId: string, a
 /** Managers: record a move that already happened (its date is before today), with a reason. */
 export async function bookPastMoveAction(slug: string, mode: string, jobId: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
-    await bookJob(ctx, jobId, new Date(), { allowNoTruck: true, pastMoveReason: text(form, 'pastMoveReason') });
+    const pastMoveReason = text(form, 'pastMoveReason');
+    // A past move rarely has its deposit on record: the same reason covers it (BOOK-2).
+    await bookJob(ctx, jobId, new Date(), { allowNoTruck: true, pastMoveReason, noDepositReason: pastMoveReason });
     return 'Recorded as a past move.';
+  });
+}
+
+/** Confirm a move whose deposit is not paid (BOOK-2): a reason is required and kept in the notes. */
+export async function bookWithoutDepositAction(slug: string, mode: string, jobId: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    await bookJob(ctx, jobId, new Date(), { allowNoTruck: form.get('allowNoTruck') === 'on', noDepositReason: text(form, 'noDepositReason') });
+    return 'Move confirmed without the deposit. The reason is in the notes.';
   });
 }
 
