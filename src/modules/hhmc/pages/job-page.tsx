@@ -56,7 +56,7 @@ import { EstimateBuilder } from './estimate-builder';
 import { loadSettings } from '../settings';
 import { directionsLink, embedMapUrl, formatRoute, mapsConfigured, routeStops } from '../services/maps';
 import { depositCovered, listTrucks } from '../services/booking';
-import { lookupMileageAction, setMileageAction } from '../actions';
+import { setMileageAction } from '../actions';
 import { SourceRecords } from './source-records';
 import { cardOnFileLabel } from '../services/saved-cards';
 import { ChargeBalance, PaymentList } from './payments-panel';
@@ -384,7 +384,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                       : stops.length < 2
                         ? 'Add both addresses to get the mileage.'
                         : mapsReady
-                          ? 'Google Maps could not find these addresses exactly, or no driving route between them. Check the street number, town and ZIP, then press "Look up mileage" to see which one; or a manager can enter the miles below.'
+                          ? 'Google Maps could not find these addresses exactly. Check the street number, town and ZIP and save the addresses again, or a manager can enter the miles below.'
                           : 'Automatic mileage is not set up yet. A manager can enter the miles below.'}
                   {routeText ? (longDistance ? ` Long distance (over ${settings.longDistanceMiles} mi).` : ` Local (up to ${settings.longDistanceMiles} mi).`) : ''}
                 </p>
@@ -402,11 +402,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                   <a href={mapLink} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 sm:min-h-0">
                     Open in Google Maps ↗
                   </a>
-                ) : null}
-                {mapsReady && editable && stops.length >= 2 ? (
-                  <ConfirmButton action={lookupMileageAction.bind(null, slug, mode, job.id)} variant="secondary">
-                    {job.distanceTenths === null ? 'Look up mileage' : 'Look up again'}
-                  </ConfirmButton>
                 ) : null}
               </div>
             </div>

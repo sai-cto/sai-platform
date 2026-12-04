@@ -32,6 +32,7 @@ import {
 } from '../services/dashboard';
 import { EstimateStatusBadge, InvoiceStatusBadge, LeadStatusBadge, StageBadge, formatDay, hrefWith } from './parts';
 import { formatMonth } from '@/ui/format';
+import { RowLink } from '@/ui/row-link';
 
 const monthLabel = (month: string) => formatMonth(month, 'short');
 
@@ -271,7 +272,7 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
                 </thead>
                 <tbody>
                   {detail.rows.map((r) => (
-                    <tr key={r.id} className="hover:bg-zinc-50">
+                    <RowLink key={r.id} href={recordHref(basePath, r.href)}>
                       <Td className="min-w-36">{r.customerName}</Td>
                       <Td className="whitespace-nowrap">
                         <Link className="font-medium hover:underline" href={recordHref(basePath, r.href)}>
@@ -288,7 +289,7 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
                       <Td>
                         <StatusCell status={r.status} />
                       </Td>
-                    </tr>
+                    </RowLink>
                   ))}
                 </tbody>
                 <tfoot>

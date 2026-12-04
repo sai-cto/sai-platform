@@ -24,6 +24,7 @@ import { JOBS_PAGE_SIZE, listJobs } from '../services/jobs';
 import { jobQuery } from '../services/list-params';
 import { ExportButton } from './export-button';
 import { Check, Select, StageBadge, formatDay, hrefWith } from './parts';
+import { RowLink } from '@/ui/row-link';
 
 /** Text boxes grow to their `rows` (the shared input style fixes the height of one-line boxes). */
 export const areaClass = cn(inputClass, 'h-auto py-1.5 sm:h-auto');
@@ -75,7 +76,7 @@ export async function JobsPage({ ctx, searchParams, basePath }: PortalPageProps)
             </thead>
             <tbody>
               {rows.map(({ job, customer }) => (
-                <tr key={job.id} className="hover:bg-zinc-50">
+                <RowLink key={job.id} href={`${base}/${job.id}`}>
                   <Td><Link className="font-medium hover:underline" href={`${base}/${job.id}`}>{job.jobNumber}</Link></Td>
                   <Td>{customerName(customer)}<span className="block max-w-[16rem] truncate text-xs text-zinc-500">{job.originAddress ?? ''}</span></Td>
                   <Td className="whitespace-nowrap">{formatDay(job.moveDate)}{job.tentative ? <span className="block text-xs text-amber-700">Tentative</span> : null}</Td>
@@ -85,7 +86,7 @@ export async function JobsPage({ ctx, searchParams, basePath }: PortalPageProps)
                     {job.distanceTenths !== null ? <span className="block text-xs text-zinc-500">{formatRoute(job.distanceTenths, null)}</span> : null}
                   </Td>
                   <Td><StageBadge stage={job.stage} /></Td>
-                </tr>
+                </RowLink>
               ))}
             </tbody>
           </Table>

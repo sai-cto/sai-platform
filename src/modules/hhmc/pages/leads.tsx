@@ -18,7 +18,6 @@ import {
   convertLeadAction,
   createLeadAction,
   disqualifyLeadAction,
-  lookupLeadRouteAction,
   noContactAction,
   reopenLeadAction,
   updateLeadAction,
@@ -38,6 +37,7 @@ import { areaClass } from './jobs';
 import { Check, Fact, LeadStatusBadge, Note, Select, formatDay, hrefWith } from './parts';
 import { SourceRecords } from './source-records';
 import { formatPhone } from '@/ui/format';
+import { RowLink } from '@/ui/row-link';
 
 type Lead = typeof hhmcLeads.$inferSelect;
 
@@ -95,7 +95,7 @@ export async function LeadsPage({ ctx, searchParams, basePath }: PortalPageProps
             </thead>
             <tbody>
               {rows.map((lead) => (
-                <tr key={lead.id} className="hover:bg-zinc-50">
+                <RowLink key={lead.id} href={`${base}/${lead.id}`}>
                   <Td><Link className="font-medium hover:underline" href={`${base}/${lead.id}`}>{lead.leadNumber}</Link></Td>
                   <Td>
                     {`${lead.firstName} ${lead.lastName}`.trim()}
@@ -105,7 +105,7 @@ export async function LeadsPage({ ctx, searchParams, basePath }: PortalPageProps
                   <Td className="whitespace-nowrap">{formatDay(lead.moveDate)}</Td>
                   <Td><LeadStatusBadge status={lead.status} />{lead.status === 'new' && lead.noContactStartedAt ? <span className="ml-1"><Badge tone="amber">No contact</Badge></span> : null}</Td>
                   <Td className="whitespace-nowrap text-zinc-500">{formatRelative(lead.createdAt)}</Td>
-                </tr>
+                </RowLink>
               ))}
             </tbody>
           </Table>
@@ -281,7 +281,7 @@ export async function LeadPage({ ctx, params, basePath }: PortalPageProps) {
                     : routeText
                       ? 'By road, from Google Maps.'
                       : mapsConfigured()
-                        ? 'Press "Look up miles". If Google cannot match an address, it says which one and what it thinks was meant.'
+                        ? 'Google Maps could not find these addresses exactly. Check the street number, town and ZIP and save again.'
                         : 'Automatic miles are not set up yet.'}
                 </p>
                 <ol className="mt-2 space-y-0.5">
@@ -292,9 +292,6 @@ export async function LeadPage({ ctx, params, basePath }: PortalPageProps) {
               </div>
               <div className="flex flex-wrap gap-2">
                 {mapLink ? <a href={mapLink} target="_blank" rel="noopener noreferrer" className={buttonClass({ variant: 'secondary' })}>Open in Google Maps ↗</a> : null}
-                {canWrite && lead.status !== 'converted' && stops.length >= 2 && mapsConfigured() ? (
-                  <ConfirmButton action={lookupLeadRouteAction.bind(null, slug, mode, lead.id)} variant="secondary">{routeText ? 'Look up again' : 'Look up miles'}</ConfirmButton>
-                ) : null}
               </div>
             </div>
             {embed ? <iframe title="Route map (lead)" src={embed} className="h-72 w-full border-t border-zinc-200" loading="lazy" referrerPolicy="strict-origin-when-cross-origin" /> : null}

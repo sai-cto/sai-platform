@@ -80,7 +80,7 @@ import {
   setQuoteOptions,
   updateQuoteLine,
 } from './services/quote';
-import { applyBuilder, lookupMileage, refreshMileage, setMileageByHand } from './services/builder';
+import { applyBuilder, refreshMileage, setMileageByHand } from './services/builder';
 import { teamMemberOrSelf } from './services/team';
 import { leadRouteStops, leadStops, refreshLeadRoute } from './services/lead-route';
 import { createCatalogItem, updateCatalogItem, updateTemplate } from './services/settings';
@@ -156,13 +156,6 @@ export async function disqualifyLeadAction(slug: string, mode: string, id: strin
 
 export async function reopenLeadAction(slug: string, mode: string, id: string) {
   return run(slug, mode, (ctx) => reopenLead(ctx, id));
-}
-
-export async function lookupLeadRouteAction(slug: string, mode: string, id: string) {
-  return run(slug, mode, async (ctx) => {
-    const route = await refreshLeadRoute(ctx, id, { force: true });
-    return route ? `${(route.distanceTenths / 10).toFixed(1)} miles, about ${route.driveMinutes} minutes' drive.` : 'Done.';
-  });
 }
 
 export async function noContactAction(slug: string, mode: string, id: string) {
@@ -338,13 +331,6 @@ export async function setMileageAction(slug: string, mode: string, jobId: string
   return run(slug, mode, async (ctx) => {
     const r = await setMileageByHand(ctx, jobId, { miles: text(form, 'miles') ?? '', driveMinutes: text(form, 'driveMinutes') ?? '' });
     return `Miles set to ${(r.distanceTenths / 10).toFixed(1)} and logged on the work request.`;
-  });
-}
-
-export async function lookupMileageAction(slug: string, mode: string, jobId: string) {
-  return run(slug, mode, async (ctx) => {
-    const route = await lookupMileage(ctx, jobId);
-    return `${(route.distanceTenths / 10).toFixed(1)} miles, about ${route.driveMinutes} minutes' drive.`;
   });
 }
 

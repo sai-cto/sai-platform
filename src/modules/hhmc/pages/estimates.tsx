@@ -14,6 +14,7 @@ import { ESTIMATE_FILTERS, estimateQuery } from '../services/list-params';
 import { ExportButton } from './export-button';
 import { baseTotalCents } from '../services/pricing';
 import { EstimateStatusBadge, Select, formatDay, hrefWith } from './parts';
+import { RowLink } from '@/ui/row-link';
 
 export async function EstimatesPage({ ctx, searchParams, basePath }: PortalPageProps) {
   const filters = estimateQuery(searchParams);
@@ -62,7 +63,7 @@ export async function EstimatesPage({ ctx, searchParams, basePath }: PortalPageP
             </thead>
             <tbody>
               {rows.map(({ estimate: e, job, customer }) => (
-                <tr key={e.id} className="hover:bg-zinc-50">
+                <RowLink key={e.id} href={`${basePath}/jobs/${job.id}`}>
                   <Td className="whitespace-nowrap"><Link className="font-medium hover:underline" href={`${basePath}/jobs/${job.id}`}>{`${e.estimateNumber} v${e.version}`}</Link><span className="block text-xs text-zinc-500">{job.jobNumber}</span></Td>
                   <Td>{customerName(customer)}</Td>
                   <Td className="whitespace-nowrap">{formatDay(job.moveDate)}</Td>
@@ -71,7 +72,7 @@ export async function EstimatesPage({ ctx, searchParams, basePath }: PortalPageP
                   <Td><EstimateStatusBadge status={e.status} delivery={e.deliveryStatus} /></Td>
                   <Td>{e.createdByName ?? '—'}</Td>
                   <Td className="whitespace-nowrap text-xs">{formatDateTime(e.sentAt)}</Td>
-                </tr>
+                </RowLink>
               ))}
             </tbody>
           </Table>

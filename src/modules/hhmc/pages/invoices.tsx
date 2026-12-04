@@ -36,6 +36,7 @@ import { cardOnFileLabel } from '../services/saved-cards';
 import { ChargeBalance, PaymentList } from './payments-panel';
 import { SourceRecords } from './source-records';
 import { LineEditButton } from './line-edit';
+import { RowLink } from '@/ui/row-link';
 
 export async function InvoicesPage({ ctx, searchParams, basePath }: PortalPageProps) {
   const filters = invoiceQuery(searchParams);
@@ -74,7 +75,7 @@ export async function InvoicesPage({ ctx, searchParams, basePath }: PortalPagePr
             </thead>
             <tbody>
               {rows.map(({ invoice, job, customer }) => (
-                <tr key={invoice.id} className="hover:bg-zinc-50">
+                <RowLink key={invoice.id} href={`${base}/${invoice.id}`}>
                   <Td><Link className="font-medium hover:underline" href={`${base}/${invoice.id}`}>{invoice.invoiceNumber}</Link><span className="block text-xs text-zinc-500">{job.jobNumber}</span></Td>
                   <Td>{customerName(customer)}</Td>
                   <Td className="whitespace-nowrap">{formatDay(invoice.invoiceDate)}</Td>
@@ -82,7 +83,7 @@ export async function InvoicesPage({ ctx, searchParams, basePath }: PortalPagePr
                   <Td className="text-right tabular-nums">{formatMoney(baseTotalCents(invoice))}</Td>
                   <Td className="text-right tabular-nums">{formatMoney(Math.max(balanceOf(invoice), 0))}</Td>
                   <Td><InvoiceStatusBadge status={invoice.status} pastDue={isPastDue(invoice.status, invoice.dueDate, today)} /></Td>
-                </tr>
+                </RowLink>
               ))}
             </tbody>
           </Table>

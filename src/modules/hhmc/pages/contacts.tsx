@@ -22,6 +22,7 @@ import { baseTotalCents } from '../services/pricing';
 import { EstimateStatusBadge, Fact, InvoiceStatusBadge, LeadStatusBadge, StageBadge, formatDay, hrefWith } from './parts';
 import { SourceRecords } from './source-records';
 import { formatPhone } from '@/ui/format';
+import { RowLink } from '@/ui/row-link';
 
 export async function ContactsPage({ ctx, searchParams, basePath }: PortalPageProps) {
   const filters = contactQuery(searchParams);
@@ -69,7 +70,7 @@ export async function ContactsPage({ ctx, searchParams, basePath }: PortalPagePr
             </thead>
             <tbody>
               {rows.map(({ customer, jobs, lastMove }) => (
-                <tr key={customer.id} className="hover:bg-zinc-50">
+                <RowLink key={customer.id} href={`${base}/${customer.id}`}>
                   <Td><Link className="font-medium hover:underline" href={`${base}/${customer.id}`}>{customerName(customer)}</Link></Td>
                   <Td><span className="block break-all">{customer.email ?? '—'}</span><span className="block text-xs text-zinc-500">{customer.phone ? formatPhone(customer.phone) : ''}</span></Td>
                   <Td className="tabular-nums">{jobs ?? '—'}</Td>
@@ -77,7 +78,7 @@ export async function ContactsPage({ ctx, searchParams, basePath }: PortalPagePr
                   <Td className="text-right">
                     {canNew ? <Link className="text-xs whitespace-nowrap underline" href={`${basePath}/jobs/new?customer=${customer.id}`}>New estimate / work request</Link> : null}
                   </Td>
-                </tr>
+                </RowLink>
               ))}
             </tbody>
           </Table>
@@ -131,13 +132,13 @@ export async function ContactPage({ ctx, params, basePath }: PortalPageProps) {
                   {jobs.map((job) => {
                     const est = estimates.find((e) => e.jobId === job.id && e.status !== 'void') ?? estimates.find((e) => e.jobId === job.id);
                     return (
-                      <tr key={job.id} className="hover:bg-zinc-50">
+                      <RowLink key={job.id} href={`${basePath}/jobs/${job.id}`}>
                         <Td><Link className="font-medium hover:underline" href={`${basePath}/jobs/${job.id}`}>{job.jobNumber}</Link></Td>
                         <Td className="whitespace-nowrap">{formatDay(job.moveDate)}</Td>
                         <Td><span className="block max-w-[22rem] truncate">{[job.originAddress, job.destinationAddress].filter(Boolean).join(' → ') || '—'}</span></Td>
                         <Td>{est ? <span className="flex items-center gap-2"><span className="tabular-nums">{formatMoney(baseTotalCents(est))}</span><EstimateStatusBadge status={est.status} delivery={est.deliveryStatus} /></span> : '—'}</Td>
                         <Td><StageBadge stage={job.stage} /></Td>
-                      </tr>
+                      </RowLink>
                     );
                   })}
                 </tbody>
@@ -163,13 +164,13 @@ export async function ContactPage({ ctx, params, basePath }: PortalPageProps) {
                 </thead>
                 <tbody>
                   {invoices.map((i) => (
-                    <tr key={i.id} className="hover:bg-zinc-50">
+                    <RowLink key={i.id} href={`${basePath}/invoices/${i.id}`}>
                       <Td><Link className="font-medium hover:underline" href={`${basePath}/invoices/${i.id}`}>{i.invoiceNumber}</Link></Td>
                       <Td className="whitespace-nowrap">{formatDay(i.invoiceDate)}</Td>
                       <Td className="tabular-nums">{formatMoney(baseTotalCents(i))}</Td>
                       <Td className="tabular-nums">{formatMoney(i.balanceCents)}</Td>
                       <Td><InvoiceStatusBadge status={i.status} /></Td>
-                    </tr>
+                    </RowLink>
                   ))}
                 </tbody>
               </Table>
