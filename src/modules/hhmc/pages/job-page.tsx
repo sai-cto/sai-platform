@@ -300,6 +300,152 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             </dl>
           </Card>
 
+          <Card title="Route and mileage" tone="sky" flush>
+            <div className="flex flex-wrap items-start justify-between gap-3 p-4">
+              <div className="min-w-0 space-y-1 text-sm">
+                <p className="text-2xl font-semibold tabular-nums" data-testid="route-miles">
+                  {routeText ?? 'Mileage not set'}
+                </p>
+                <p className="text-xs text-zinc-500">
+                  {job.distanceSource === 'maps'
+                    ? `From Google Maps, through ${stops.length} stop${stops.length === 1 ? '' : 's'}.`
+                    : job.distanceSource === 'manual'
+                      ? 'Typed in by staff.'
+                      : stops.length < 2
+                        ? 'Add both addresses to get the mileage.'
+                        : mapsReady
+                          ? 'Google Maps could not find these addresses exactly. Check the street number, town and ZIP and save the addresses again, or a manager can enter the miles below.'
+                          : 'Automatic mileage is not set up yet. A manager can enter the miles below.'}
+                  {routeText ? (longDistance ? ` Long distance (over ${settings.longDistanceMiles} mi).` : ` Local (up to ${settings.longDistanceMiles} mi).`) : ''}
+                </p>
+                <ol className="mt-2 space-y-0.5 text-sm">
+                  {stops.map((stop, i) => (
+                    <li key={`${i}-${stop}`}>
+                      <span className="mr-1.5 inline-block w-14 text-xs text-zinc-500">{i === 0 ? 'Pick-up' : i === stops.length - 1 ? 'Drop-off' : `Stop ${i}`}</span>
+                      {stop}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {mapLink ? (
+                  <a href={mapLink} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 sm:min-h-0">
+                    Open in Google Maps ↗
+                  </a>
+                ) : null}
+              </div>
+            </div>
+            {canBook && editable && stops.length >= 2 ? (
+              <div className="border-t border-zinc-200 px-4 py-3">
+                <Disclosure summary={job.distanceTenths === null ? 'Enter the miles by hand' : 'Override the miles'}>
+                  <ActionForm action={setMileageAction.bind(null, slug, mode, job.id)} submitLabel="Set miles" resetOnSuccess={false}>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field label="Miles" htmlFor="mi-miles"><input id="mi-miles" name="miles" inputMode="decimal" required className={inputClass} placeholder="e.g. 212.4" defaultValue={job.distanceTenths !== null ? (job.distanceTenths / 10).toFixed(1) : ''} /></Field>
+                      <Field label="Drive time in minutes (optional)" htmlFor="mi-minutes"><input id="mi-minutes" name="driveMinutes" inputMode="numeric" className={inputClass} placeholder="e.g. 245" defaultValue={job.driveMinutes ?? ''} /></Field>
+                    </div>
+                    <p className="text-xs text-zinc-500">Used for pricing and the service type. The change is logged in the notes.</p>
+                  </ActionForm>
+                </Disclosure>
+              </div>
+            ) : null}
+            {embed ? (
+              <iframe
+                title="Route map"
+                src={embed}
+                className="h-96 w-full border-t border-zinc-200"
+                loading="lazy"
+                referrerPolicy="strict-origin-when-cross-origin"
+              />
+            ) : null}
+          </Card>
+
+        </div>
+
+        <div className="min-w-0 space-y-5">
+          <Card title="Log a call or note">
+            {canWrite ? (
+              <ActionForm action={addJobNoteAction.bind(null, slug, mode, job.id)} submitLabel="Save">
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Kind" htmlFor="jn-kind">
+                    <Select id="jn-kind" name="kind" defaultValue="call">
+                      <option value="call">Call</option>
+                      <option value="note">Note</option>
+                    </Select>
+                  </Field>
+                  <Field label="Call outcome" htmlFor="jn-outcome">
+                    <Select id="jn-outcome" name="callOutcome" defaultValue="spoke">
+                      {Object.entries(CALL_OUTCOME_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </Select>
+                  </Field>
+                </div>
+                <Field label="Note" htmlFor="jn-body"><textarea id="jn-body" name="body" rows={2} className={areaClass} /></Field>
+              </ActionForm>
+            ) : null}
+            <LeadNotes lead={data.lead} job={job} />
+            {notes.length ? (
+              <ul className="mt-4 space-y-2 text-sm">
+                {notes.map((n) => (
+                  <li key={n.id} className="border-b border-zinc-100 pb-2">
+                    <span className="font-medium">{n.kind === 'call' ? CALL_OUTCOME_LABELS[n.callOutcome ?? 'spoke'] : 'Note'}</span>
+                    {n.body ? ` — ${n.body}` : ''}
+                    <span className="block text-xs text-zinc-500">{`${n.authorName} · ${formatDateTime(n.createdAt)}${n.jobId !== job.id && data.lead ? ` · from lead ${data.lead.leadNumber}` : ''}`}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </Card>
+
+          {data.payments !== null ? (
+            <div id="payments" className="scroll-mt-24">
+            <Card title="Payments" tone="emerald" description={<Link className="hover:underline" href={`/console/${slug}/${mode}/data/core.payment`}>All payments</Link>}>
+              <PaymentList ctx={ctx} rows={data.payments} />
+            </Card>
+            </div>
+          ) : null}
+
+          <Card title="Emails">
+            <p className="mb-2 text-xs text-zinc-500">{settings.automaticCustomerEmails ? 'Automatic customer emails are ON (Settings).' : 'Automatic customer emails are off: customers are emailed only when a manager presses Send.'}</p>
+            {/* Automatic emails are off by default: then the list (old, cancelled test entries) is hidden. */}
+            {settings.automaticCustomerEmails ? (
+              <>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Automatic emails</h3>
+                {liveQueue.length === 0 ? (
+                  <p className="text-sm text-zinc-500">No automatic emails.</p>
+                ) : (
+                  <ul className="space-y-1 text-sm">
+                    {liveQueue.map((q) => (
+                      <li key={q.id}>
+                        {q.ruleName}
+                        <span className="block text-xs text-zinc-500">{q.status === 'queued' ? `Due ${formatDateTime(q.dueAt)}` : q.status === 'sent' ? `Sent ${formatDateTime(q.sentAt)}` : `${q.status}: ${q.cancelledReason ?? ''}`}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : null}
+            {settings.automaticCustomerEmails ? <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-zinc-500">Emails sent</h3> : null}
+            <JobEmailList ctx={ctx} basePath={basePath} jobId={job.id} logged={emailLog} />
+          </Card>
+
+          {activity ? (
+            <Card title="Activity">
+              {activity.length === 0 ? <p className="text-sm text-zinc-500">Nothing logged yet. (Demo data is loaded without log entries.)</p> : null}
+              <ul className="space-y-2 text-sm">
+                {activity.map((a) => (
+                  <li key={a.id}>
+                    {a.summary}
+                    <span className="block text-xs text-zinc-500">{`${a.actorName} · ${formatDateTime(a.occurredAt)}`}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
+          <SourceRecords records={source} />
+        </div>
+      </div>
+
+      {/* The quote and everything after it use the full width (managers, Dec 2026): no empty right column. */}
+      <div className="mt-5 min-w-0 space-y-5" data-testid="job-main-full">
           <div id="quote" className="scroll-mt-24" />
           <Card
             title="Quote"
@@ -386,65 +532,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               </Disclosure>
           </Card>
           ) : null}
-
-          <Card title="Route and mileage" tone="sky" flush>
-            <div className="flex flex-wrap items-start justify-between gap-3 p-4">
-              <div className="min-w-0 space-y-1 text-sm">
-                <p className="text-2xl font-semibold tabular-nums" data-testid="route-miles">
-                  {routeText ?? 'Mileage not set'}
-                </p>
-                <p className="text-xs text-zinc-500">
-                  {job.distanceSource === 'maps'
-                    ? `From Google Maps, through ${stops.length} stop${stops.length === 1 ? '' : 's'}.`
-                    : job.distanceSource === 'manual'
-                      ? 'Typed in by staff.'
-                      : stops.length < 2
-                        ? 'Add both addresses to get the mileage.'
-                        : mapsReady
-                          ? 'Google Maps could not find these addresses exactly. Check the street number, town and ZIP and save the addresses again, or a manager can enter the miles below.'
-                          : 'Automatic mileage is not set up yet. A manager can enter the miles below.'}
-                  {routeText ? (longDistance ? ` Long distance (over ${settings.longDistanceMiles} mi).` : ` Local (up to ${settings.longDistanceMiles} mi).`) : ''}
-                </p>
-                <ol className="mt-2 space-y-0.5 text-sm">
-                  {stops.map((stop, i) => (
-                    <li key={`${i}-${stop}`}>
-                      <span className="mr-1.5 inline-block w-14 text-xs text-zinc-500">{i === 0 ? 'Pick-up' : i === stops.length - 1 ? 'Drop-off' : `Stop ${i}`}</span>
-                      {stop}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {mapLink ? (
-                  <a href={mapLink} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 sm:min-h-0">
-                    Open in Google Maps ↗
-                  </a>
-                ) : null}
-              </div>
-            </div>
-            {canBook && editable && stops.length >= 2 ? (
-              <div className="border-t border-zinc-200 px-4 py-3">
-                <Disclosure summary={job.distanceTenths === null ? 'Enter the miles by hand' : 'Override the miles'}>
-                  <ActionForm action={setMileageAction.bind(null, slug, mode, job.id)} submitLabel="Set miles" resetOnSuccess={false}>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field label="Miles" htmlFor="mi-miles"><input id="mi-miles" name="miles" inputMode="decimal" required className={inputClass} placeholder="e.g. 212.4" defaultValue={job.distanceTenths !== null ? (job.distanceTenths / 10).toFixed(1) : ''} /></Field>
-                      <Field label="Drive time in minutes (optional)" htmlFor="mi-minutes"><input id="mi-minutes" name="driveMinutes" inputMode="numeric" className={inputClass} placeholder="e.g. 245" defaultValue={job.driveMinutes ?? ''} /></Field>
-                    </div>
-                    <p className="text-xs text-zinc-500">Used for pricing and the service type. The change is logged in the notes.</p>
-                  </ActionForm>
-                </Disclosure>
-              </div>
-            ) : null}
-            {embed ? (
-              <iframe
-                title="Route map"
-                src={embed}
-                className="h-72 w-full border-t border-zinc-200"
-                loading="lazy"
-                referrerPolicy="strict-origin-when-cross-origin"
-              />
-            ) : null}
-          </Card>
 
           <div id="estimates" className="scroll-mt-24" />
           <Card title="Estimates" tone="violet" description="Frozen snapshots of the quote. Only one is ever in force." flush>
@@ -718,89 +805,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             ) : null}
             </Card>
           ) : null}
-        </div>
-
-        <div className="min-w-0 space-y-5">
-          <Card title="Log a call or note">
-            {canWrite ? (
-              <ActionForm action={addJobNoteAction.bind(null, slug, mode, job.id)} submitLabel="Save">
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Kind" htmlFor="jn-kind">
-                    <Select id="jn-kind" name="kind" defaultValue="call">
-                      <option value="call">Call</option>
-                      <option value="note">Note</option>
-                    </Select>
-                  </Field>
-                  <Field label="Call outcome" htmlFor="jn-outcome">
-                    <Select id="jn-outcome" name="callOutcome" defaultValue="spoke">
-                      {Object.entries(CALL_OUTCOME_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                    </Select>
-                  </Field>
-                </div>
-                <Field label="Note" htmlFor="jn-body"><textarea id="jn-body" name="body" rows={2} className={areaClass} /></Field>
-              </ActionForm>
-            ) : null}
-            <LeadNotes lead={data.lead} job={job} />
-            {notes.length ? (
-              <ul className="mt-4 space-y-2 text-sm">
-                {notes.map((n) => (
-                  <li key={n.id} className="border-b border-zinc-100 pb-2">
-                    <span className="font-medium">{n.kind === 'call' ? CALL_OUTCOME_LABELS[n.callOutcome ?? 'spoke'] : 'Note'}</span>
-                    {n.body ? ` — ${n.body}` : ''}
-                    <span className="block text-xs text-zinc-500">{`${n.authorName} · ${formatDateTime(n.createdAt)}${n.jobId !== job.id && data.lead ? ` · from lead ${data.lead.leadNumber}` : ''}`}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </Card>
-
-          {data.payments !== null ? (
-            <div id="payments" className="scroll-mt-24">
-            <Card title="Payments" tone="emerald" description={<Link className="hover:underline" href={`/console/${slug}/${mode}/data/core.payment`}>All payments</Link>}>
-              <PaymentList ctx={ctx} rows={data.payments} />
-            </Card>
-            </div>
-          ) : null}
-
-          <Card title="Emails">
-            <p className="mb-2 text-xs text-zinc-500">{settings.automaticCustomerEmails ? 'Automatic customer emails are ON (Settings).' : 'Automatic customer emails are off: customers are emailed only when a manager presses Send.'}</p>
-            {/* Automatic emails are off by default: then the list (old, cancelled test entries) is hidden. */}
-            {settings.automaticCustomerEmails ? (
-              <>
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Automatic emails</h3>
-                {liveQueue.length === 0 ? (
-                  <p className="text-sm text-zinc-500">No automatic emails.</p>
-                ) : (
-                  <ul className="space-y-1 text-sm">
-                    {liveQueue.map((q) => (
-                      <li key={q.id}>
-                        {q.ruleName}
-                        <span className="block text-xs text-zinc-500">{q.status === 'queued' ? `Due ${formatDateTime(q.dueAt)}` : q.status === 'sent' ? `Sent ${formatDateTime(q.sentAt)}` : `${q.status}: ${q.cancelledReason ?? ''}`}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            ) : null}
-            {settings.automaticCustomerEmails ? <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-zinc-500">Emails sent</h3> : null}
-            <JobEmailList ctx={ctx} basePath={basePath} jobId={job.id} logged={emailLog} />
-          </Card>
-
-          {activity ? (
-            <Card title="Activity">
-              {activity.length === 0 ? <p className="text-sm text-zinc-500">Nothing logged yet. (Demo data is loaded without log entries.)</p> : null}
-              <ul className="space-y-2 text-sm">
-                {activity.map((a) => (
-                  <li key={a.id}>
-                    {a.summary}
-                    <span className="block text-xs text-zinc-500">{`${a.actorName} · ${formatDateTime(a.occurredAt)}`}</span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          ) : null}
-          <SourceRecords records={source} />
-        </div>
       </div>
     </>
   );

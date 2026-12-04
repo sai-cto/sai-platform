@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { ActionForm, type ActionResult } from '@/ui/action-form';
 import { cn } from '@/ui/cn';
 import { ConfirmButton } from '@/ui/confirm-button';
-import { Field, inputClass } from '@/ui/layout';
+import { inputClass } from '@/ui/layout';
 import {
   computeDeposit,
   computeTotals,
@@ -149,7 +149,7 @@ export function QuoteEditor({
         <div className="border-t border-zinc-200 p-4">
           <ActionForm
             action={addLine}
-            submitLabel="Add line"
+            submitLabel="+ Add line"
             onSuccess={() => {
               setItemId('');
               setSection(GROUP_SECTION[group]);
@@ -159,70 +159,108 @@ export function QuoteEditor({
               setDiscount('');
             }}
           >
-            {/* Three rows so nothing is cut off: what to add, (your own line: its name and section), then how much. */}
-            <div className="grid gap-3 sm:grid-cols-12">
-              <Field label="Charge type" htmlFor="ql-group" className="sm:col-span-5">
-                <select
-                  id="ql-group"
-                  value={group}
-                  onChange={(e) => {
-                    const next = e.target.value as ChargeGroup;
-                    setGroup(next);
-                    setItemId('');
-                    setSection(GROUP_SECTION[next]);
-                  }}
-                  className={inputClass}
-                >
-                  {CHARGE_GROUPS.map((g) => (
-                    <option key={g} value={g}>{`${g} (${catalog.filter((c) => chargeGroupOf(c) === g).length})`}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Item" htmlFor="ql-item" className="sm:col-span-7">
-                <select
-                  id="ql-item"
-                  name="catalogItemId"
-                  value={itemId}
-                  onChange={(e) => {
-                    setItemId(e.target.value);
-                    // A per-mile item starts at the route's miles (Google Maps); it can be changed.
-                    const picked = catalog.find((c) => c.id === e.target.value);
-                    if (picked?.unit === 'mile' && routeMiles && !qty) setQty(routeMiles);
-                  }}
-                  className={inputClass}
-                >
-                  <option value="">Type my own…</option>
-                  {groupItems.map((c) => (
-                    <option key={c.id} value={c.id}>{`${c.name} · ${usd(c.rateCents)}/${c.unit}`}</option>
-                  ))}
-                </select>
-              </Field>
-              {item ? (
-                <input type="hidden" name="section" value={sectionOfItem(item)} />
-              ) : (
-                <>
-                  <Field label="Name" htmlFor="ql-name" className="sm:col-span-7"><input id="ql-name" name="name" placeholder="What the customer sees on the estimate" className={inputClass} /></Field>
-                  <Field label="Section" htmlFor="ql-section" className="sm:col-span-5">
-                    <select id="ql-section" name="section" value={section} onChange={(e) => setSection(e.target.value as SectionKey)} className={inputClass}>
-                      {SECTIONS.map((sec) => <option key={sec.key} value={sec.key}>{sec.label}</option>)}
-                    </select>
-                  </Field>
-                </>
-              )}
-              <Field label={`Qty${item ? ` (${item.unit})` : ''}`} htmlFor="ql-qty" className="sm:col-span-3"><input id="ql-qty" name="qty" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="2.5" className={inputClass} /></Field>
-              <Field label="Rate ($)" htmlFor="ql-rate" className="sm:col-span-3"><input id="ql-rate" name="rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder={item ? (item.rateCents / 100).toFixed(2) : '195'} className={inputClass} /></Field>
-              <Field label="Discount" htmlFor="ql-dtype" className="sm:col-span-6">
-                <div className="flex gap-2">
-                  <select id="ql-dtype" name="discountType" value={discountType} onChange={(e) => setDiscountType(e.target.value)} className={cn(inputClass, 'w-28 shrink-0')} aria-label="Discount type">
-                    <option value="">None</option>
-                    <option value="percent">%</option>
-                    <option value="amount">$</option>
-                  </select>
-                  {discountType ? <input name="discount" aria-label="Discount amount" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder={discountType === 'percent' ? '10' : '25.00'} className={inputClass} /> : null}
-                </div>
-              </Field>
+            {/* Like the Movegistics "Additional Line Items" form the managers know: headings with the
+                boxes under them, then a full-width Description. A line not in the list is named by its
+                Description. */}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[56rem] border-collapse text-left text-sm" data-testid="quote-line-form">
+                <thead>
+                  <tr className="text-xs font-medium text-zinc-600">
+                    <th className="w-[15%] pr-2 pb-1 font-medium"><label htmlFor="ql-group">Category</label></th>
+                    <th className="w-[24%] pr-2 pb-1 font-medium"><label htmlFor="ql-item">Item</label></th>
+                    <th className="w-[9%] pr-2 pb-1 font-medium"><label htmlFor="ql-unit">Unit</label></th>
+                    <th className="w-[9%] pr-2 pb-1 font-medium"><label htmlFor="ql-qty">Qty</label></th>
+                    <th className="w-[11%] pr-2 pb-1 font-medium"><label htmlFor="ql-rate">Rate ($)</label></th>
+                    <th className="w-[10%] pr-2 pb-1 font-medium"><label htmlFor="ql-discount">Discount</label></th>
+                    <th className="w-[10%] pr-2 pb-1 font-medium"><label htmlFor="ql-dtype">Type</label></th>
+                    <th className="w-[12%] pb-1 text-right font-medium">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="align-top">
+                    <td className="pr-2">
+                      <select
+                        id="ql-group"
+                        value={group}
+                        onChange={(e) => {
+                          const next = e.target.value as ChargeGroup;
+                          setGroup(next);
+                          setItemId('');
+                          setSection(GROUP_SECTION[next]);
+                        }}
+                        className={inputClass}
+                      >
+                        {CHARGE_GROUPS.map((g) => (
+                          <option key={g} value={g}>{`${g} (${catalog.filter((c) => chargeGroupOf(c) === g).length})`}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="pr-2">
+                      <select
+                        id="ql-item"
+                        name="catalogItemId"
+                        value={itemId}
+                        onChange={(e) => {
+                          setItemId(e.target.value);
+                          // A per-mile item starts at the route's miles (Google Maps); it can be changed.
+                          const picked = catalog.find((c) => c.id === e.target.value);
+                          if (picked?.unit === 'mile' && routeMiles && !qty) setQty(routeMiles);
+                        }}
+                        className={inputClass}
+                      >
+                        <option value="">Other (type it in Description)</option>
+                        {groupItems.map((c) => (
+                          <option key={c.id} value={c.id}>{`${c.name} · ${usd(c.rateCents)}/${c.unit}`}</option>
+                        ))}
+                      </select>
+                      <input type="hidden" name="section" value={item ? sectionOfItem(item) : section} />
+                    </td>
+                    <td className="pr-2">
+                      {item ? (
+                        <input id="ql-unit" value={item.unit} readOnly className={cn(inputClass, 'bg-zinc-50 text-zinc-600')} />
+                      ) : (
+                        <input id="ql-unit" name="unit" placeholder="hour" className={inputClass} />
+                      )}
+                    </td>
+                    <td className="pr-2">
+                      <input id="ql-qty" name="qty" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="1" className={inputClass} />
+                    </td>
+                    <td className="pr-2">
+                      <input id="ql-rate" name="rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder={item ? (item.rateCents / 100).toFixed(2) : '195'} className={inputClass} />
+                    </td>
+                    <td className="pr-2">
+                      <input id="ql-discount" name="discount" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} disabled={!discountType} placeholder={discountType === 'percent' ? '10' : discountType === 'amount' ? '25.00' : '0'} className={inputClass} />
+                    </td>
+                    <td className="pr-2">
+                      <select id="ql-dtype" name="discountType" value={discountType} onChange={(e) => setDiscountType(e.target.value)} className={inputClass}>
+                        <option value="">None</option>
+                        <option value="percent">%</option>
+                        <option value="amount">$</option>
+                      </select>
+                    </td>
+                    <td className="py-2 text-right text-base font-semibold whitespace-nowrap tabular-nums" data-testid="quote-line-draft-total">
+                      {usd(draft ? lineTotalCents(draft) : 0)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td colSpan={8} className="pt-3">
+                      <label htmlFor="ql-description" className="mb-1 block text-xs font-medium text-zinc-600">
+                        Description
+                      </label>
+                      <textarea
+                        id="ql-description"
+                        // A line not in the list is named by its Description; a listed item keeps its name and shows this under it.
+                        name={item ? 'description' : 'name'}
+                        rows={2}
+                        maxLength={item ? 1000 : 200}
+                        placeholder={item ? 'Optional: shown under the item on the estimate' : 'What the customer sees on the estimate, e.g. Piano moving'}
+                        className={inputClass}
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-            {draft ? <p className="text-xs text-zinc-600">This line: {usd(lineTotalCents(draft))}</p> : null}
           </ActionForm>
         </div>
       ) : null}
