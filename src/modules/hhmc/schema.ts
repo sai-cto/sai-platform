@@ -689,7 +689,7 @@ export const hhmcCustomerEmails = tenantTable(
     estimateId: uuid('estimate_id'),
     invoiceId: uuid('invoice_id'),
     fromAddress: text('from_address').notNull(),
-    /** Who it actually went to (in Test mode: the test inbox only). */
+    /** Who it actually went to (before Dec 2026, Test mode went to the test inbox only). */
     toAddresses: text('to_addresses').array().notNull(),
     ccAddresses: text('cc_addresses').array().notNull().default(sql`'{}'::text[]`),
     /** What the manager typed in To and CC (differs from the above only in Test mode). */

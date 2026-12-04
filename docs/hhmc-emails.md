@@ -44,11 +44,12 @@ never overwrites their changes.
   is released or the job cancelled, **Send calendar cancellation**. Nothing is sent by the change
   itself. Both are logged in the history as "calendar invite". Exchange role "Application
   Calendars.ReadWrite", in the same hiredhands@-only scope. Code: `services/email/booking-invites.ts`.
-- **Test mode** sends ONLY to the test inbox (server setting `HHMC_TEST_EMAIL_TO`, the CTO's
-  address; with none set, Test mode sends nothing), whatever is typed in To and CC, with "[TEST]" in the
-  subject and a banner naming who it would have gone to. **Live** sends only when Settings ›
-  "Email customers from Live" is on (off by default) and, if the server sets
-  `EMAIL_ALLOWED_RECIPIENTS`, only to those addresses. The pilot site sends only from Test mode (to the test inbox), never from Live; the demo site never sends.
+- **Where it goes (Dec 2026, DECISIONS MAIL-1):** to the addresses in To and CC, in Live and in
+  Test mode alike, and only after a manager presses Send and confirms. Test mode puts "[TEST]" in
+  the subject and a "practice only" line at the top. Live sends while Settings › "Email customers
+  from Live" is on (the default; off stops every Live send). `EMAIL_ALLOWED_RECIPIENTS` limits only
+  the platform's automatic emails, not these. The AWS (pilot) site sends like everywhere else;
+  the demo site never sends. `HHMC_TEST_EMAIL_TO` is no longer used.
 - **Server settings:** `HHMC_MAIL_PROVIDER=graph`, `HHMC_MAIL_CLIENT_ID`, `HHMC_MAIL_FROM`
   (default hiredhands@studentagencies.com), the tenant from `MICROSOFT_TENANT_ID`, and the secret
   `HHMC_MAIL_CLIENT_SECRET` from Secrets Manager `sai/console/hhmc-mail-client-secret`

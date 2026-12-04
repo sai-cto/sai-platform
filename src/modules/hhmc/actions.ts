@@ -789,7 +789,7 @@ export async function sendCustomerEmailAction(
     });
     href = `${portalPath(ctx)}/emails/${email.id}`;
     if (alreadySent) return 'Already sent.';
-    const sent = email.testMode ? `Sent to the test inbox (${email.toAddresses.join(', ')}).` : `Sent to ${email.toAddresses.join(', ')}.`;
+    const sent = `Sent to ${email.toAddresses.join(', ')}${email.testMode ? ' (Test mode, marked [TEST])' : ''}.`;
     return email.error ? `${sent} ${email.error}` : sent;
   });
   return { ...result, href: result.ok ? href : undefined };

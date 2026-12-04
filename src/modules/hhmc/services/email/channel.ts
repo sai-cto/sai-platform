@@ -146,11 +146,3 @@ export function mailFrom(): string {
   return process.env.HHMC_MAIL_FROM?.trim() || 'hiredhands@studentagencies.com';
 }
 
-/**
- * Test mode sends ONLY to this one address (server setting HHMC_TEST_EMAIL_TO, kept out of the
- * repository), whatever is typed in To and CC. Not set: Test mode sends nothing.
- */
-export function testInbox(): string | null {
-  const value = process.env.HHMC_TEST_EMAIL_TO?.trim().toLowerCase() ?? '';
-  return /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s,;<>"]+$/.test(value) ? value : null;
-}

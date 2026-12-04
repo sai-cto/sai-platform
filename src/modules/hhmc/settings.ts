@@ -49,8 +49,8 @@ export const settingsDefaults: HhmcSettings = {
   // NO automatic customer emails (managers, Nov 2026): the only email a customer gets is one a
   // manager previews and sends. The automations stay in place, switched off.
   automaticCustomerEmails: false,
-  // Off until a manager decides Live customers may be emailed (Test mode always works).
-  liveCustomerEmails: false,
+  // On (CTO, Dec 2026: MAIL-1): a manager's Send reaches the customer. Off stops every Live send.
+  liveCustomerEmails: true,
   roundingMinutes: 15,
   estimateExpiryDays: 30,
   crewCapacityPerDay: 12,
@@ -80,7 +80,7 @@ export const settingsFields: SettingField[] = [
   { key: 'serviceTaxPercent', label: 'Service tax (%)', type: 'number', help: 'Applied when "Service tax" is ticked on a quote or invoice.' },
   { key: 'serviceTaxOnByDefault', label: 'New quotes include service tax', type: 'boolean', help: 'Off until a manager confirms HHMC charges service tax (DECISIONS H4).' },
   { key: 'autoSendDueEmails', label: 'Send due automatic emails on a schedule', type: 'boolean', help: 'The hosting scheduler runs every 15 minutes. Off: due emails go out only when the tech team presses "Run due emails".' },
-  { key: 'liveCustomerEmails', label: 'Email customers from Live', type: 'boolean', help: 'On: managers can send estimate and invoice emails to real customers from hiredhands@studentagencies.com (after a preview and a confirm). Off: Send is refused in Live. Test mode always sends, and only to the test inbox.' },
+  { key: 'liveCustomerEmails', label: 'Email customers from Live', type: 'boolean', help: 'On: managers can send estimate, invoice and booking emails to customers from hiredhands@studentagencies.com (after a preview and a confirm). Off: Send is refused in Live. Test mode sends to the typed address too, marked [TEST]. Nothing is ever sent without a manager pressing Send.' },
   { key: 'automaticCustomerEmails', label: 'Automatic customer emails (drip, reminders, receipts)', type: 'boolean', help: 'Off (recommended): no email ever goes to a customer by itself; only a manager pressing Send emails them. On: the automation rules queue emails again (estimate drip, booking, receipts, past due …).' },
   { key: 'roundingMinutes', label: 'Bill time in steps of (minutes)', type: 'number' },
   { key: 'estimateExpiryDays', label: 'Estimates expire after (days)', type: 'number' },

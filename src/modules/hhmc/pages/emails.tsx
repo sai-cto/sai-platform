@@ -66,7 +66,7 @@ export async function EmailPreviewPage({ ctx, params, searchParams, basePath }: 
           link={draft.link}
           linkLabel={kind === 'invoice' ? "Customer's link (pay the invoice by card)" : kind === 'booking' ? "Customer's link (their signed estimate and deposit)" : "Customer's link (review, sign and pay the deposit)"}
           invites={draft.invites}
-          testRedirect={draft.rule.mode === 'test' ? draft.rule.redirectTo : null}
+          testMode={draft.rule.mode === 'test'}
           blocked={!canSend ? 'You do not have permission to send customer emails.' : draft.rule.mode === 'blocked' ? draft.rule.reason : null}
           from={mailFrom()}
           kindLabel={KIND_LABEL[kind]}
@@ -137,7 +137,11 @@ export async function EmailViewPage({ ctx, params, basePath }: PortalPageProps) 
           {email.testMode ? (
             <>
               <dt className="text-zinc-500">Test mode</dt>
-              <dd>{`Typed in To: ${email.requestedTo.join(', ')}${email.requestedCc.length ? `; CC: ${email.requestedCc.join(', ')}` : ''}`}</dd>
+              <dd>
+                {email.requestedTo.join(',') === email.toAddresses.join(',')
+                  ? 'Yes: marked [TEST]'
+                  : `Sent to the test inbox (before Dec 2026). Typed in To: ${email.requestedTo.join(', ')}${email.requestedCc.length ? `; CC: ${email.requestedCc.join(', ')}` : ''}`}
+              </dd>
             </>
           ) : null}
           <dt className="text-zinc-500">Type</dt>

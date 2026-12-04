@@ -18,7 +18,8 @@ type Props = {
   attachments: { name: string; href: string }[];
   link: string | null;
   linkLabel: string;
-  testRedirect: string | null;
+  /** Test mode: the email still goes to the typed addresses, labelled [TEST]. */
+  testMode: boolean;
   blocked: string | null;
   from: string;
   kindLabel: string;
@@ -27,7 +28,7 @@ type Props = {
   invites?: { label: string; location: string }[];
 };
 
-export function EmailComposer({ action, initial, attachments, link, linkLabel, testRedirect, blocked, from, kindLabel, resendOfId, invites = [] }: Props) {
+export function EmailComposer({ action, initial, attachments, link, linkLabel, testMode, blocked, from, kindLabel, resendOfId, invites = [] }: Props) {
   const router = useRouter();
   const [to, setTo] = useState(initial.to);
   const [cc, setCc] = useState(initial.cc);
@@ -63,9 +64,9 @@ export function EmailComposer({ action, initial, attachments, link, linkLabel, t
   const label = 'mb-1 block text-xs font-medium text-zinc-600';
   return (
     <div className="space-y-4" data-testid="email-composer">
-      {testRedirect ? (
+      {testMode ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="test-mode-note">
-          <strong>Test mode:</strong> this email goes ONLY to {testRedirect}, labelled [TEST], whatever is in To and CC.
+          <strong>Test mode:</strong> this email goes to the addresses in To and CC, with [TEST] in the subject. Check the address before sending.
         </p>
       ) : null}
       {blocked ? (
@@ -146,11 +147,8 @@ export function EmailComposer({ action, initial, attachments, link, linkLabel, t
             <AlertDialog.Title className="text-base font-semibold text-zinc-900">{`Send this ${kindLabel} email?`}</AlertDialog.Title>
             <AlertDialog.Description asChild>
               <div className="mt-2 space-y-1 text-sm text-zinc-700">
-                {testRedirect ? (
-                  <p><strong>{`Test mode: to ${testRedirect} only`}</strong>{`, with "[TEST]" in the subject. (In Live it would go to ${to || '—'}${cc ? `, CC ${cc}` : ''}.)`}</p>
-                ) : (
-                  <p>To <strong>{to || '—'}</strong>{cc ? <> · CC <strong>{cc}</strong></> : null}</p>
-                )}
+                <p>To <strong>{to || '—'}</strong>{cc ? <> · CC <strong>{cc}</strong></> : null}</p>
+                {testMode ? <p><strong>Test mode:</strong> {'sent for real, with "[TEST]" in the subject.'}</p> : null}
                 <p>{`From ${from}, with ${attachments.length} attachment${attachments.length === 1 ? '' : 's'}${invites.length ? ` and ${invites.length} calendar invite${invites.length === 1 ? '' : 's'}` : ''}.`}</p>
                 <p className="text-zinc-500">{subject}</p>
               </div>

@@ -19,7 +19,6 @@ import { sendEstimate } from '@/modules/hhmc/services/estimates';
 import { createInvoice } from '@/modules/hhmc/services/invoices';
 import { fakeMailChannel, setMailChannel } from '@/modules/hhmc/services/email/channel';
 
-const TEST_INBOX = 'test.inbox@example.com';
 import {
   customerEmailsFor,
   draftAttachment,
@@ -54,7 +53,7 @@ beforeEach(() => {
   delete process.env.EMAIL_ALLOWED_RECIPIENTS;
   delete process.env.PILOT_MODE;
   delete process.env.DEMO_MODE;
-  process.env.HHMC_TEST_EMAIL_TO = TEST_INBOX;
+  delete process.env.HHMC_TEST_EMAIL_TO;
 });
 afterEach(() => {
   setEmailChannel(consoleEmailChannel);
@@ -253,24 +252,25 @@ describe('failures', () => {
 });
 
 describe('Test mode and Live', () => {
-  it(`Test mode sends ONLY to ${TEST_INBOX}, labelled [TEST], whatever is typed`, async () => {
-    const ctx = await manager('sandbox');
-    const { estimate } = await signedJob(ctx);
-    expect((await emailDraft(ctx, 'estimate', estimate.id)).rule).toEqual({ mode: 'test', redirectTo: TEST_INBOX });
-    const { email } = await sendCustomerEmail(ctx, await input(ctx, 'estimate', estimate.id, { to: 'real.customer@example.com', cc: 'boss@example.com', subject: 'Your estimate' }));
-    expect(mail.sent).toHaveLength(1);
-    expect(mail.sent[0].to).toEqual([TEST_INBOX]);
-    expect(mail.sent[0].cc).toEqual([]);
-    expect(mail.sent[0].subject).toBe('[TEST] Your estimate');
-    expect(mail.sent[0].html).toContain('real.customer@example.com');
-    expect(email).toMatchObject({ testMode: true, toAddresses: [TEST_INBOX], ccAddresses: [], requestedTo: ['real.customer@example.com'], requestedCc: ['boss@example.com'] });
-  });
-
-  it('Test mode sends nothing when the server has no test inbox', async () => {
+  it('Test mode sends to the addresses typed (no redirect), labelled [TEST]', async () => {
     const ctx = await manager('sandbox');
     const { estimate } = await signedJob(ctx);
     delete process.env.HHMC_TEST_EMAIL_TO;
-    await expect(sendCustomerEmail(ctx, await input(ctx, 'estimate', estimate.id))).rejects.toThrow(/no test inbox/);
+    expect((await emailDraft(ctx, 'estimate', estimate.id)).rule).toEqual({ mode: 'test' });
+    const { email } = await sendCustomerEmail(ctx, await input(ctx, 'estimate', estimate.id, { to: 'real.customer@example.com', cc: 'boss@example.com', subject: 'Your estimate' }));
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0].to).toEqual(['real.customer@example.com']);
+    expect(mail.sent[0].cc).toEqual(['boss@example.com']);
+    expect(mail.sent[0].from).toBe('hiredhands@studentagencies.com');
+    expect(mail.sent[0].subject).toBe('[TEST] Your estimate');
+    expect(mail.sent[0].html).toContain('practice only');
+    expect(email).toMatchObject({ testMode: true, toAddresses: ['real.customer@example.com'], ccAddresses: ['boss@example.com'] });
+  });
+
+  it('nothing is sent until a manager confirms', async () => {
+    const ctx = await manager('sandbox');
+    const { estimate } = await signedJob(ctx);
+    await expect(sendCustomerEmail(ctx, { ...(await input(ctx, 'estimate', estimate.id)), confirmed: false })).rejects.toThrow(/Confirm/);
     expect(mail.sent).toHaveLength(0);
   });
 
@@ -286,25 +286,24 @@ describe('Test mode and Live', () => {
     expect(mail.sent).toHaveLength(0);
   });
 
-  it('the server allow-list limits Live recipients', async () => {
+  it("the server's allow-list (for automatic emails) does not stop a manager's email to a customer", async () => {
     const ctx = await manager();
     const { estimate } = await signedJob(ctx);
     process.env.EMAIL_ALLOWED_RECIPIENTS = 'ok@example.com';
-    await expect(sendCustomerEmail(ctx, await input(ctx, 'estimate', estimate.id, { to: 'someone@example.com' }))).rejects.toThrow(/may only email/);
-    await sendCustomerEmail(ctx, await input(ctx, 'estimate', estimate.id, { to: 'ok@example.com' }));
-    expect(mail.sent.map((m) => m.to)).toEqual([['ok@example.com']]);
+    await sendCustomerEmail(ctx, await input(ctx, 'estimate', estimate.id, { to: 'someone@example.com' }));
+    expect(mail.sent.map((m) => m.to)).toEqual([['someone@example.com']]);
   });
 
-  it('the pilot site never sends from Live; its Test mode sends only to the test inbox', async () => {
+  it('the pilot site (AWS) sends from Live and Test like everywhere else', async () => {
     process.env.PILOT_MODE = 'true';
     const live = await manager();
     const { estimate } = await signedJob(live);
-    await expect(sendCustomerEmail(live, await input(live, 'estimate', estimate.id))).rejects.toThrow(/pilot/);
-    expect(mail.sent).toHaveLength(0);
+    await sendCustomerEmail(live, await input(live, 'estimate', estimate.id, { to: 'real.customer@example.com' }));
     const test = await manager('sandbox');
     const { estimate: e2 } = await signedJob(test);
-    await sendCustomerEmail(test, await input(test, 'estimate', e2.id, { to: 'real.customer@example.com' }));
-    expect(mail.sent.map((m) => m.to)).toEqual([[TEST_INBOX]]);
+    await sendCustomerEmail(test, await input(test, 'estimate', e2.id, { to: 'other.customer@example.com' }));
+    expect(mail.sent.map((m) => m.to)).toEqual([['real.customer@example.com'], ['other.customer@example.com']]);
+    expect(mail.sent.map((m) => m.subject.startsWith('[TEST]'))).toEqual([false, true]);
   });
 
   it('the demo site never sends', async () => {
@@ -416,11 +415,11 @@ describe('booking confirmation with calendar invites', () => {
     expect((await jobOf(ctx, job.id)).calendarInvites[0].cancelled).toBe(true);
   });
 
-  it('Test mode invites only the test inbox', async () => {
+  it('Test mode invites the typed address, the invite marked [TEST]', async () => {
     const ctx = await manager('sandbox');
     const { job } = await bookedJob(ctx);
     await sendCustomerEmail(ctx, await input(ctx, 'booking', job.id, { to: 'real.customer@example.com' }));
-    expect(mail.calendarCalls[0].event!.attendees).toEqual([TEST_INBOX]);
+    expect(mail.calendarCalls[0].event!.attendees).toEqual(['real.customer@example.com']);
     expect(mail.calendarCalls[0].event!.subject).toMatch(/^\[TEST\]/);
   });
 

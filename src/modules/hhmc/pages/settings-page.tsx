@@ -181,7 +181,7 @@ export async function SettingsPage({ ctx, searchParams, basePath }: PortalPagePr
                 );
               })}
             </ul>
-            <p className="mt-2 text-xs text-zinc-600">{`Sent from hiredhands@studentagencies.com. Live: ${settings.liveCustomerEmails ? 'customers can be emailed' : 'switched off, nothing is sent to customers'}. Test mode: only the test inbox.`}</p>
+            <p className="mt-2 text-xs text-zinc-600">{`Sent from hiredhands@studentagencies.com. Live: ${settings.liveCustomerEmails ? 'customers can be emailed' : 'switched off, nothing is sent to customers'}. Test mode: to the typed address, marked [TEST]. Only a manager pressing Send emails anyone.`}</p>
           </Card>
           <p className="text-sm text-zinc-600">
             {settings.automaticCustomerEmails

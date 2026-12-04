@@ -17,7 +17,7 @@ async function openEstimateJob() {
   );
 }
 
-test('a manager previews the estimate email, opens the PDF, sends it (Test mode: test inbox only) and sees it in the history', async ({ page }) => {
+test('a manager previews the estimate email, opens the PDF, sends it (Test mode: to the typed address, marked [TEST]) and sees it in the history', async ({ page }) => {
   const { id: estimateId, job_id: jobId } = await openEstimateJob();
   await loginAs(page, SEED.hhmcAdmin);
   await page.goto(`${TEST_APP}/jobs/${jobId}`);
@@ -27,7 +27,7 @@ test('a manager previews the estimate email, opens the PDF, sends it (Test mode:
 
   await page.getByRole('link', { name: 'Email estimate to customer' }).first().click();
   await expect(page).toHaveURL(new RegExp(`/email/estimate/${estimateId}$`));
-  await expect(page.getByTestId('test-mode-note')).toContainText('test.inbox@example.com');
+  await expect(page.getByTestId('test-mode-note')).toContainText('[TEST]');
   await expect(page.getByLabel('To')).toHaveValue(/@/);
   await expect(page.getByLabel('Subject')).not.toHaveValue('');
   const link = await page.getByTestId('customer-link').innerText();
@@ -47,13 +47,13 @@ test('a manager previews the estimate email, opens the PDF, sends it (Test mode:
   await page.getByLabel('To').fill('someone.real@example.com');
   await page.getByLabel('Subject').fill('Your estimate (browser test)');
   await page.getByTestId('send-email').click();
-  await expect(page.getByRole('alertdialog')).toContainText('Test mode: to test.inbox@example.com only');
+  await expect(page.getByRole('alertdialog')).toContainText('To someone.real@example.com');
+  await expect(page.getByRole('alertdialog')).toContainText('Test mode');
   await page.getByTestId('confirm-send').click();
 
   await expect(page).toHaveURL(/\/emails\/[0-9a-f-]{36}$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('[TEST] Your estimate (browser test)');
-  await expect(page.getByTestId('email-to')).toHaveText('test.inbox@example.com');
-  await expect(page.getByText('Typed in To: someone.real@example.com')).toBeVisible();
+  await expect(page.getByTestId('email-to')).toHaveText('someone.real@example.com');
   await expect(page.getByTestId('sent-attachments')).toContainText('.pdf');
   const after = await asOwner(async (sql) => (await sql`select count(*)::int as n from hhmc_customer_emails where estimate_id = ${estimateId} and attempt_key not like 'demo-%'`)[0].n as number);
   expect(after).toBe(before + 1);
@@ -68,7 +68,7 @@ test('a manager previews the estimate email, opens the PDF, sends it (Test mode:
   const newest = page.getByTestId('job-emails').getByRole('listitem').first();
   await expect(newest).toContainText('[TEST] Your estimate (browser test)');
   await expect(newest).toContainText('Sent');
-  await expect(newest).toContainText('test.inbox@example.com');
+  await expect(newest).toContainText('someone.real@example.com');
   await newest.getByRole('link', { name: '[TEST] Your estimate (browser test)' }).click();
   await expect(page).toHaveURL(/\/emails\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId('email-body')).toBeVisible();

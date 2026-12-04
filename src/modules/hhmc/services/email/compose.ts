@@ -9,19 +9,18 @@
  *    row becomes "sent" or "failed" with the provider's error. A failure is never shown as sent.
  * 3. refreshEmailStatuses(): asks the provider about bounces (scheduled, and "Check status").
  *
- * Where it may go:
- *   Test mode (sandbox) – ONLY to the test inbox (HHMC_TEST_EMAIL_TO), whatever was typed; the
- *                        subject starts "[TEST]". No test inbox set: nothing is sent.
- *   Live               – only when Settings › "Email customers from Live" is on, and only to
- *                        EMAIL_ALLOWED_RECIPIENTS when the server sets that list.
- *   Pilot              – Test mode only (to the test inbox); never Live.
+ * Where it may go (Dec 2026, DECISIONS MAIL-1): to the addresses the manager typed in To and CC,
+ * from hiredhands@studentagencies.com, and only when a manager presses Send and confirms.
+ *   Test mode (sandbox) – to the real addresses too; the subject starts "[TEST]" and the body
+ *                        says it is practice only.
+ *   Live               – while Settings › "Email customers from Live" is on (the default).
+ *   Pilot              – the same as everywhere (the pilot runs the real business now).
  *   Demo               – never.
  */
 import { and, desc, eq, inArray, lt, or, isNull, gte } from 'drizzle-orm';
 import { customers, files, payments } from '@/core/db/schema/tenant';
 import { withScope, type Scope } from '@/core/db/scope';
 import { isDemoMode } from '@/core/demo/demo';
-import { isPilotMode } from '@/core/demo/pilot';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/core/errors';
 import { readFile, saveFile } from '@/core/files/files';
 import { isUuid } from '@/core/ids';
@@ -39,7 +38,7 @@ import { estimateLink, invoiceLink, loadCustomer, loadEstimate, loadInvoice, loa
 import { balanceOf, cardBalanceOf, invoiceLines, issueInvoiceWithoutEmail } from '../invoices';
 import { baseTotalCents, computeDeposit, lineTotalCents } from '../pricing';
 import { termsPdfForEstimate } from '../terms-pdf';
-import { mailChannel, mailFrom, testInbox, type MailAttachment } from './channel';
+import { mailChannel, mailFrom, type MailAttachment } from './channel';
 import { plannedInvites, saveInvites, syncInvites, type PlannedInvite } from './booking-invites';
 import { jobDaysOf } from '../booking';
 import { estimatePdf, invoicePdf, type PdfBrand, type PdfLine } from './pdf-documents';
@@ -93,16 +92,8 @@ export function parseAddresses(value: string, field: string): string[] {
   return [...new Set(list.map((a) => a.toLowerCase()))];
 }
 
-function allowedRecipients(): Set<string> | null {
-  const list = (process.env.EMAIL_ALLOWED_RECIPIENTS ?? '')
-    .split(/[,;\s]+/)
-    .map((a) => a.trim().toLowerCase())
-    .filter(Boolean);
-  return list.length ? new Set(list) : null;
-}
-
 export type SendingRule =
-  | { mode: 'test'; redirectTo: string }
+  | { mode: 'test' }
   | { mode: 'live' }
   | { mode: 'blocked'; reason: string };
 
@@ -110,13 +101,8 @@ export type SendingRule =
 export async function sendingRule(ctx: BusinessContext): Promise<SendingRule> {
   if (isDemoMode()) return { mode: 'blocked', reason: 'Emails are never sent from the demo site.' };
   if (!mailChannel()) return { mode: 'blocked', reason: 'Email sending is not set up on this server (no mail provider). Nothing can be sent from here.' };
-  if (ctx.environment === 'sandbox') {
-    const inbox = testInbox();
-    return inbox ? { mode: 'test', redirectTo: inbox } : { mode: 'blocked', reason: 'Test mode has no test inbox on this server (HHMC_TEST_EMAIL_TO), so nothing can be sent from Test mode.' };
-  }
-  // The pilot (real data, not live yet) never emails a customer; its Test mode may still send
-  // to the test inbox above, so the sending can be checked on the hosted site.
-  if (isPilotMode()) return { mode: 'blocked', reason: 'Live emails are never sent from the pilot site. Use Test mode: it sends only to the test inbox.' };
+  // Test mode emails go to the addresses typed, labelled [TEST] (no more test-inbox redirect).
+  if (ctx.environment === 'sandbox') return { mode: 'test' };
   const settings = await loadSettings(ctx);
   if (!settings.liveCustomerEmails)
     return { mode: 'blocked', reason: 'Emailing customers from Live is switched off (Settings › "Email customers from Live"). Use Test mode to try it out.' };
@@ -520,19 +506,12 @@ export async function sendCustomerEmail(ctx: BusinessContext, input: SendInput, 
   const rule = await sendingRule(ctx);
   if (rule.mode === 'blocked') throw new ValidationError(rule.reason);
   const test = rule.mode === 'test';
-  const to = test ? [rule.redirectTo] : requestedTo;
-  const cc = test ? [] : requestedCc;
-  if (!test) {
-    const allowed = allowedRecipients();
-    const refused = allowed ? [...to, ...cc].filter((a) => !allowed.has(a)) : [];
-    if (refused.length) throw new ValidationError(`This server may only email ${[...allowed!].join(', ')} for now. Not allowed: ${refused.join(', ')}. Nothing was sent.`);
-  }
+  const to = requestedTo;
+  const cc = requestedCc;
   const channel = mailChannel()!;
   const from = mailFrom();
   const finalSubject = test ? `[TEST] ${subject}` : subject;
-  const banner = test
-    ? `[TEST] Sent from SAI Test mode. Only ${rule.redirectTo} receives Test mode emails.\nIn Live this would go to: ${requestedTo.join(', ')}${requestedCc.length ? `; CC: ${requestedCc.join(', ')}` : ''}.`
-    : null;
+  const banner = test ? '[TEST] Sent from SAI Test mode: practice only, not a real estimate, invoice or booking.' : null;
 
   // 1. Build, store the attachments, and record the attempt (one per attemptKey).
   // Storing the record of what was sent is part of sending: it does not need the sender's files.write.
