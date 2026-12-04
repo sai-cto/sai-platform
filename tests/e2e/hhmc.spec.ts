@@ -39,11 +39,12 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await page.locator('#ql-item').selectOption({ label: '2 Men · $195.00/hour' });
   await page.locator('#ql-qty').fill('2.5');
   await expect(page.getByTestId('quote-total')).toHaveText('$682.50');
-  await expect(page.getByTestId('quote-card-total')).toHaveText('$709.80');
   await page.getByRole('button', { name: 'Add line' }).click();
   await expect(page.getByText('Line added.')).toBeVisible();
-  await expect(page.getByTestId('quote-card-total')).toHaveText('$709.80');
-  await expect(page.getByText('$136.50 + $5.46 = $141.96')).toBeVisible();
+  // No card fee (FEE-0): the deposit is 20% of the total, whatever the card.
+  await expect(page.getByTestId('quote-total')).toHaveText('$682.50');
+  await expect(page.getByLabel('Quote totals')).toContainText('$136.50');
+  await expect(page.getByLabel('Quote totals')).not.toContainText(/fee/i);
 
   // Make the estimate (no email goes out), then copy the customer's link.
   // "Make estimate" asks who is sending it (default: the signed-in manager).
@@ -63,11 +64,11 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await customer.goto(linkPath);
   // One page: the move, the estimate, the full T&C, then sign and pay.
   await expect(customer.getByRole('heading', { name: 'Your move' })).toBeVisible();
-  await expect(customer.getByText('$709.80').first()).toBeVisible();
+  await expect(customer.getByText('$682.50').first()).toBeVisible();
   await expect(customer.getByLabel('Terms and Conditions')).toBeVisible();
-  await expect(customer.getByText(/by credit card; no fee by debit card/)).toBeVisible();
+  await expect(customer.getByText(/credit card fee/i)).toHaveCount(0);
   const signAndPay = customer.getByTestId('sign-and-pay-button');
-  await expect(signAndPay).toHaveText('Sign and pay deposit $141.96');
+  await expect(signAndPay).toHaveText('Sign and pay deposit $136.50');
   await expect(signAndPay).toHaveAttribute('aria-disabled', 'true');
   // Screenshots of the one-page link on a phone and on a desktop.
   for (const [width, height] of [[375, 812], [1440, 900]] as const) {
@@ -96,11 +97,11 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   // A tampered link is "not found".
   expect((await customer.request.get(`${linkPath}x`)).status()).toBe(404);
 
-  await expect(customer.getByTestId('receipt')).toContainText('credit card fee');
+  await expect(customer.getByTestId('receipt')).not.toContainText('credit card fee');
 
   // Staff: the deposit paid by card confirmed the move by itself, and the card is on file.
   await page.reload();
-  await expect(page.getByText('Deposit paid: $141.96')).toBeVisible();
+  await expect(page.getByText('Deposit paid: $136.50')).toBeVisible();
   await expect(page.getByText('Confirmed', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Confirm move' })).toHaveCount(0);
   await expect(page.getByTestId('card-on-file').first()).toHaveText('Visa •••• 4242');
@@ -120,9 +121,8 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await page.getByRole('button', { name: 'Save', exact: true }).first().click();
   await page.getByRole('button', { name: 'Create invoice' }).click();
   await expect(page).toHaveURL(/\/app\/invoices\/[0-9a-f-]{36}$/);
-  // 2 Men 1 h $195 + truck $195 = $390 − $136.50 deposit = $253.50; by card + 4% = $263.64.
+  // 2 Men 1 h $195 + truck $195 = $390 − $136.50 deposit = $253.50, the same by any card (FEE-0).
   await expect(page.getByTestId('balance-due')).toHaveText('$253.50');
-  await expect(page.getByTestId('balance-due-card')).toHaveText('$263.64');
   // Customers are emailed only from the preview: here the invoice is marked as sent without one.
   await page.getByRole('button', { name: 'Mark as sent (no email)' }).click();
   await confirm(page, 'Mark as sent');
@@ -132,14 +132,14 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await page.getByRole('button', { name: 'Copy payment link' }).click();
   const invoicePath = new URL(await page.getByLabel('Customer link').inputValue()).pathname;
   await customer.goto(invoicePath);
-  await expect(customer.getByTestId('sign-and-pay-button')).toHaveText('Pay $263.64');
-  await expect(customer.getByText('Use my card on file: Visa •••• 4242 ($263.64)')).toBeVisible();
+  await expect(customer.getByTestId('sign-and-pay-button')).toHaveText('Pay $253.50');
+  await expect(customer.getByText('Use my card on file: Visa •••• 4242 ($253.50)')).toBeVisible();
 
   // The manager charges the card on file for the balance: the amount is in the confirm dialog.
   await page.getByRole('button', { name: 'Charge remaining balance' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('Charge $263.64 to Visa •••• 4242?');
-  await expect(page.getByRole('alertdialog')).toContainText('Credit card fee (4%)');
-  await confirm(page, 'Charge $263.64');
+  await expect(page.getByRole('alertdialog')).toContainText('Charge $253.50 to Visa •••• 4242?');
+  await expect(page.getByRole('alertdialog')).not.toContainText(/fee/i);
+  await confirm(page, 'Charge $253.50');
   await expect(page.getByText('Paid', { exact: true }).first()).toBeVisible();
   await expect(page.getByTestId('balance-due')).toHaveText('$0.00');
   await customer.reload();

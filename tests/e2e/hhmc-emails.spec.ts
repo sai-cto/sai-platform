@@ -74,7 +74,7 @@ test('a manager previews the estimate email, opens the PDF, sends it (Test mode:
   await expect(page.getByTestId('email-body')).toBeVisible();
 });
 
-test('in Live, sending to customers is off until a manager switches it on', async ({ page }) => {
+test('in Live, a manager can send to the customer (MAIL-1: on unless a manager switches it off)', async ({ page }) => {
   const id = await asOwner(async (sql) =>
     (
       await sql`select e.id from hhmc_estimates e join businesses b on b.id = e.business_id
@@ -84,8 +84,9 @@ test('in Live, sending to customers is off until a manager switches it on', asyn
   );
   await loginAs(page, SEED.hhmcAdmin);
   await page.goto(`/console/hhmc/live/app/email/estimate/${id}`);
-  await expect(page.getByTestId('send-blocked')).toContainText('switched off');
-  await expect(page.getByTestId('send-email')).toBeDisabled();
+  await expect(page.getByTestId('send-blocked')).toHaveCount(0);
+  await expect(page.getByTestId('test-mode-note')).toHaveCount(0);
+  await expect(page.getByTestId('send-email')).toBeEnabled();
 });
 
 test('a confirmed move: the booking confirmation lists its calendar invites and sends them with the email (Test mode)', async ({ page }) => {
@@ -106,6 +107,8 @@ test('a confirmed move: the booking confirmation lists its calendar invites and 
   await page.getByTestId('confirm-send').click();
   await expect(page).toHaveURL(/\/emails\/[0-9a-f-]{36}$/);
   await page.goto(`${TEST_APP}/jobs/${jobId}`);
-  await expect(page.getByTestId('calendar-invites')).toContainText('test.inbox@example.com');
+  // The invites go to the customer's own address (no test-inbox redirect any more).
+  await expect(page.getByTestId('calendar-invites')).toContainText(/Calendar invites sent to \S+@example\.com/);
+  await expect(page.getByTestId('calendar-invites')).not.toContainText('test.inbox');
   await expect(page.getByTestId('email-booking')).toHaveText('Resend booking confirmation');
 });
