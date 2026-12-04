@@ -5,7 +5,9 @@
 # Then restart the console so it picks the value up: scripts/aws/console-service.sh <current image tag>
 set -eu
 . "$(dirname "$0")/lib.sh"
-NAME="${1:?usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-{sandbox,live}-{api-login-id,transaction-key,signature-key}|hhmc-mail-client-secret}"
+# (No braces in the usage text: a "}" inside ${1:?…} ends the expansion and corrupts the name.)
+USAGE='usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret'
+NAME="${1:?$USAGE}"
 case "$NAME" in
   microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key) ;;
   # The client secret of the "SAI HHMC Mail" Entra app (sends as hiredhands@studentagencies.com only).
