@@ -11,7 +11,7 @@ import { takeLock } from '@/core/db/lock';
 import { NotFoundError, ValidationError } from '@/core/errors';
 import { isUuid } from '@/core/ids';
 import { linkFor } from '@/core/links/links';
-import { sendNotification } from '@/core/notifications/notifications';
+import { sendHhmcNotification } from './email/notify';
 import { providerFor, takePayment } from '@/core/payments/payments';
 import { authorize } from '@/core/rbac/permissions';
 import { nextRecordNumber } from '@/core/records/numbering';
@@ -387,7 +387,7 @@ export async function sendInvoice(ctx: BusinessContext, invoiceId: string, now: 
         dueDate: updated.dueDate,
         link: balance > 0 ? invoiceLink(s, updated, now) : '',
       });
-      await sendNotification(s, { recipient: customer.email, subject: email.subject, body: email.body, subjectType: invoiceEntity.key, subjectId: invoiceId });
+      await sendHhmcNotification(s, { recipient: customer.email, subject: email.subject, body: email.body, subjectType: invoiceEntity.key, subjectId: invoiceId });
     }
     return updated;
   });

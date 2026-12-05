@@ -11,7 +11,7 @@ import { and, asc, eq, inArray, lte, type SQL } from 'drizzle-orm';
 import { payments } from '@/core/db/schema/tenant';
 import { withScope, type Scope } from '@/core/db/scope';
 import { ForbiddenError } from '@/core/errors';
-import { sendNotification } from '@/core/notifications/notifications';
+import { sendHhmcNotification } from './email/notify';
 import { can } from '@/core/rbac/permissions';
 import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
@@ -280,7 +280,7 @@ async function processRow(s: Scope, row: QueueRow, now: Date): Promise<'sent' | 
   const email = values.paymentBreakdown && !/\{\{\s*(paymentBreakdown|cardFee)\s*\}\}/.test(template?.body ?? '')
     ? { ...rendered, body: `${rendered.body}\n\n${values.paymentBreakdown}` }
     : rendered;
-  const notification = await sendNotification(s, {
+  const notification = await sendHhmcNotification(s, {
     recipient: row.recipient,
     subject: email.subject,
     body: email.body,

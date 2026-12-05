@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { isDemoMode } from '@/core/demo/demo';
-import { isPilotMode } from '@/core/demo/pilot';
+import { customerEmailsLive, isPilotMode, pilotBannerText } from '@/core/demo/pilot';
+import { liveAccountEnabled } from '@/core/payments/authorizenet-api';
 import { PilotBanner } from './_components/pilot-banner';
 import './globals.css';
 
@@ -15,7 +16,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className="h-full">
       <body className="min-h-full font-sans">
-        {isPilotMode() ? <PilotBanner /> : null}
+        {isPilotMode() ? <PilotBanner text={pilotBannerText({ emailsReachCustomers: customerEmailsLive(), realCardPayments: liveAccountEnabled() })} /> : null}
         {isDemoMode() ? (
           <div
             role="note"

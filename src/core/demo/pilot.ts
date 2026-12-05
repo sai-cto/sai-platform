@@ -5,12 +5,33 @@
  *   - sign-in with SAI's Microsoft 365 only (the dev login and demo passwords are off);
  *   - accounts come from PILOT_ACCOUNTS (and from People and access afterwards);
  *   - live data starts empty and is never wiped by a deploy; test mode has fake data;
- *   - no email ever reaches a customer, and live card payments are refused (cash and check
- *     can be recorded), until an email service and a card processor are connected;
- *   - a "PILOT" banner on every page says so.
+ *   - customers get email only from a business's own connected mailbox (e.g. a Microsoft 365 one),
+ *     never through the platform's SES; live card payments are refused (cash and check can be
+ *     recorded) until a card processor is connected;
+ *   - a "PILOT" banner on every page says which of these are real (pilotBannerText).
  */
 export function isPilotMode(): boolean {
   return process.env.PILOT_MODE === 'true';
+}
+
+/**
+ * The pilot banner's words, from what is actually switched on: whether emails reach customers
+ * (no allow-list holds them back) and whether card
+ * payments go through the real Authorize.net account.
+ */
+export function pilotBannerText(state: { emailsReachCustomers: boolean; realCardPayments: boolean }): string {
+  const emails = state.emailsReachCustomers
+    ? 'emails reach customers'
+    : 'no email reaches customers';
+  const cards = state.realCardPayments
+    ? 'card payments are real (Authorize.net live account)'
+    : 'card payments run in the Authorize.net sandbox (no real card is charged)';
+  return `PILOT – ${emails}, and ${cards}. Test mode has practice data: no email to customers and no real charge.`;
+}
+
+/** True when customer emails leave for real: no allow-list holds them back. */
+export function customerEmailsLive(): boolean {
+  return !(process.env.EMAIL_ALLOWED_RECIPIENTS ?? '').trim();
 }
 
 /** The site's own address: APP_URL, or on Vercel the production address it knows. */

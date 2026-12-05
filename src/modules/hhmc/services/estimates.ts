@@ -15,7 +15,7 @@ import { takeLock } from '@/core/db/lock';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/core/errors';
 import { saveFile } from '@/core/files/files';
 import { linkFor } from '@/core/links/links';
-import { sendNotification } from '@/core/notifications/notifications';
+import { sendHhmcNotification } from './email/notify';
 import { providerFor, takePayment } from '@/core/payments/payments';
 import { authorize, can } from '@/core/rbac/permissions';
 import { nextRecordNumber } from '@/core/records/numbering';
@@ -266,7 +266,7 @@ async function emailEstimate(
     estimateTotal: money(baseTotalCents(estimate)),
     link: estimateLink(s, estimate),
   });
-  return sendNotification(s, {
+  return sendHhmcNotification(s, {
     recipient: customer.email,
     subject: email.subject,
     body: email.body,

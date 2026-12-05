@@ -29,7 +29,7 @@ import { takeLock } from '@/core/db/lock';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/core/errors';
 import { isUuid } from '@/core/ids';
 import { linkFor } from '@/core/links/links';
-import { sendNotification } from '@/core/notifications/notifications';
+import { sendHhmcNotification } from './email/notify';
 import {
   anetAccountFor,
   paymentByProviderRef,
@@ -588,7 +588,7 @@ async function notifyManagers(ctx: BusinessContext, message: { subject: string; 
     if (recipients.length === 0) return;
     const system: BusinessContext = { ...ctx, permissions: new Set([...ctx.permissions, CORE.notificationsWrite]) };
     await withScope(system, CORE.notificationsWrite, async (s) => {
-      for (const recipient of recipients) await sendNotification(s, { recipient, ...message });
+      for (const recipient of recipients) await sendHhmcNotification(s, { recipient, ...message });
     });
   } catch (error) {
     console.error('Could not email the managers:', error instanceof Error ? error.message : error);

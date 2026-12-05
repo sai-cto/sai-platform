@@ -7,7 +7,9 @@
  * Who gets real email (channelFor):
  * - EMAIL_ALLOWED_RECIPIENTS set: ONLY those addresses, in every mode (Live, Test, pilot). This is
  *   how the hosted site is tested before the owner approves emailing customers.
- * - Not set: Live sends for real; Test mode (sandbox), the demo and the pilot never do.
+ * - Not set: Live sends for real; Test mode (sandbox) and the demo never do. The pilot sends only
+ *   through a business's own connected mailbox (e.g. Microsoft 365, passed as `channel`): the
+ *   platform's own channel (SES) still emails no customer there.
  */
 import type { notifications } from '../db/schema';
 import type { Scope } from '../db/scope';
@@ -67,22 +69,29 @@ function allowedRecipients(): Set<string> | null {
   return list.length ? new Set(list) : null;
 }
 
-/** The adapter this email goes through: the real one, or the console (held in the log). */
-export function channelFor(s: Scope, recipient: string): NotificationChannel {
+/**
+ * The adapter this email goes through: the real one, or the console (held in the log).
+ * `own` is the business's own mailbox when it has one connected; it replaces the platform's.
+ */
+export function channelFor(s: Scope, recipient: string, own?: NotificationChannel): NotificationChannel {
+  const real = own ?? emailChannel;
   const allowed = allowedRecipients();
-  if (allowed) return allowed.has(recipient.trim().toLowerCase()) ? emailChannel : consoleEmailChannel;
+  if (allowed) return allowed.has(recipient.trim().toLowerCase()) ? real : consoleEmailChannel;
   // The sandbox and the hosted demo site never send for real, whatever adapter is configured.
-  // The pilot (real data, not yet live) never emails customers either: P5-31.
-  return s.ctx.environment === 'sandbox' || isDemoMode() || isPilotMode() ? consoleEmailChannel : emailChannel;
+  if (s.ctx.environment === 'sandbox' || isDemoMode()) return consoleEmailChannel;
+  // The pilot (real data) emails customers only from a business's own mailbox (P5-31, Dec 2026).
+  if (isPilotMode() && !own) return consoleEmailChannel;
+  return real;
 }
 
 export async function sendNotification(
   s: Scope,
   input: OutgoingMessage & { subjectType?: string; subjectId?: string },
+  options: { channel?: NotificationChannel } = {},
 ): Promise<Row<typeof notifications>> {
   // Permission first: nobody without notifications.write can make the platform send anything.
   authorize(s.ctx, 'notifications.write');
-  const channel = channelFor(s, input.recipient);
+  const channel = channelFor(s, input.recipient, options.channel);
   const result = await channel.send({
     recipient: input.recipient,
     subject: input.subject,
