@@ -25,10 +25,29 @@ Parameters:
     AllowedValues: ['true', 'false']
     Default: 'true'
     Description: false when the account already has token.actions.githubusercontent.com.
+  # The website's own address, in three steps so nothing changes until we choose (docs/aws.md):
+  #   SiteDomain       – a Route 53 zone with copies of today's records (still pointing at Shopify);
+  #   SiteCertificate  – once the registrar uses that zone: a certificate, both names on CloudFront;
+  #   SiteLive         – the domain and www point at the new site (false again = back to Shopify).
+  SiteDomain:
+    Type: String
+    Default: ''
+    Description: The website's domain without www (hiredhandsmoving.com), or empty.
+  SiteCertificate:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+  SiteLive:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
 
 Conditions:
   HasConsoleUrl: !Not [!Equals [!Ref ConsoleUrl, '']]
   CreateOidc: !Equals [!Ref CreateGitHubOidcProvider, 'true']
+  HasSiteDomain: !Not [!Equals [!Ref SiteDomain, '']]
+  HasSiteCert: !And [!Condition HasSiteDomain, !Equals [!Ref SiteCertificate, 'true']]
+  SiteIsLive: !And [!Condition HasSiteCert, !Equals [!Ref SiteLive, 'true']]
 
 Resources:
   # ---------- Network: the database accepts connections only from the app's tasks ----------
@@ -367,21 +386,141 @@ Resources:
               FunctionARN: !GetAtt SitePathFunction.FunctionMetadata.FunctionARN
         CustomErrorResponses:
           - { ErrorCode: 403, ResponseCode: 404, ResponsePagePath: /index.html, ErrorCachingMinTTL: 60 }
+        Aliases: !If [HasSiteCert, [!Ref SiteDomain, !Sub 'www.${SiteDomain}'], !Ref AWS::NoValue]
+        ViewerCertificate: !If
+          - HasSiteCert
+          - { AcmCertificateArn: !Ref SiteCertificateResource, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021 }
+          - !Ref AWS::NoValue
 
-  # "/about" serves about.html and "/" serves index.html, as Vercel did.
+  # "/about" serves about.html and "/" serves index.html, as Vercel did. The old Shopify pages
+  # (/pages/…, /policies/…, /blogs/…) redirect permanently to their new page, and www to the bare
+  # domain, so old links and Google keep working after the switch.
   SitePathFunction:
     Type: AWS::CloudFront::Function
     Properties:
       Name: hiredhands-site-paths
       AutoPublish: true
-      FunctionConfig: { Comment: Clean URLs, Runtime: cloudfront-js-2.0 }
-      FunctionCode: |
+      FunctionConfig: { Comment: Clean URLs and redirects from the old site, Runtime: cloudfront-js-2.0 }
+      FunctionCode: !Sub |
+        var MOVED = {
+          '/pages/residential-move': '/residential-move', '/pages/commercial-move': '/commercial-move',
+          '/pages/packing-guide': '/packing-guide', '/pages/labor': '/labor', '/pages/junk-removal': '/junk-removal',
+          '/pages/free-quote': '/free-quote', '/pages/storage': '/self-storage', '/pages/hiring': '/careers',
+          '/pages/damage-claims': '/damage-claims', '/pages/feedback': '/feedback', '/pages/about': '/about',
+          '/pages/privacy-policy': '/privacy', '/pages/data-sharing-opt-out': '/privacy', '/pages/insurance': '/insurance',
+          '/pages/t-c': '/terms', '/pages/user_agreement': '/terms', '/policies/privacy-policy': '/privacy',
+          '/policies/terms-of-service': '/terms', '/pages/contact': '/feedback'
+        };
+        var OLD = ['/pages/', '/policies/', '/blogs/', '/collections', '/products', '/cart', '/account', '/search'];
+        function moved(uri) {
+          var path = uri.length > 1 && uri.endsWith('/') ? uri.slice(0, -1) : uri;
+          if (MOVED[path]) return MOVED[path];
+          for (var i = 0; i < OLD.length; i++) if (path.indexOf(OLD[i]) === 0) return '/';
+          return null;
+        }
+        function go(location) {
+          return { statusCode: 301, statusDescription: 'Moved Permanently', headers: { location: { value: location } } };
+        }
         function handler(event) {
           var r = event.request;
+          var host = r.headers.host ? r.headers.host.value : '';
+          var to = moved(r.uri);
+          if (host === 'www.${SiteDomain}') return go('https://${SiteDomain}' + (to || r.uri));
+          if (to) return go(to);
           if (r.uri.endsWith('/')) r.uri += 'index.html';
           else if (r.uri.lastIndexOf('.') < r.uri.lastIndexOf('/') + 1) r.uri += '.html';
           return r;
         }
+
+  # ---------- The website's domain (SiteDomain / SiteCertificate / SiteLive) ----------
+  SiteZone:
+    Type: AWS::Route53::HostedZone
+    Condition: HasSiteDomain
+    Properties:
+      Name: !Ref SiteDomain
+      HostedZoneConfig: { Comment: Hired Hands website domain }
+
+  # Copied from the domain's DNS at GoDaddy (Dec 2026) so moving the nameservers changes nothing.
+  SiteTxtRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasSiteDomain
+    Properties:
+      HostedZoneId: !Ref SiteZone
+      Name: !Ref SiteDomain
+      Type: TXT
+      TTL: '3600'
+      ResourceRecords:
+        - '"google-site-verification=gV5p0QaTx3VlGpgmSvrf5HryH418ww1-0heRisQfTm4"'
+        - '"google-site-verification=68szn0RStVgrm-mSHRNwGKpdyY6fElqou-SgvGfp1Cg"'
+        - '"00d61000000jlzveao"'
+  SiteMxRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasSiteDomain
+    Properties:
+      HostedZoneId: !Ref SiteZone
+      Name: !Ref SiteDomain
+      Type: MX
+      TTL: '3600'
+      ResourceRecords: [!Sub '0 mail.${SiteDomain}']
+  SiteMailRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasSiteDomain
+    Properties:
+      HostedZoneId: !Ref SiteZone
+      Name: !Sub 'mail.${SiteDomain}'
+      Type: CNAME
+      TTL: '3600'
+      ResourceRecords: [!Ref SiteDomain]
+
+  # The bare domain and www: Shopify's addresses until SiteLive, then the new site.
+  SiteApexRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasSiteDomain
+    Properties:
+      HostedZoneId: !Ref SiteZone
+      Name: !Ref SiteDomain
+      Type: A
+      TTL: !If [SiteIsLive, !Ref AWS::NoValue, '300']
+      ResourceRecords: !If [SiteIsLive, !Ref AWS::NoValue, ['23.227.38.32']]
+      AliasTarget: !If [SiteIsLive, { HostedZoneId: Z2FDTNDATAQYW2, DNSName: !GetAtt SiteDistribution.DomainName }, !Ref AWS::NoValue]
+  SiteWwwRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasSiteDomain
+    Properties:
+      HostedZoneId: !Ref SiteZone
+      Name: !Sub 'www.${SiteDomain}'
+      Type: A
+      TTL: !If [SiteIsLive, !Ref AWS::NoValue, '300']
+      ResourceRecords: !If [SiteIsLive, !Ref AWS::NoValue, ['23.227.38.74']]
+      AliasTarget: !If [SiteIsLive, { HostedZoneId: Z2FDTNDATAQYW2, DNSName: !GetAtt SiteDistribution.DomainName }, !Ref AWS::NoValue]
+  SiteApexIpv6Record:
+    Type: AWS::Route53::RecordSet
+    Condition: SiteIsLive
+    Properties:
+      HostedZoneId: !Ref SiteZone
+      Name: !Ref SiteDomain
+      Type: AAAA
+      AliasTarget: { HostedZoneId: Z2FDTNDATAQYW2, DNSName: !GetAtt SiteDistribution.DomainName }
+  SiteWwwIpv6Record:
+    Type: AWS::Route53::RecordSet
+    Condition: SiteIsLive
+    Properties:
+      HostedZoneId: !Ref SiteZone
+      Name: !Sub 'www.${SiteDomain}'
+      Type: AAAA
+      AliasTarget: { HostedZoneId: Z2FDTNDATAQYW2, DNSName: !GetAtt SiteDistribution.DomainName }
+
+  # Issued only once the registrar uses SiteZone (the check records go in that zone).
+  SiteCertificateResource:
+    Type: AWS::CertificateManager::Certificate
+    Condition: HasSiteCert
+    Properties:
+      DomainName: !Ref SiteDomain
+      SubjectAlternativeNames: [!Sub 'www.${SiteDomain}']
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - { DomainName: !Ref SiteDomain, HostedZoneId: !Ref SiteZone }
+        - { DomainName: !Sub 'www.${SiteDomain}', HostedZoneId: !Ref SiteZone }
 
   SiteBucketPolicy:
     Type: AWS::S3::BucketPolicy
@@ -416,3 +555,7 @@ Outputs:
   SiteBucketName: { Value: !Ref SiteBucket }
   SiteDistributionId: { Value: !Ref SiteDistribution }
   SiteUrl: { Value: !Sub 'https://${SiteDistribution.DomainName}' }
+  SiteNameServers:
+    Condition: HasSiteDomain
+    Description: Put these four at the domain's registrar (GoDaddy) to use the Route 53 zone.
+    Value: !Join [', ', !GetAtt SiteZone.NameServers]

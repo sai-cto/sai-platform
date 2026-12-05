@@ -2,6 +2,9 @@
 # Creates or updates the CloudFormation stack "sai-console" from infra/aws/console.yaml.
 # Run signed in as an admin (aws sso login --profile sai). Prints no secret values.
 #   CONSOLE_URL=https://... scripts/aws/stack.sh   (once the console has its address: turns on the scheduler)
+#   SITE_DOMAIN=hiredhandsmoving.com scripts/aws/stack.sh   (1: DNS zone, still pointing at Shopify)
+#   SITE_CERTIFICATE=true scripts/aws/stack.sh           (2: after GoDaddy uses the zone's nameservers)
+#   SITE_LIVE=true scripts/aws/stack.sh                  (3: switch day; SITE_LIVE=false goes back)
 set -eu
 export AWS_PROFILE="${AWS_PROFILE:-sai}" AWS_REGION="${AWS_REGION:-us-east-1}"
 cd "$(dirname "$0")/../.."
@@ -21,12 +24,24 @@ if [ -z "${CONSOLE_URL:-}" ]; then
   [ "$CONSOLE_URL" = None ] && CONSOLE_URL=
 fi
 
+# The website's domain steps (docs/aws.md "The website's own domain"): kept unless given again.
+previous() {
+  v=$(aws cloudformation describe-stacks --stack-name sai-console \
+    --query "Stacks[0].Parameters[?ParameterKey=='$1'].ParameterValue" --output text 2>/dev/null || true)
+  [ "$v" = None ] && v=
+  printf '%s' "$v"
+}
+SITE_DOMAIN="${SITE_DOMAIN:-$(previous SiteDomain)}"
+SITE_CERTIFICATE="${SITE_CERTIFICATE:-$(previous SiteCertificate)}"
+SITE_LIVE="${SITE_LIVE:-$(previous SiteLive)}"
+
 aws cloudformation deploy \
   --stack-name sai-console \
   --template-file infra/aws/console.yaml \
   --capabilities CAPABILITY_NAMED_IAM \
   --no-fail-on-empty-changeset \
   --parameter-overrides VpcId="$VPC" SubnetIds="$SUBNETS" CreateGitHubOidcProvider="$OIDC" GitHubRepo="sai-cto@42077112/sai-platform@1452250496" ConsoleUrl="${CONSOLE_URL:-}" \
+    SiteDomain="$SITE_DOMAIN" SiteCertificate="${SITE_CERTIFICATE:-false}" SiteLive="${SITE_LIVE:-false}" \
   --tags project=sai-console
 
 aws cloudformation describe-stacks --stack-name sai-console --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' --output text

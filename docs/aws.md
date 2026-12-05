@@ -103,6 +103,28 @@ and the manifest route, which the load balancer passes through unchanged. If a C
 is ever put in front of the console, it must pass `Cache-Control` from the app through and not
 cache `/sw.js`, `/app.webmanifest`, `/offline.html` or any page.
 
+## The website's own domain (hiredhandsmoving.com)
+
+The domain is registered at GoDaddy. Shopify only connects it (Shopify's domain page says
+"Managed by GoDaddy"), so Shopify is not needed to move it. Three steps, each a stack update, so
+nothing visible changes until switch day and every step can be undone:
+
+1. `SITE_DOMAIN=hiredhandsmoving.com scripts/aws/stack.sh` creates a Route 53 zone (about $0.50 a
+   month) with copies of today's records: the bare domain and www still point at Shopify, plus the
+   Google and Salesforce TXT records and the MX record. The output `SiteNameServers` lists four
+   nameservers.
+2. At GoDaddy: Domain › DNS › Nameservers › "I'll use my own nameservers", enter those four. The
+   site looks the same (same records). Then `SITE_CERTIFICATE=true scripts/aws/stack.sh`: the
+   certificate for both names (checked through the zone, a few minutes) and both names on CloudFront.
+3. Switch day: `SITE_LIVE=true scripts/aws/stack.sh` points both names at the new site. Undo:
+   `SITE_LIVE=false scripts/aws/stack.sh` (back to Shopify; DNS caches are 5 minutes).
+
+The site's CloudFront function sends www to the bare domain and the old Shopify addresses
+(`/pages/free-quote`, `/pages/t-c`, `/policies/…`, `/products/…`) permanently to their new pages.
+Quote forms from the domain are accepted once `WEBSITE_INTAKE_ORIGINS_EXTRA` in `.env.aws` lists it
+and `console-service.sh` has run. The site's images and the user-agreement PDF live in
+`hiredhands-site/images` and `files/`: nothing loads from Shopify, so the store can be closed.
+
 ## Signing in to AWS
 
 Nobody uses the root user day to day. Sign in at the AWS access portal
