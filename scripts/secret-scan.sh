@@ -13,7 +13,8 @@
 # Anything else is treated as possibly real and fails the scan, including +1 E.164 numbers and,
 # in data files (.csv / .tsv / .json), bare 10-digit numbers. Spreadsheets, documents and other
 # binary files that grep cannot read (.xlsx .xls .numbers .docx .pdf …) may not be committed at
-# all, except images under docs/screenshots and the public folder.
+# all, except images under docs/screenshots, the public folder and the public website's own
+# images (hiredhands-site/images), and the website's published user agreement PDF.
 # Real data lives outside the repo (~/Documents/SAI/hhmc-data/); import output folders are ignored.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -25,12 +26,15 @@ HITS=$(echo "$FILES" | tr '\n' '\0' | xargs -0 -r grep -InE "$PATTERNS" 2>/dev/n
 # Real-data folders must never be tracked, whatever their contents.
 BAD_DATA=$(echo "$FILES" | grep -E '(^|/)(hhmc-data|import-output|\.import)/' || true)
 # Files the scan cannot read: office documents and spreadsheets are refused outright.
-BAD_BINARY=$(echo "$FILES" | grep -iE '\.(xlsx|xlsm|xls|ods|numbers|docx|doc|pdf|zip|gz|tgz|tar|7z|rar|parquet|bak|sql\.gz|dump|sqlite|db)$' || true)
-# Images only where the UI gate puts them (fake-data screenshots), the public folder and the app icon.
-BAD_IMAGE=$(echo "$FILES" | grep -iE '\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$' | grep -vE '^(docs/screenshots|public)/' || true)
+# The website's user agreement is a public document already published on the old site.
+SITE_PDF='^hiredhands-site/files/HHMC_UserAgreement\.pdf$'
+BAD_BINARY=$(echo "$FILES" | grep -iE '\.(xlsx|xlsm|xls|ods|numbers|docx|doc|pdf|zip|gz|tgz|tar|7z|rar|parquet|bak|sql\.gz|dump|sqlite|db)$' | grep -vE "$SITE_PDF" || true)
+# Images only where the UI gate puts them (fake-data screenshots), the public folder, the app icon
+# and the public website's images (copied from the live site).
+BAD_IMAGE=$(echo "$FILES" | grep -iE '\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$' | grep -vE '^(docs/screenshots|public|hiredhands-site/images)/' || true)
 # Any other file grep cannot read as text (UTF-16 "Unicode text" CSVs, a stray NUL byte …) cannot
 # be scanned, so it may not be committed either. Images in the allowed folders and fonts are fine.
-UNREADABLE=$(echo "$FILES" | grep -viE '^(docs/screenshots|public)/.*\.(png|jpe?g|gif|webp)$|\.(ico|woff2?|ttf|otf)$' | while IFS= read -r f; do [ -s "$f" ] && ! grep -qI . "$f" 2>/dev/null && echo "$f"; done || true)
+UNREADABLE=$(echo "$FILES" | grep -viE '^(docs/screenshots|public|hiredhands-site/images)/.*\.(png|jpe?g|gif|webp)$|\.(ico|woff2?|ttf|otf)$' | grep -vE "$SITE_PDF" | while IFS= read -r f; do [ -s "$f" ] && ! grep -qI . "$f" 2>/dev/null && echo "$f"; done || true)
 
 # Personal data. The lock file holds only package metadata; this script names the patterns.
 PII_FILES=$(echo "$FILES" | grep -vE '^package-lock\.json$|^scripts/secret-scan\.sh$' || true)
