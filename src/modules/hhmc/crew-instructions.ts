@@ -24,11 +24,13 @@ export type CrewInstructionsInput = {
   customerPhone: string | null;
   scopeOfWork: string | null;
   customerComments: string | null;
-  managerName: string;
 };
 
 /** Marks the lines the manager should fill in or delete before sending. */
 export const FILL_IN = '[fill in]';
+
+/** The sign-off: the message comes from the managers as a team, not from whoever opened it. */
+export const CREW_SIGN_OFF = '- HHMC Managers';
 
 function whichMove(moveDate: string | null, today: string): string {
   if (!moveDate) return 'the upcoming move';
@@ -82,7 +84,7 @@ export function crewInstructionsDraft(i: CrewInstructionsInput): string {
     `Customer: ${i.customerName}${i.customerPhone ? ` · ${formatPhone(i.customerPhone)}` : ''}`,
     '',
     "Please take extra care with the customer's belongings. If you have any questions or run into any issues during the move, reach out to me and we'll figure it out.",
-    `- ${i.managerName}`,
+    CREW_SIGN_OFF,
   ];
   return lines.join('\n');
 }

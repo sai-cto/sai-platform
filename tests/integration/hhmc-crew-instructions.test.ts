@@ -25,7 +25,6 @@ const base: CrewInstructionsInput = {
   customerPhone: '6075550100',
   scopeOfWork: 'The wooden bench loads first.\n800 lb printing press: remove the wheel.',
   customerComments: null,
-  managerName: 'Hana Manager',
 };
 
 describe('crew instructions draft', () => {
@@ -40,7 +39,7 @@ describe('crew instructions draft', () => {
     expect(text).toContain('- 800 lb printing press: remove the wheel.');
     expect(text).toContain("Truck: the 26 ft truck.");
     expect(text).toContain('Customer: Pat Example · (607) 555-0100');
-    expect(text.trim().endsWith('- Hana Manager')).toBe(true);
+    expect(text.trim().endsWith('- HHMC Managers')).toBe(true);
   });
 
   it('marks what the manager must fill in, and names the day when it is not today or tomorrow', () => {

@@ -179,7 +179,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                   customerPhone: customer?.phone ?? null,
                   scopeOfWork: job.scopeOfWork,
                   customerComments: job.customerComments,
-                  managerName: ctx.actor.name,
                 })}
                 saved={job.crewInstructions}
                 save={canWrite ? saveCrewInstructionsAction.bind(null, slug, mode, job.id) : null}
