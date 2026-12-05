@@ -483,16 +483,17 @@ Resources:
       TTL: !If [SiteIsLive, !Ref AWS::NoValue, '300']
       ResourceRecords: !If [SiteIsLive, !Ref AWS::NoValue, ['23.227.38.32']]
       AliasTarget: !If [SiteIsLive, { HostedZoneId: Z2FDTNDATAQYW2, DNSName: !GetAtt SiteDistribution.DomainName }, !Ref AWS::NoValue]
-  SiteWwwRecord:
+  # www stays a CNAME, as at GoDaddy: Shopify's address until SiteLive, then the new site's
+  # CloudFront address (the old-path function sends www to the bare domain).
+  SiteWwwCname:
     Type: AWS::Route53::RecordSet
     Condition: HasSiteDomain
     Properties:
       HostedZoneId: !Ref SiteZone
       Name: !Sub 'www.${SiteDomain}'
-      Type: A
-      TTL: !If [SiteIsLive, !Ref AWS::NoValue, '300']
-      ResourceRecords: !If [SiteIsLive, !Ref AWS::NoValue, ['23.227.38.74']]
-      AliasTarget: !If [SiteIsLive, { HostedZoneId: Z2FDTNDATAQYW2, DNSName: !GetAtt SiteDistribution.DomainName }, !Ref AWS::NoValue]
+      Type: CNAME
+      TTL: '300'
+      ResourceRecords: [!If [SiteIsLive, !GetAtt SiteDistribution.DomainName, shops.myshopify.com.]]
   SiteApexIpv6Record:
     Type: AWS::Route53::RecordSet
     Condition: SiteIsLive
@@ -501,14 +502,44 @@ Resources:
       Name: !Ref SiteDomain
       Type: AAAA
       AliasTarget: { HostedZoneId: Z2FDTNDATAQYW2, DNSName: !GetAtt SiteDistribution.DomainName }
-  SiteWwwIpv6Record:
+
+  # The rest of GoDaddy's records, copied as they are.
+  SiteFtpRecord:
     Type: AWS::Route53::RecordSet
-    Condition: SiteIsLive
+    Condition: HasSiteDomain
     Properties:
       HostedZoneId: !Ref SiteZone
-      Name: !Sub 'www.${SiteDomain}'
-      Type: AAAA
-      AliasTarget: { HostedZoneId: Z2FDTNDATAQYW2, DNSName: !GetAtt SiteDistribution.DomainName }
+      Name: !Sub 'ftp.${SiteDomain}'
+      Type: CNAME
+      TTL: '3600'
+      ResourceRecords: [!Ref SiteDomain]
+  SiteShopifyVerifyRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasSiteDomain
+    Properties:
+      HostedZoneId: !Ref SiteZone
+      Name: !Sub '8aa22782-410c-484c-ad7d-fd70b113891e.${SiteDomain}'
+      Type: CNAME
+      TTL: '3600'
+      ResourceRecords: [dns-verification.shopify.com.]
+  SiteSquarespaceVerifyRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasSiteDomain
+    Properties:
+      HostedZoneId: !Ref SiteZone
+      Name: !Sub 'lm8e8p48y6ayg3dk337w.${SiteDomain}'
+      Type: CNAME
+      TTL: '3600'
+      ResourceRecords: [verify.squarespace.com.]
+  SiteDomainConnectRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasSiteDomain
+    Properties:
+      HostedZoneId: !Ref SiteZone
+      Name: !Sub '_domainconnect.${SiteDomain}'
+      Type: CNAME
+      TTL: '3600'
+      ResourceRecords: [_domainconnect.gd.domaincontrol.com.]
 
   # Issued only once the registrar uses SiteZone (the check records go in that zone).
   SiteCertificateResource:
