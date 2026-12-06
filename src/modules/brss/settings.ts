@@ -70,7 +70,7 @@ export const DEFAULT_SETTINGS: BrssSettings = {
   maxBoxWeightLbs: 150,
   dimensionalDivisor: 139,
   storageGraceDays: 14,
-  managerAlertEmail: 'brss@studentagencies.com',
+  managerAlertEmail: '', // a manager enters it on the Settings page
   chargeOverdueStorage: false,
   sendStorageEndEmails: true,
   sendReminderEmails: true,

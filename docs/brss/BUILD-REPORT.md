@@ -47,7 +47,7 @@ Branch `feature/brss-crm` (from `main` at `eacd4e2`). Written 2026-12-06.
 - **Find item.** Look up an item by number to set its location back at the warehouse.
 - **What the crew can't see:** other days, settings, exports, reports, price lists or order financials. Every one of those is refused on the server with a 404 or 403, not just hidden.
 
-Screenshots: `docs/brss/screenshots/` (46 pictures at 1440 px and 390 px, all using fake test data).
+Screenshots: `docs/screenshots/brss/` (46 pictures at 1440 px and 390 px, all using fake test data).
 
 ## 3. Parity summary
 
@@ -135,7 +135,7 @@ Data was read from production through the read-only Salesforce connector and imp
 4. **Emails.** Swap `deliver()` in `services/outbox.ts` for a real sender. Eight message templates exist today (booked, confirmed, moved, cancelled, no-show, reminder, receipt, storage ending); the rest of Salesforce's 24 emails, the reminder schedule and editable wording come in this step. **Needed:** a sender domain or address for BRSS, and an email provider (SES is already on the AWS account). SMS needs a Twilio account.
 5. **Customer booking website.** Rebuild the public pages, booking wizard and My Orders on top of the services. **Needed:** content and design sign-off. It is the largest remaining piece; until then customers keep booking on Salesforce, which would make a clean cutover impossible.
 6. **Maps.** Add address links and route planning to the crew visit cards. **Needed:** a Google Maps API key (restricted to the console domain).
-7. **Manager training.** About an hour each: the dashboard's "Needs a person" panel, booking and rescheduling, recording payments, the Outbox, Settings and the Price list. Crew need about 15 minutes on Today → visit → complete. **Needed:** the screenshots in `docs/brss/screenshots/` and a practice session in sandbox mode.
+7. **Manager training.** About an hour each: the dashboard's "Needs a person" panel, booking and rescheduling, recording payments, the Outbox, Settings and the Price list. Crew need about 15 minutes on Today → visit → complete. **Needed:** the screenshots in `docs/screenshots/brss/` and a practice session in sandbox mode.
 
 ## 6. How to run locally, and test results
 

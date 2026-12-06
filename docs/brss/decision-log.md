@@ -83,3 +83,9 @@ used it). It is still in git history on `main` (commit `eacd4e2`).
 | 42 | **First import clears only BRSS demo rows (brss_* tables, BRSS business, live mode, made by the seed) and archives, not deletes, the 16 fake demo customers of BRSS live** | every delete is asserted to be on a `brss_` table with business and mode filters, and it never runs again once an imported order exists. |
 | 43 | **The importer refuses any database not on this machine and the automated-test database** | no deploys, and tests keep their fake data. |
 | 44 | **Zip ranges are stored zero-padded (3-digit prefixes or 5-digit zips)** | Salesforce held them as numbers, which loses leading zeros. |
+
+## After the first push to `main`
+
+| # | Decision | Reason |
+|---|---|---|
+| 45 | Screenshots moved to `docs/screenshots/brss/`; BRSS's phone and email are no longer written in code (message sign-off is the business name; the manager alert email is entered on Settings). | The repository's secret and personal-data scan (shared, unchanged) only allows images under `docs/screenshots/` and flags any real contact detail in code; it stopped the first deploy. |

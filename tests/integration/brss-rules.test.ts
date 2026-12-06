@@ -556,7 +556,7 @@ describe('BRSS rules: items, booking notes, housing import and test orders', () 
   });
   it('#49 the housing list: NetID (or email), building and room, in any column order', () => {
     expect(splitCsvLine('a,"b, c","d ""e"""')).toEqual(['a', 'b, c', 'd "e"']);
-    const parsed = parseHousingCsv('Room,Email,Hall\n101,ABC12@cornell.edu,Risley\n"12, A",xy9,"Balch"\n');
+    const parsed = parseHousingCsv('Room,Email,Hall\n101,ABC12@cornell.example,Risley\n"12, A",xy9,"Balch"\n');
     expect(parsed.error).toBeNull();
     expect(parsed.rows).toEqual([
       { line: 2, netId: 'abc12', building: 'Risley', room: '101' },

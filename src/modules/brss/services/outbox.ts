@@ -18,7 +18,7 @@ import { PAGE_SIZE } from './common';
 
 export type Message = { channel: 'email' | 'sms'; template: string; to: string | null; subject: string; body: string; orderId?: string | null; appointmentId?: string | null };
 
-const SIGN_OFF = '\n\nBig Red Shipping & Storage\n(607) 524-3130 · brss@studentagencies.com';
+const SIGN_OFF = '\n\nBig Red Shipping & Storage';
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 /** The later-phase seam: replace the body of this function to really send. */

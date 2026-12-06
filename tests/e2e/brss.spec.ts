@@ -1,13 +1,13 @@
 /**
  * BRSS end to end (live mode, seeded demo data): a manager creates and books orders, the crew
  * works the visit on a phone, fees and shipping rules apply, and crew cannot reach manager
- * pages or exports. Screenshots of every main screen go to docs/brss/screenshots/.
+ * pages or exports. Screenshots of every main screen go to docs/screenshots/brss/.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { SEED, loginAs } from './helpers';
 
 const APP = '/console/brss/live/app';
-const SHOTS = 'docs/brss/screenshots';
+const SHOTS = 'docs/screenshots/brss';
 
 function nyDay(offset = 0): string {
   const now = new Date(Date.now() + offset * 86_400_000);
