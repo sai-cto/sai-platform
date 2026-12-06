@@ -20,7 +20,9 @@ test('a manager previews the estimate page on a phone; nothing is recorded and t
   await page.goto(`${TEST_APP}/jobs/${row.job_id}`);
   await page.getByTestId('phone-preview').first().click();
   const frame = page.frameLocator('[data-testid="phone-preview-frame"]');
-  await expect(frame.getByTestId('staff-preview')).toBeVisible();
+  // Generous: the customer page inside the frame is built on first use by the test server, which
+  // took 5.5 to 9 seconds in CI against the default 5.
+  await expect(frame.getByTestId('staff-preview')).toBeVisible({ timeout: 30_000 });
   await expect(frame.getByTestId('step-1')).toHaveText(/Please sign/i);
   await expect(frame.getByTestId('sign-and-pay-button')).toBeDisabled();
   await expect(frame.getByTestId('preview-note')).toBeVisible();
