@@ -125,5 +125,9 @@ build those we need your answers." Then go to QUESTIONS_FOR_MANAGERS.md.
 - A page shows an error: go back to the dashboard (top bar → Dashboard) and carry on; note the page.
 - The site does not load: check the terminal running `npm run dev`, and that `docker ps` lists
   `sai-re-db`.
+- The sign-in page keeps reloading, or pages are very slow: stop the server, run `rm -rf .next` in
+  the checkout, and start it again. (This happened once overnight after a test run was killed.)
+- Do not run the tests (`npm run check`, `npm run test:e2e`) in this checkout while the demo server
+  is running: the end-to-end tests start their own server in the same folder.
 - Someone asks "is this live?": no. It is a copy of AppFolio's data from the night of 2026-12-06 on
   one laptop. AppFolio is unchanged and still the system of record.
