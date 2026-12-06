@@ -47,7 +47,7 @@ const env = {
   DB_HOST: e.DB_HOST, DB_NAME: "sai", DB_USER: "sai_owner",
   FILE_STORAGE_BUCKET: e.BUCKET, PORT: "3000",
   ...(e.APP_URL ? { APP_URL: e.APP_URL } : {}),
-  // Customer links' own address (pay.<website domain>) and where its bare address goes. Set only
+  // The customer link address (pay.<website domain>) and where its bare address goes. Set only
   // once that address works (docs/aws.md): links in emails then use it.
   ...(e.CUSTOMER_LINK_URL ? { CUSTOMER_LINK_URL: e.CUSTOMER_LINK_URL } : {}),
   ...(e.CUSTOMER_LINK_HOME_URL ? { CUSTOMER_LINK_HOME_URL: e.CUSTOMER_LINK_HOME_URL } : {}),
