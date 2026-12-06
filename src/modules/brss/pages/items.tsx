@@ -194,7 +194,7 @@ export async function FindItemPage({ ctx, basePath, searchParams }: PortalPagePr
       <BrssBanner title="Find an item" subtitle="Type at least 3 characters of the item number." />
       <form action={`${basePath}/find-item`} className="flex gap-2">
         <input name="q" defaultValue={q} inputMode="search" placeholder="Item number, e.g. A-0012" aria-label="Item number" className={`${inputClass} h-12 flex-1 text-base`} data-testid="find-item" />
-        <button className="inline-flex h-12 items-center rounded-md bg-[#B31B1B] px-4 text-base font-semibold text-white">Find</button>
+        <button className="inline-flex h-12 items-center rounded-md bg-[#B31B1B] px-4 text-base font-semibold text-on-accent">Find</button>
       </form>
       {q && found.length === 0 ? <Empty title="No item with that number" /> : null}
       <ul className="space-y-3">

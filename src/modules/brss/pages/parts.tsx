@@ -36,7 +36,7 @@ export function BrssBanner({ title, subtitle, actions }: { title: string; subtit
 }
 
 /** The BRSS red, for the one main action on a screen. */
-export const brandButton = 'inline-flex items-center justify-center gap-1.5 rounded-md px-4 font-semibold text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 bg-[#B31B1B] hover:bg-[#8F1515] disabled:opacity-50';
+export const brandButton = 'inline-flex items-center justify-center gap-1.5 rounded-md px-4 font-semibold text-on-accent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 bg-[#B31B1B] hover:bg-[#8F1515] disabled:opacity-50';
 
 const ORDER_TONES: Record<OrderStatus, BadgeTone> = { open: 'blue', activated: 'green', closed: 'neutral', cancelled: 'red' };
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {

@@ -27,7 +27,7 @@ export async function HomePage(props: PortalPageProps) {
             <Link href={`${basePath}/today`} className="inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm font-medium hover:bg-zinc-50 sm:h-9" data-testid="open-crew-today">
               Crew view
             </Link>
-            <Link href={`${basePath}/orders/new`} className="inline-flex h-11 items-center rounded-md bg-[#B31B1B] px-3 text-sm font-semibold text-white hover:bg-[#8F1515] sm:h-9" data-testid="new-order">
+            <Link href={`${basePath}/orders/new`} className="inline-flex h-11 items-center rounded-md bg-[#B31B1B] px-3 text-sm font-semibold text-on-accent hover:bg-[#8F1515] sm:h-9" data-testid="new-order">
               New order
             </Link>
           </>

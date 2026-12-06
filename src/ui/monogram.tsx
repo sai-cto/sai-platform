@@ -35,7 +35,7 @@ export function Monogram({
       aria-hidden="true"
       style={{ backgroundColor: color }}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center font-semibold tracking-tight text-white select-none',
+        'inline-flex shrink-0 items-center justify-center font-semibold tracking-tight text-on-accent select-none',
         box,
         text,
         className,

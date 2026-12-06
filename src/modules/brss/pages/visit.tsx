@@ -38,7 +38,7 @@ function Step({ n, title, children, done, testId }: { n: number; title: string; 
   return (
     <section data-testid={testId} className="rounded-lg border border-zinc-200 bg-white shadow-xs">
       <h2 className="flex items-center gap-3 border-b border-zinc-100 px-4 py-3 text-base font-semibold text-zinc-900">
-        <span className={cn('inline-flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold', done ? 'bg-emerald-600 text-white' : 'bg-[#B31B1B] text-white')}>{done ? '✓' : n}</span>
+        <span className={cn('inline-flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold', done ? 'bg-emerald-600 text-on-accent' : 'bg-[#B31B1B] text-on-accent')}>{done ? '✓' : n}</span>
         {title}
       </h2>
       <div className="space-y-4 p-4">{children}</div>

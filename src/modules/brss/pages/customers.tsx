@@ -157,7 +157,7 @@ export async function CustomerPage({ ctx, params, basePath }: PortalPageProps) {
         actions={
           <>
             {can(ctx, P.ordersWrite) ? (
-              <Link href={`${basePath}/orders/new?find=${encodeURIComponent(customer.email ?? customer.lastName)}&customerId=${customer.id}`} className="inline-flex h-11 items-center rounded-md bg-[#B31B1B] px-3 text-sm font-semibold text-white sm:h-8">
+              <Link href={`${basePath}/orders/new?find=${encodeURIComponent(customer.email ?? customer.lastName)}&customerId=${customer.id}`} className="inline-flex h-11 items-center rounded-md bg-[#B31B1B] px-3 text-sm font-semibold text-on-accent sm:h-8">
                 New order
               </Link>
             ) : null}

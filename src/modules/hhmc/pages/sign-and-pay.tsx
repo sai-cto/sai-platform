@@ -55,7 +55,7 @@ declare global {
   }
 }
 
-const btn = 'inline-flex min-h-16 w-full items-center justify-center rounded-md px-8 py-3 text-2xl font-extrabold tracking-wide text-white uppercase disabled:opacity-50 aria-disabled:opacity-50 sm:w-auto';
+const btn = 'inline-flex min-h-16 w-full items-center justify-center rounded-md px-8 py-3 text-2xl font-extrabold tracking-wide text-on-accent uppercase disabled:opacity-50 aria-disabled:opacity-50 sm:w-auto';
 
 export function SignAndPay(p: CardFormProps) {
   const router = useRouter();

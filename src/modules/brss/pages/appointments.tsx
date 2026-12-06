@@ -317,7 +317,7 @@ export function CalendarPage({ ctx, basePath, searchParams }: PortalPageProps) {
                             <ul className="space-y-1">
                               {here.slice(0, 8).map((r) => (
                                 <li key={r.id}>
-                                  <Link href={`${basePath}/appointments/${r.id}`} className="block truncate rounded px-1 py-0.5 text-white hover:opacity-90" style={{ backgroundColor: TYPE_COLORS[r.type] }} title={`${APPOINTMENT_TYPE_LABELS[r.type]} · ${r.building ?? ''} · ${r.contactName ?? ''}`}>
+                                  <Link href={`${basePath}/appointments/${r.id}`} className="block truncate rounded px-1 py-0.5 text-on-accent hover:opacity-90" style={{ backgroundColor: TYPE_COLORS[r.type] }} title={`${APPOINTMENT_TYPE_LABELS[r.type]} · ${r.building ?? ''} · ${r.contactName ?? ''}`}>
                                     {r.building ?? r.region ?? '—'}
                                     {r.status === 'unconfirmed' ? ' (?)' : ''}
                                   </Link>

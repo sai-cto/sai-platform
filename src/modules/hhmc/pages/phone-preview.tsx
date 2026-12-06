@@ -47,7 +47,7 @@ export function PhonePreviewButton({ action, label = 'Preview on phone' }: { act
       {src ? (
         <div role="dialog" aria-modal="true" aria-label="What the customer sees on a phone" className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/70 p-4" onClick={() => setSrc(null)}>
           <div className="flex max-h-full flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
-            <div className="flex w-full items-center justify-between gap-3 text-sm text-white">
+            <div className="flex w-full items-center justify-between gap-3 text-sm text-on-accent">
               <span>What the customer sees on a phone. Buttons are off; nothing is recorded.</span>
               <span className="flex shrink-0 gap-2">
                 <a href={src} target="_blank" rel="noopener noreferrer" className="rounded border border-white/60 px-2 py-1 hover:bg-white/10">Open in a tab</a>

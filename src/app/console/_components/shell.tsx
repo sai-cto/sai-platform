@@ -27,6 +27,7 @@ import { cn } from '@/ui/cn';
 import { Monogram } from '@/ui/monogram';
 import { NavProgress } from '@/ui/nav-progress';
 import { SearchShortcut } from '@/ui/shortcut-key';
+import { ThemeToggle } from '@/ui/theme-toggle';
 import type { NavIcon, NavLink } from '../_lib/nav';
 import { InstallAppButton, clearAppCaches } from '@/app/_components/pwa';
 
@@ -203,6 +204,7 @@ function SidebarContent({
 
       <div data-testid="sidebar-footer" className="shrink-0 border-t border-zinc-200 p-2 pb-[calc(0.5rem+var(--safe-bottom))]">
         <InstallAppButton />
+        <ThemeToggle className="mb-2 flex w-full" />
         <div className="flex items-center gap-2 px-1">
           <div className="min-w-0 flex-1">
             <div data-testid="whoami" className="truncate text-sm font-medium text-zinc-900">
