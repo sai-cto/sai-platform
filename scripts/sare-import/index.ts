@@ -1,5 +1,6 @@
 /**
- * SA Real Estate: load the AppFolio report exports into the LOCAL database.
+ * SA Real Estate: load the AppFolio report exports into the local database, or (run by
+ * scripts/aws/import-sare.sh, `--target pilot --confirm-host <host>`) the website's database.
  *
  *   npm run sare:import              load data/appfolio-raw/*.csv into Real Estate live mode
  *   npm run sare:import -- --dry-run show what would be written, write nothing
@@ -13,14 +14,14 @@
  * the fake demo rows the seed put in Real Estate live.
  *
  * It only ever writes sare_* tables, only for the Real Estate business, only in live mode, and only
- * in a database on this machine. It prints counts, never names.
+ * in the database chosen above. It prints counts, never names.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { and, eq, getTableColumns, getTableName, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { loadEnv, requireEnv } from '../lib/env';
-import { arg, assertLocalDatabase, assertUnmarkedDatabase, COUNTS_FILE, exportDir } from './lib';
+import { COUNTS_FILE, connectTarget, exportDir } from './lib';
 import { mapExports, type Row, type TableKey } from './map';
 
 const BUSINESS = 'sare';
@@ -29,9 +30,7 @@ const BATCH = 500;
 
 async function main() {
   loadEnv();
-  if (arg('--target')) throw new Error('Refusing: the Real Estate import has no remote target. It only loads the local database.');
-  assertLocalDatabase(requireEnv('DATABASE_URL'));
-  await assertUnmarkedDatabase(requireEnv('DATABASE_URL'));
+  await connectTarget(requireEnv);
   const dir = exportDir();
   if (!fs.existsSync(path.join(dir, 'unit_directory.csv'))) throw new Error(`Refusing: no AppFolio exports in ${dir} (expected unit_directory.csv and the others).`);
   const dryRun = process.argv.includes('--dry-run');

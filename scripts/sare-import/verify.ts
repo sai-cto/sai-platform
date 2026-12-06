@@ -5,10 +5,10 @@
  *
  * "Expected" comes straight from the total rows and status columns of the AppFolio exports in
  * data/appfolio-raw/. "Actual" comes from the same service functions the screens use, reading the
- * local database. Prints one line per check (numbers only, never names) and exits 1 on a mismatch.
+ * local database (or the website's, with --target pilot --confirm-host <host>). Prints one line per check (numbers only, never names) and exits 1 on a mismatch.
  */
 import { loadEnv, requireEnv } from '../lib/env';
-import { assertLocalDatabase, cents, exportDir, readExport, type Csv } from './lib';
+import { cents, connectTarget, exportDir, readExport, type Csv } from './lib';
 
 type Check = { what: string; expected: string; actual: string };
 
@@ -17,7 +17,7 @@ const lastWhere = (rows: Csv[], test: (r: Csv) => boolean) => [...rows].reverse(
 
 async function main() {
   loadEnv();
-  assertLocalDatabase(requireEnv('DATABASE_URL'));
+  await connectTarget(requireEnv);
   const dir = exportDir();
   const { systemContext } = await import('../../src/core/tenancy/system');
   const { withScope } = await import('../../src/core/db/scope');

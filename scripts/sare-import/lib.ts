@@ -32,6 +32,26 @@ export function readExport(dir: string, name: string): Csv[] {
   return parsed.data;
 }
 
+/**
+ * Which database to write: this machine's (the default), or with `--target pilot --confirm-host <host>`
+ * the website's database, through the shared pilot guard (scripts/lib/pilot-target.ts: the pilot
+ * mark, the typed host, an encrypted connection, sai_app with row-level security, this code's
+ * migrations). Only scripts/aws/import-sare.sh uses the pilot target, after an RDS snapshot.
+ */
+export async function connectTarget(requireEnv: (name: string) => string): Promise<'local' | 'pilot'> {
+  const target = arg('--target');
+  if (target && target !== 'pilot') throw new Error('Refusing: the only --target is "pilot" (the website\'s database).');
+  if (target === 'pilot') {
+    const { connectPilotDatabase } = await import('../lib/pilot-target');
+    const { label } = await connectPilotDatabase(arg('--confirm-host'));
+    console.log(`Target: the website's database (${label}).`);
+    return 'pilot';
+  }
+  assertLocalDatabase(requireEnv('DATABASE_URL'));
+  await assertUnmarkedDatabase(requireEnv('DATABASE_URL'));
+  return 'local';
+}
+
 /** The local database only: never a hosted one, never the automated-test database. */
 export function assertLocalDatabase(rawUrl: string): void {
   const url = new URL(rawUrl);
