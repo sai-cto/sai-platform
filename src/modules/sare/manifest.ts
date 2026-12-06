@@ -7,6 +7,12 @@ import { defineModule } from '@/core/modules/contract';
 import { formatMoney, formatNumber } from '@/ui/format';
 import { ENTITIES, leaseEntity } from './entities';
 import { DashboardPage } from './pages/dashboard';
+import { LeasePage, LeasesPage, PeoplePage, PersonPage } from './pages/leases';
+import { ApplicationsPage, LeasingPage, ShowingsPage } from './pages/leasing';
+import { NewWorkOrderPage, VendorsPage, WorkOrderPage, WorkOrdersPage } from './pages/maintenance';
+import { DelinquencyPage, RentRollPage } from './pages/money';
+import { PropertiesPage, UnitPage } from './pages/properties';
+import { TurnoverPage } from './pages/turnover';
 import { P, permissions } from './permissions';
 import { seedDemoData } from './seed';
 import { dashboardSummary } from './services/dashboard';
@@ -29,8 +35,37 @@ export const sareModule = defineModule({
 
   portals: {
     staff: {
-      nav: [{ label: 'Dashboard', path: '' }],
-      routes: [{ path: '', title: 'Dashboard', permission: P.propertiesRead, component: DashboardPage }],
+      nav: [
+        { label: 'Dashboard', path: '' },
+        { label: 'Properties', path: 'properties' },
+        { label: 'Residents', path: 'people' },
+        { label: 'Leases', path: 'leases' },
+        { label: 'Rent roll', path: 'rent-roll' },
+        { label: 'Delinquency', path: 'delinquency' },
+        { label: 'Maintenance', path: 'maintenance' },
+        { label: 'Leasing', path: 'leasing' },
+        { label: 'Turnover', path: 'turnover' },
+      ],
+      // prettier-ignore
+      routes: [
+        { path: '', title: 'Dashboard', permission: P.propertiesRead, component: DashboardPage },
+        { path: 'properties', title: 'Properties', permission: P.propertiesRead, component: PropertiesPage },
+        { path: 'units/:id', title: 'Unit', permission: P.propertiesRead, component: UnitPage },
+        { path: 'people', title: 'Residents', permission: P.propertiesRead, component: PeoplePage },
+        { path: 'people/:id', title: 'Resident', permission: P.propertiesRead, component: PersonPage },
+        { path: 'leases', title: 'Leases', permission: P.propertiesRead, component: LeasesPage },
+        { path: 'leases/:id', title: 'Lease', permission: P.propertiesRead, component: LeasePage },
+        { path: 'rent-roll', title: 'Rent roll', permission: P.moneyRead, component: RentRollPage },
+        { path: 'delinquency', title: 'Delinquency', permission: P.moneyRead, component: DelinquencyPage },
+        { path: 'maintenance', title: 'Maintenance', permission: P.maintenanceRead, component: WorkOrdersPage },
+        { path: 'maintenance/new', title: 'New work order', permission: P.maintenanceWrite, component: NewWorkOrderPage },
+        { path: 'maintenance/vendors', title: 'Vendors', permission: P.maintenanceRead, component: VendorsPage },
+        { path: 'maintenance/:id', title: 'Work order', permission: P.maintenanceRead, component: WorkOrderPage },
+        { path: 'leasing', title: 'Leasing', permission: P.leasingRead, component: LeasingPage },
+        { path: 'leasing/applications', title: 'Applications', permission: P.leasingRead, component: ApplicationsPage },
+        { path: 'leasing/showings', title: 'Showings', permission: P.leasingRead, component: ShowingsPage },
+        { path: 'turnover', title: 'Turnover', permission: P.propertiesRead, component: TurnoverPage },
+      ],
     },
   },
 
