@@ -356,11 +356,14 @@ test('keyboard: command palette and business shortcuts', async ({ page }) => {
   await expect(page).toHaveURL(/\/console\/hhmc\/live\/app/);
   await page.keyboard.press(']');
   await expect(page).toHaveURL(/\/console\/sare\/live\/app/);
-  await page.keyboard.press('g');
-  await page.keyboard.press('d');
-  await expect(page).toHaveURL(/\/console\/sare\/live\/data/);
   await page.keyboard.press('[');
   await expect(page).toHaveURL(/\/console\/hhmc\/live\/app/);
+  // "g" shortcuts follow the console tabs, so they are tried on a business that keeps them
+  // (HHMC, BRSS and Real Estate run their admin inside the app, with no tabs).
+  await page.goto('/console/corn/live/app');
+  await page.keyboard.press('g');
+  await page.keyboard.press('d');
+  await expect(page).toHaveURL(/\/console\/corn\/live\/data/);
 });
 
 test('works on a phone: the menu opens as a drawer and nothing scrolls sideways', async ({ page }) => {
