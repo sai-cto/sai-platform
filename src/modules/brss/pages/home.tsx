@@ -20,7 +20,7 @@ export async function HomePage(props: PortalPageProps) {
   return (
     <div className="space-y-6">
       <BrssBanner
-        title="Big Red Shipping & Storage"
+        title="Dashboard"
         subtitle={formatLongDay(today())}
         actions={
           <>

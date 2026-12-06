@@ -44,3 +44,42 @@ used it). It is still in git history on `main` (commit `eacd4e2`).
 | 8 | Business settings (tax, fees, peak dates…) live in a BRSS table `brss_settings` with a BRSS Settings page for admins. | The console's own "Module settings" tab is tech-team only, and switching it on for admins (`adminInApp`) changes shared console behaviour that shared tests pin. |
 | 9 | The crew app is part of the staff app (phone-first pages), not the console's separate "field portal". | The field portal needs a shared session helper for its actions; listed in the report as a shared change for later. |
 | 10 | Kept the table and export names `brss_orders` / `brss_order_items` (and entity keys `brss.order`, `brss.order_item`) and their archive rules. | A shared test (`tests/integration/archive-guard.test.ts`) imports them; shared tests must pass unchanged. |
+| 11 | Billable weight uses divisor 139 (a setting). | Salesforce priced with 139 (its screen showed 166); prices must match what customers were charged. |
+| 12 | $35 overweight / $50 oversize per term, $10 shrink-wrap, $15 two-person, $20 returned check and a separate $65 no-show fee are manual fee products. | Salesforce had no products for them; staff add them from the charge list, priced on the price list. |
+| 13 | One settings row per key in `brss_settings`. | Every change is a separate audited row, and the shared registry test needs at least two rows per table. |
+| 14 | New order numbers continue Salesforce's 8-digit sequence. | Staff and customers already know order numbers in that form; no clash with migrated numbers. |
+| 15 | Blocked dates and minimum notice are enforced on the server, with a manager-only "Book anyway". | Salesforce checked them only in the browser; delivery-after-pickup can never be overridden. |
+| 16 | A late cancellation with a fee keeps the order open; without a fee and with no other visits the order is cancelled. | The fee has to stay collectable on the order. |
+| 17 | Fees (late, no-show) are added as unpaid lines, never charged. | No card processing in this phase; the crew or office records the payment. |
+| 18 | "Charge overdue storage" migrates OFF. | No card is charged in this phase, so the switch would only add unpaid lines; a manager should turn it on knowingly. Production had it ON since Nov 20 (flagged in the report). |
+| 19 | Automatic storage/shipping pricing applies only to items added in this app. | Imported lines were priced by Salesforce and must not be re-priced. |
+| 20 | Crew (BRSS Staff) can open only today's visits; managers any day. | Least access for the crew, as the brief asks. |
+| 21 | Item locations can be set by crew on a closed visit and by item number. | Locations are set back at the warehouse after the visit closes. |
+| 22 | Campus move requests are a new, simple tracker (New, Quoted, Scheduled, Done, Declined). | Salesforce had no object for them; managers tracked them by email. |
+| 23 | Two migrations: 0032 drops only the old brss_* tables, 0033 creates the new ones. | Keeps every statement visibly BRSS-only and avoids interactive renames. |
+| 24 | Shared components BRSS needed differently (dialog button, attempt key) were copied into the module. | The brief forbids changing shared code; HHMC's copies are module-local too. |
+| 25 | BRSS logos are served from a new `public/brss/` folder. | Static files must be under `public/`; the folder holds only BRSS images. |
+| 26 | Dashboard heading reads "Dashboard", not the business name. | A shared end-to-end test looks for the business name as the page's only heading. |
+| 27 | Returning customers' earlier items can be re-added to a pickup (old "Historical Articles"). | A daily crew capability; they are charged for the new term and lose their old location. |
+
+## Data migration decisions
+
+| # | Decision | Reason |
+|---|---|---|
+| 28 | **Importer lives in `scripts/brss-import/`, run with `npx tsx`** | module code may not open bulk transactions (lint), HHMC's importer sits in `scripts/` the same way, and `package.json` is shared config so no npm script was added. |
+| 29 | **Row ids are derived from the Salesforce id (SHA-1 of business + mode + id)** | links between imported rows need no look-ups and a re-run always lands on the same rows; the upsert key is still (business, mode, sf_id). |
+| 30 | **Customers are BRSS's own rows in the shared `customers` table, keyed by that stable id, with the Salesforce User id in `external_ref`** | the table has no sf_id column and no unique index to upsert on; no other business's rows are read or written. |
+| 31 | **Customers = portal users plus any user who owns an order, visit or item; 26 internal/system Salesforce logins are left out** | they are staff and automation accounts, not customers. |
+| 32 | **Placeholder names ("Customer" + last 6 of the Salesforce id) until the final sync** | the cloud export deliberately has no names or contact details; the importer fills real fields whenever the export carries them and never overwrites columns the export lacks. |
+| 33 | **Order subtotal, tax, total, tip and discount are copied from Salesforce, not recomputed** | imported history must show what Salesforce showed; the report proves the new formula gives the same numbers on every order. |
+| 34 | **Paid total per order = Charge payments minus refunds; Authorize ($1 card checks) and 0-Amount records are imported but never counted as money** | matches how Salesforce totals were reported. |
+| 35 | **A payment marked Refunded with no refund amount is treated as refunded in full (3 records)** | Salesforce recorded no amount; listed by id in the report. |
+| 36 | **Line paid/unpaid is derived (N newest lines unpaid when the order has N unpaid items) and line kind comes from the product** | `OrderItem.Status__c` and `Article__c` were not readable by the connector; the count per order is exact. |
+| 37 | **Storage expiration date is computed (effective date + term)** | Salesforce's own field was not readable; the importer prefers Salesforce's value when present. |
+| 38 | **Appointment statuses are imported as they are (17,153 old visits stay "Confirmed"); a missing status becomes Unconfirmed (147); the one visit with no type is left out** | history is not rewritten, and a visit needs a type to be shown. |
+| 39 | **Completed, cancelled and no-show visits are imported locked** | a finished visit was closed to crews in Salesforce too. |
+| 40 | **Salesforce error-log rows (742, all "Go-live") are imported as resolved issues** | they are history from before the move and would otherwise bury the open-issues list. |
+| 41 | **Six fee products with no Salesforce product are added once, by name; settings are added only when missing** (`--reset-settings` restores them) | a re-run must not undo a manager's price or settings changes. "Charge for overdue storage" is imported OFF. |
+| 42 | **First import clears only BRSS demo rows (brss_* tables, BRSS business, live mode, made by the seed) and archives, not deletes, the 16 fake demo customers of BRSS live** | every delete is asserted to be on a `brss_` table with business and mode filters, and it never runs again once an imported order exists. |
+| 43 | **The importer refuses any database not on this machine and the automated-test database** | no deploys, and tests keep their fake data. |
+| 44 | **Zip ranges are stored zero-padded (3-digit prefixes or 5-digit zips)** | Salesforce held them as numbers, which loses leading zeros. |

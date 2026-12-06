@@ -78,7 +78,7 @@ One row per capability BRSS managers and crews use in Salesforce today, with whe
 | ★ Missing-location flags on delivery; "NO LOCATION RECORDED" | BRSS_OrderProcessingCtrl.StorageInfo | Crew, manager | **Built** | Also a dashboard tile and an Items filter. |
 | ★ Extra insurance stored per item | Article__c.AdditionalInsurance__c | Automatic | **Built** | Kept per item; the order holds the booked cover. |
 | Email when a box is over 70 lb | Workflow | Automatic | **Later-phase** | With emails. Overweight boxes are priced at the overweight rate today. |
-| Re-add a customer's earlier items to a new order ("Historical Articles") | Crew screen | Crew | **Later-phase** | Not built. Stored items stay on their original order, where the delivery visit shows them. Needed only when a returning customer re-stores the same items. |
+| Re-add a customer's earlier items to a new order ("Historical Articles") | Crew screen | Crew | **Built** | On a pickup, "Returning customer: N item(s) from earlier orders" lets the crew tick items to store again; they are linked to the new order, their old location is cleared and they are charged for the new term. |
 
 ## Pricing and fees
 
@@ -188,7 +188,7 @@ One row per capability BRSS managers and crews use in Salesforce today, with whe
 | Card payments (Stripe today, Authorize.net planned), saved cards, $1 authorization | BRSS_PaymentManager | Customer, crew | **Later-phase** | Interface now: "Record payment" saves what was paid and how. Migrated payments keep amount, date, type and reference IDs. |
 | ★ Billing address validation; test-system charge guard | BRSS_BillingAddress, BRSS_StripeChargeManager | Automatic | **Later-phase** | Belongs to the payment gateway. |
 | ★ Itemised receipts | Payment__c.ReceiptItems__c | Customer | **Built-differently** | Each recorded payment snapshots its lines, subtotal, discount, tax and tip; the email is saved to the outbox. |
-| ★ Customer emails (order received, confirmations, calendar invites, reminders, storage end, receipts): 24 emails | Workflows, BRSS_* services | Customer | **Later-phase** | Interface now: every message is rendered, previewed and saved to the outbox log; nothing is sent. |
+| ★ Customer emails (order received, confirmations, calendar invites, reminders, storage end, receipts): 24 emails | Workflows, BRSS_* services | Customer | **Later-phase** | Interface now: 8 templates (booked, confirmed, moved, cancelled, no-show, reminder, receipt, storage ending) are rendered, previewed and saved to the outbox log; nothing is sent. The other emails come with the email phase. |
 | ★ URGENT manager emails for late changes and no-shows | BRSS_LateChangeService | Manager | **Later-phase** | Saved to the outbox; the dashboard and activity log show the event. |
 | ★ Text reminders (Twilio) | BRSS_TextMessages | Customer | **Later-phase** | Switch exists, OFF. |
 | Google Maps / route planning | — | Crew | **Later-phase** | Addresses are plain text today. |
@@ -201,7 +201,7 @@ One row per capability BRSS managers and crews use in Salesforce today, with whe
 |---|---|---|---|---|
 | Orders | 18 | 2 | 1 | 2 |
 | Appointments | 13 | 4 | 3 | 0 |
-| Items | 9 | 1 | 2 | 1 |
+| Items | 10 | 1 | 1 | 1 |
 | Pricing and fees | 13 | 3 | 0 | 0 |
 | Shipping | 5 | 0 | 2 | 0 |
 | Crew flow | 10 | 2 | 0 | 0 |
@@ -209,8 +209,8 @@ One row per capability BRSS managers and crews use in Salesforce today, with whe
 | Customers | 8 | 0 | 1 | 0 |
 | Settings | 3 | 3 | 3 | 0 |
 | Payments, email, SMS, Maps, customer website (later phase) | 0 | 2 | 7 | 0 |
-| **Total (136)** | **89** | **23** | **20** | **4** |
+| **Total (136)** | **90** | **23** | **19** | **4** |
 
 61 rows are marked ★ (this semester's work).
 
-The one daily crew capability that is Later-phase rather than Built is re-adding a returning customer's earlier items to a new order ("Historical Articles"); everything else Later-phase is payments, email, SMS, Maps or the customer website.
+Every daily manager and crew capability is Built or Built-differently. Everything Later-phase is payments, email, SMS, Maps or the customer website (or a scheduled job that sends email).
