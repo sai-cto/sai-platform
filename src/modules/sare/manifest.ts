@@ -12,6 +12,7 @@ import { ApplicationsPage, LeasingPage, ShowingsPage } from './pages/leasing';
 import { NewWorkOrderPage, VendorsPage, WorkOrderPage, WorkOrdersPage } from './pages/maintenance';
 import { DelinquencyPage, RentRollPage } from './pages/money';
 import { PropertiesPage, UnitPage } from './pages/properties';
+import { SettingsPage } from './pages/settings';
 import { TurnoverPage } from './pages/turnover';
 import { P, permissions } from './permissions';
 import { seedDemoData } from './seed';
@@ -45,6 +46,7 @@ export const sareModule = defineModule({
         { label: 'Maintenance', path: 'maintenance' },
         { label: 'Leasing', path: 'leasing' },
         { label: 'Turnover', path: 'turnover' },
+        { label: 'Settings', path: 'settings' },
       ],
       // prettier-ignore
       routes: [
@@ -65,6 +67,7 @@ export const sareModule = defineModule({
         { path: 'leasing/applications', title: 'Applications', permission: P.leasingRead, component: ApplicationsPage },
         { path: 'leasing/showings', title: 'Showings', permission: P.leasingRead, component: ShowingsPage },
         { path: 'turnover', title: 'Turnover', permission: P.propertiesRead, component: TurnoverPage },
+        { path: 'settings', title: 'Settings', permission: 'business.settings.read', component: SettingsPage },
       ],
     },
   },
@@ -92,4 +95,8 @@ export const sareModule = defineModule({
 
   workItem: { label: 'Leases', entityKey: leaseEntity.key },
   seedDemoData,
+  // Run from inside the app, as HHMC and BRSS are: one row of sections for everyone (the CTO
+  // included), with Data and Activity log next to Settings, and Business settings and People and
+  // access as areas of Settings.
+  adminInApp: true,
 });

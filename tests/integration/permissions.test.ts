@@ -136,8 +136,8 @@ describe('tech: everything except permanent delete and super_admin settings', ()
 
 describe('business_admin: their own business, no permanent delete, no settings changes', () => {
   it('has day-to-day permissions but not purge or settings.write', async () => {
-    // A business whose module does not run its admin in the app (BRSS and HHMC do).
-    const ctx = await ctxFor('sare.admin@sai.example', 'sare');
+    // A business whose module does not run its admin in the app (HHMC, BRSS and Real Estate do).
+    const ctx = await ctxFor('corn.admin@sai.example', 'corn');
     for (const key of [
       'business.people.manage',
       'business.data.export',
