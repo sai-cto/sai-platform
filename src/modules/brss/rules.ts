@@ -75,7 +75,7 @@ export function amountDescription(a: Amounts): string {
 export function parseAmountDescription(text: string | null | undefined): Partial<Amounts> {
   if (!text) return {};
   const read = (label: string) => {
-    const match = new RegExp(`${label}\\s*=\\s*\\$?(-?[\\d,]*\\.?\\d+)`, 'i').exec(text);
+    const match = new RegExp(`\\b${label}\\s*=\\s*\\$?(-?[\\d,]*\\.?\\d+)`, 'i').exec(text);
     return match ? roundCents(Number(match[1].replace(/,/g, '')) * 100) : undefined;
   };
   return { subtotalCents: read('Subtotal'), discountCents: read('Discount'), taxCents: read('Tax'), tipCents: read('Tip'), totalCents: read('Total') };
@@ -89,7 +89,7 @@ export function parseAmountDescription(text: string | null | undefined): Partial
  */
 export function billableWeight(input: { weightLbs?: number | null; lengthIn?: number | null; widthIn?: number | null; heightIn?: number | null }, divisor = 139): number {
   const dimensional = ((input.lengthIn ?? 0) * (input.widthIn ?? 0) * (input.heightIn ?? 0)) / divisor;
-  return Math.ceil(Math.max(input.weightLbs ?? 0, dimensional) - 1e-9);
+  return Math.max(0, Math.ceil(Math.max(input.weightLbs ?? 0, dimensional) - 1e-9));
 }
 
 export const BILLABLE_WEIGHT_ERROR = 'Billable weight must be within 1-150 lbs range.';

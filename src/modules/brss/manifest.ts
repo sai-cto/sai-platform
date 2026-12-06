@@ -1,20 +1,135 @@
+/**
+ * Big Red Shipping & Storage: orders (storage, ship to home, ship to Cornell, supplies,
+ * packing), appointments, items and their warehouse locations, the crew's visit flow, and the
+ * managers' tools. README.md in this folder explains the module; docs/brss/ has the parity
+ * table, the decision log and the migration report.
+ */
+import { and, gte, inArray, lte, sql } from 'drizzle-orm';
 import { defineModule } from '@/core/modules/contract';
+import { formatMoney, formatNumber } from '@/ui/format';
 import { ENTITIES, orderEntity } from './entities';
-import { StubPage } from './pages/stub';
+import { AppointmentPage, AppointmentsPage, CalendarPage } from './pages/appointments';
+import { CustomerPage, CustomersPage } from './pages/customers';
+import { HomePage, TodayVisits } from './pages/home';
+import { FindItemPage, ItemPage, ItemsPage } from './pages/items';
+import { HousingPage, IssuesPage, MovePage, MovesPage, OutboxMessagePage, OutboxPage, ReportsPage } from './pages/manager';
+import { NewOrderPage, OrderPage, OrdersPage } from './pages/orders';
+import { PricesPage, SettingsPage } from './pages/settings';
+import { VisitPage } from './pages/visit';
 import { P, permissions } from './permissions';
+import { addDays } from './rules';
+import { brssAppointments, brssOrders } from './schema';
 import { seedDemoData } from './seed';
+import { today } from './services/common';
+import { staffExports } from './services/exports';
+import { searchBrss } from './services/search';
 
 export const brssModule = defineModule({
   key: 'brss',
   name: 'Big Red Shipping & Storage',
   version: '2.0.0',
   status: 'in_development',
-  description: 'Orders, appointments, items and the crew app for Big Red Shipping & Storage.',
-  plannedScope: [],
+  description: 'Storage and shipping for Cornell students: orders, appointments, items in the warehouse, and the crew app.',
+  plannedScope: [
+    'Card payments through Authorize.net (now: record what was paid and how)',
+    'Customer emails and texts actually sent (now: saved to the outbox with a preview)',
+    'The customer booking website',
+    'Google Maps and route planning',
+  ],
   permissions,
   entities: ENTITIES,
-  portals: { staff: { nav: [{ label: 'Home', path: '' }], routes: [{ path: '', title: 'Home', permission: P.crewUse, component: StubPage }] } },
-  widgets: [],
+
+  portals: {
+    staff: {
+      // Crew see Home (today's visits) and Find item; managers see everything.
+      nav: [
+        { label: 'Home', path: '' },
+        { label: 'Calendar', path: 'calendar' },
+        { label: 'Orders', path: 'orders' },
+        { label: 'Appointments', path: 'appointments' },
+        { label: 'Customers', path: 'customers' },
+        { label: 'Items', path: 'items' },
+        { label: 'Campus moves', path: 'moves' },
+        { label: 'Reports', path: 'reports' },
+        { label: 'Outbox', path: 'outbox' },
+        { label: 'Issues', path: 'issues' },
+        { label: 'Housing import', path: 'housing' },
+        { label: 'Price list', path: 'prices' },
+        { label: 'Settings', path: 'settings' },
+        { label: 'Find item', path: 'find-item' },
+      ],
+      // prettier-ignore
+      routes: [
+        { path: '', title: 'Home', permission: P.crewUse, component: HomePage },
+        { path: 'today', title: 'Today', permission: P.crewUse, component: TodayVisits },
+        { path: 'visits/:id', title: 'Visit', permission: P.crewUse, component: VisitPage },
+        { path: 'find-item', title: 'Find item', permission: P.itemsWrite, component: FindItemPage },
+        { path: 'calendar', title: 'Calendar', permission: P.ordersRead, component: CalendarPage },
+        { path: 'orders', title: 'Orders', permission: P.ordersRead, component: OrdersPage },
+        { path: 'orders/new', title: 'New order', permission: P.ordersWrite, component: NewOrderPage },
+        { path: 'orders/:id', title: 'Order', permission: P.ordersRead, component: OrderPage },
+        { path: 'appointments', title: 'Appointments', permission: P.ordersRead, component: AppointmentsPage },
+        { path: 'appointments/:id', title: 'Appointment', permission: P.ordersRead, component: AppointmentPage },
+        { path: 'customers', title: 'Customers', permission: P.ordersRead, component: CustomersPage },
+        { path: 'customers/:id', title: 'Customer', permission: P.ordersRead, component: CustomerPage },
+        { path: 'items', title: 'Items', permission: P.ordersRead, component: ItemsPage },
+        { path: 'items/:id', title: 'Item', permission: P.ordersRead, component: ItemPage },
+        { path: 'moves', title: 'Campus moves', permission: P.ordersRead, component: MovesPage },
+        { path: 'moves/:id', title: 'Move request', permission: P.ordersRead, component: MovePage },
+        { path: 'reports', title: 'Reports', permission: P.reportsRead, component: ReportsPage },
+        { path: 'outbox', title: 'Outbox', permission: P.ordersRead, component: OutboxPage },
+        { path: 'outbox/:id', title: 'Message', permission: P.ordersRead, component: OutboxMessagePage },
+        { path: 'issues', title: 'Issues', permission: P.ordersRead, component: IssuesPage },
+        { path: 'housing', title: 'Housing import', permission: P.ordersWrite, component: HousingPage },
+        { path: 'prices', title: 'Price list', permission: P.catalogManage, component: PricesPage },
+        { path: 'settings', title: 'Settings', permission: P.settingsManage, component: SettingsPage },
+      ],
+    },
+  },
+
+  widgets: [
+    {
+      key: 'visits-today',
+      label: 'Visits today',
+      permission: P.ordersRead,
+      load: async (s) => {
+        const day = today();
+        const [row] = await s.db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(brssAppointments)
+          .where(and(s.where(brssAppointments), gte(brssAppointments.day, day), lte(brssAppointments.day, day), inArray(brssAppointments.status, ['unconfirmed', 'confirmed', 'truck_en_route', 'completed'])));
+        return { value: formatNumber(row?.n ?? 0), hint: 'pickups, deliveries, supplies and packing' };
+      },
+    },
+    {
+      key: 'unpaid',
+      label: 'Unpaid balances',
+      permission: P.ordersRead,
+      load: async (s) => {
+        const [row] = await s.db
+          .select({ n: sql<number>`count(*)::int`, cents: sql<number>`coalesce(sum(greatest(${brssOrders.totalCents} - ${brssOrders.paidCents}, 0)), 0)::bigint` })
+          .from(brssOrders)
+          .where(and(s.where(brssOrders), sql`${brssOrders.unpaidItems} > 0`, sql`${brssOrders.status} <> 'cancelled'`, sql`${brssOrders.isTest} = false`));
+        return { value: formatMoney(Number(row?.cents ?? 0)), hint: `${formatNumber(row?.n ?? 0)} orders` };
+      },
+    },
+  ],
+
+  upcoming: {
+    label: 'Visits in the next 7 days',
+    permission: P.ordersRead,
+    load: async (s) => {
+      const day = today();
+      const [row] = await s.db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(brssAppointments)
+        .where(and(s.where(brssAppointments), gte(brssAppointments.day, day), lte(brssAppointments.day, addDays(day, 6)), inArray(brssAppointments.status, ['unconfirmed', 'confirmed', 'truck_en_route'])));
+      return row?.n ?? 0;
+    },
+  },
+
+  search: searchBrss,
+  staffExports,
   workItem: { label: 'Orders', entityKey: orderEntity.key },
   seedDemoData,
 });

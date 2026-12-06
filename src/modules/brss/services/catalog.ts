@@ -137,3 +137,12 @@ export function saveZoneRate(ctx: BusinessContext, raw: Record<string, string>) 
     return existing ? updateRecord(s, zoneRateEntity, existing.id, { shipHomeCents }) : createRecord(s, zoneRateEntity, { zone, weightLbs, shipHomeCents });
   });
 }
+
+/** For the price list screen. */
+export function listZipZones(ctx: BusinessContext) {
+  return withScope(ctx, P.catalogManage, loadZipZones);
+}
+
+export function listZoneRates(ctx: BusinessContext, zone: number) {
+  return withScope(ctx, P.catalogManage, async (s) => (await loadRates(s, zone)).sort((a, b) => a.weightLbs - b.weightLbs));
+}

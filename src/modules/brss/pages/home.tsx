@@ -1,0 +1,162 @@
+/**
+ * HOME. Managers: the dashboard (today and this week, and what needs a person). Crew: Today,
+ * the day's visits as big cards, nothing else.
+ */
+import Link from 'next/link';
+import type { PortalPageProps } from '@/core/modules/contract';
+import { formatMoney, formatPhone, telHref } from '@/ui/format';
+import { Stat } from '@/ui/layout';
+import { cn } from '@/ui/cn';
+import { APPOINTMENT_TYPE_LABELS, ORDER_TYPE_LABELS } from '../constants';
+import { addDays, formatLongDay } from '../rules';
+import { isManager, today } from '../services/common';
+import { visitsOn } from '../services/crew';
+import { dashboard } from '../services/manager';
+import { AppointmentStatusBadge, BrssBanner, Empty, Loadable, Section, TestBadge, TypeDot } from './parts';
+
+export async function HomePage(props: PortalPageProps) {
+  if (!isManager(props.ctx)) return <TodayVisits {...props} />;
+  const { basePath, ctx } = props;
+  return (
+    <div className="space-y-6">
+      <BrssBanner
+        title="Big Red Shipping & Storage"
+        subtitle={formatLongDay(today())}
+        actions={
+          <>
+            <Link href={`${basePath}/today`} className="inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm font-medium hover:bg-zinc-50 sm:h-9" data-testid="open-crew-today">
+              Crew view
+            </Link>
+            <Link href={`${basePath}/orders/new`} className="inline-flex h-11 items-center rounded-md bg-[#B31B1B] px-3 text-sm font-semibold text-white hover:bg-[#8F1515] sm:h-9" data-testid="new-order">
+              New order
+            </Link>
+          </>
+        }
+      />
+      <Loadable load={() => dashboard(ctx)} what="the dashboard">
+        {(d) => (
+          <div className="space-y-6" data-testid="brss-dashboard">
+            <section aria-label="Today" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Tile href={`${basePath}/calendar`} label="Pickups today" value={d.today.pickups} hint={`${d.week.pickups} this week`} />
+              <Tile href={`${basePath}/calendar`} label="Deliveries today" value={d.today.deliveries} hint={`${d.week.deliveries} this week`} />
+              <Tile href={`${basePath}/calendar`} label="Supplies drop-offs today" value={d.today.supplies} hint={`${d.week.supplies} this week`} />
+              <Tile href={`${basePath}/calendar`} label="Packing visits today" value={d.today.packing} hint={`${d.week.packing} this week`} />
+            </section>
+            <Section title="Needs a person" tone="amber">
+              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="needs-attention">
+                <Attention href={`${basePath}/appointments?status=unconfirmed&from=${d.day}`} label="Unconfirmed appointments" n={d.unconfirmed} testId="attention-unconfirmed" />
+                <Attention href={`${basePath}/orders?unpaid=1`} label="Orders with unpaid charges" n={d.unpaidOrders} detail={d.unpaidOrders ? `${formatMoney(d.unpaidCents)} outstanding` : undefined} testId="attention-unpaid" />
+                <Attention href={`${basePath}/items?missing=1`} label="Items missing a location" n={d.missingLocations} testId="attention-missing" />
+                <Attention href={`${basePath}/moves?status=new`} label="New campus move requests" n={d.newMoveRequests} testId="attention-moves" />
+                <Attention href={`${basePath}/reports?report=storage`} label="Storage ending in 14 days or overdue" n={d.storageEnding} testId="attention-storage" />
+                <Attention href={`${basePath}/issues?open=1`} label="Open issues and errors" n={d.openIssues} testId="attention-issues" />
+              </ul>
+            </Section>
+          </div>
+        )}
+      </Loadable>
+      <Section title="Today's visits" flush>
+        <VisitList ctx={ctx} basePath={basePath} day={today()} />
+      </Section>
+    </div>
+  );
+}
+
+function Tile({ href, label, value, hint }: { href: string; label: string; value: number; hint: string }) {
+  return (
+    <Link href={href} className="block rounded-lg border border-zinc-200 bg-white shadow-xs hover:border-[#B31B1B]">
+      <Stat label={label} value={value} hint={hint} />
+    </Link>
+  );
+}
+
+function Attention({ href, label, n, detail, testId }: { href: string; label: string; n: number; detail?: string; testId: string }) {
+  return (
+    <li>
+      <Link href={href} data-testid={testId} className={cn('flex min-h-14 items-center justify-between gap-3 rounded-md border px-3 py-2 hover:bg-white', n > 0 ? 'border-amber-300 bg-amber-50/50' : 'border-zinc-200')}>
+        <span className="text-sm text-zinc-800">
+          {label}
+          {detail ? <span className="block text-xs text-zinc-600">{detail}</span> : null}
+        </span>
+        <span className={cn('text-2xl font-semibold tabular-nums', n > 0 ? 'text-[#B31B1B]' : 'text-zinc-400')}>{n}</span>
+      </Link>
+    </li>
+  );
+}
+
+/** Crew: today's visits, one big card each. Managers can look at another day with ?day=. */
+export async function TodayVisits({ ctx, basePath, searchParams }: PortalPageProps) {
+  const manager = isManager(ctx);
+  const day = manager && searchParams.day ? searchParams.day : today();
+  return (
+    <div className="mx-auto max-w-2xl space-y-4">
+      <BrssBanner title="Today" subtitle={formatLongDay(day)} />
+      {manager ? (
+        <nav aria-label="Day" className="flex gap-2">
+          <Link className="inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm" href={`${basePath}/today?day=${addDays(day, -1)}`}>
+            ← Day before
+          </Link>
+          <Link className="inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm" href={`${basePath}/today?day=${addDays(day, 1)}`}>
+            Next day →
+          </Link>
+        </nav>
+      ) : null}
+      <VisitList ctx={ctx} basePath={basePath} day={day} big />
+      <p className="text-center text-sm text-zinc-500">
+        <Link href={`${basePath}/find-item`} className="inline-flex min-h-11 items-center underline" data-testid="find-item-link">
+          Find an item by number to set its location
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+function VisitList({ ctx, basePath, day, big = false }: { ctx: PortalPageProps['ctx']; basePath: string; day: string; big?: boolean }) {
+  return (
+    <Loadable load={() => visitsOn(ctx, day)} what="today's visits">
+      {({ rows }) =>
+        rows.length === 0 ? (
+          <Empty title="No visits on this day">Nothing is booked. Check with a manager if you expected visits.</Empty>
+        ) : (
+          <ul className={cn(big ? 'space-y-3' : 'divide-y divide-zinc-100')} data-testid="visit-list">
+            {rows.map(({ appointment: a, orderNumber, orderTypes, isTest }) => (
+              <li key={a.id}>
+                <Link
+                  href={`${basePath}/visits/${a.id}`}
+                  data-testid="visit-card"
+                  className={cn('flex items-start justify-between gap-3', big ? 'min-h-20 rounded-lg border-2 border-zinc-200 bg-white p-4 shadow-xs active:bg-zinc-50' : 'px-4 py-3 hover:bg-zinc-50')}
+                >
+                  <span className="min-w-0">
+                    <span className={cn('block font-semibold text-zinc-900', big && 'text-lg')}>
+                      {a.timeWindow ?? 'No time'} · <TypeDot type={a.type} />
+                    </span>
+                    <span className="block text-sm text-zinc-700">
+                      {[a.building, a.room ? `room ${a.room}` : null, a.address1].filter(Boolean).join(', ') || 'No address'}
+                    </span>
+                    <span className="block text-sm text-zinc-600">
+                      {a.contactName ?? 'Customer'}
+                      {a.contactPhone ? ` · ${formatPhone(a.contactPhone)}` : ''}
+                    </span>
+                    <span className="block text-xs text-zinc-500">
+                      Order {orderNumber ?? '—'} · {(orderTypes ?? []).map((t) => ORDER_TYPE_LABELS[t]).join(', ')}
+                      {a.estimatedBoxes != null || a.estimatedNonBoxed != null ? ` · est. ${a.estimatedBoxes ?? 0} boxes, ${a.estimatedNonBoxed ?? 0} non-boxed` : ''}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    <AppointmentStatusBadge status={a.status} />
+                    {isTest ? <TestBadge /> : null}
+                  </span>
+                </Link>
+                {big && a.contactPhone ? (
+                  <a href={telHref(a.contactPhone)} className="mt-1 inline-flex min-h-11 items-center px-1 text-sm text-[#B31B1B] underline">
+                    Call {APPOINTMENT_TYPE_LABELS[a.type].toLowerCase()} contact
+                  </a>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    </Loadable>
+  );
+}

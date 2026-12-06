@@ -121,6 +121,7 @@ export function getVisit(ctx: BusinessContext, id: string) {
       manualProducts: manualProducts(catalog),
       locked: !!appointment.lockedAt || isClosedStatus(appointment.status),
       isManager: isManager(ctx),
+      earlierItems: appointment.type === 'pickup' && order.customerId ? await earlierItems(s, order.customerId, items.map(({ article }) => article.id)) : [],
     };
   });
 }
@@ -174,6 +175,32 @@ export function addVisitItems(ctx: BusinessContext, appointmentId: string, raw: 
     }
     await syncAutomaticLines(s, order, appointment);
     return quantity;
+  });
+}
+
+/** A returning customer's items from earlier orders (the old "Historical Articles"). */
+async function earlierItems(s: Scope, customerId: string, onThisOrder: string[]) {
+  const rows = await s.db.select().from(brssArticles).where(and(s.where(brssArticles), eq(brssArticles.customerId, customerId))).orderBy(asc(brssArticles.articleNumber)).limit(200);
+  return rows.filter((article) => !onThisOrder.includes(article.id));
+}
+
+/** Puts a returning customer's earlier items on this order: they are stored (and charged) again. */
+export function addEarlierItems(ctx: BusinessContext, appointmentId: string, articleIds: string[]) {
+  return withScope(ctx, P.itemsWrite, async (s) => {
+    const { appointment, order } = await openVisit(s, appointmentId);
+    assertUnlocked(s, appointment);
+    if (!order.customerId) throw new ValidationError('This order has no customer.');
+    const wanted = articleIds.filter(isUuid);
+    if (wanted.length === 0) throw new ValidationError('Tick the items the customer is storing again.');
+    const current = await orderItems(s, order.id);
+    const candidates = await earlierItems(s, order.customerId, current.map(({ article }) => article.id));
+    const chosen = candidates.filter((article) => wanted.includes(article.id));
+    for (const article of chosen) {
+      await createRecord(s, orderArticleEntity, { orderId: order.id, articleId: article.id, cornellShippingAccount: false, receivedFromZip: null });
+      await updateRecord(s, articleEntity, article.id, { status: appointment.type === 'pickup' ? 'on_truck_to_warehouse' : 'in_warehouse', warehouse: null, section: null, row: null, pallet: null, additionalInsuranceCents: order.insuranceExtraCoverCents });
+    }
+    await syncAutomaticLines(s, order, appointment);
+    return chosen.length;
   });
 }
 
