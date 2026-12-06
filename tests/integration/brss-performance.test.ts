@@ -66,6 +66,14 @@ function expectConsistent(p: Performance) {
   expect(p.series.reduce((a, s) => a + s.collectedCents, 0)).toBe(p.collected.netCents);
   expect(p.series.reduce((a, s) => a + Object.values(s.services).reduce((x, y) => x + y, 0), 0)).toBe(lines);
   expect(p.orderTypes.reduce((a, t) => Math.max(a, t.count), 0)).toBeLessThanOrEqual(p.orders.count);
+  // The charts split the same totals: card brands = collected, sources = orders, visit columns = visit counts.
+  expect(p.cardBrands.reduce((a, b) => a + b.cents, 0)).toBe(p.collected.netCents);
+  expect(p.cardBrands.reduce((a, b) => a + b.count, 0)).toBe(p.collected.payments);
+  expect(p.referrers.reduce((a, r) => a + r.orders, 0)).toBe(p.orders.count);
+  expect(p.referrers.reduce((a, r) => a + r.totalCents, 0)).toBe(p.orders.totalCents);
+  for (const t of Object.keys(p.visits) as (keyof typeof p.visits)[]) expect(p.series.reduce((a, s) => a + s.visits[t], 0)).toBe(p.visits[t]);
+  if (p.lastYear) expect(p.series.reduce((a, s) => a + (s.lastYearCents ?? 0), 0)).toBe(p.lastYear.netCents);
+  else expect(p.series.every((s) => s.lastYearCents === null)).toBe(true);
 }
 
 describe('BRSS performance: the numbers', () => {

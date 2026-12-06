@@ -45,6 +45,7 @@ export const brssModule = defineModule({
       // Crew see Home (today's visits) and Find item; managers see everything.
       nav: [
         { label: 'Home', path: '' },
+        { label: 'Performance', path: 'performance' },
         { label: 'Calendar', path: 'calendar' },
         { label: 'Orders', path: 'orders' },
         { label: 'Appointments', path: 'appointments' },

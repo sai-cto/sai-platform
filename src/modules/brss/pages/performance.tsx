@@ -21,28 +21,6 @@ const TYPE_COLORS: Record<OrderType, string> = { storage: '#257de0', ship_to_hom
 const VISIT_COLORS: Record<AppointmentType, string> = { pickup: '#257de0', delivery: '#f47230', supplies: '#00b894', packing: '#f2a600' };
 const RED = '#B31B1B';
 
-/** Dashboard | Performance: the two views of a manager's home page. */
-export function HomeTabs({ basePath, current }: { basePath: string; current: 'dashboard' | 'performance' }) {
-  const tabs = [
-    { key: 'dashboard', label: 'Dashboard', href: basePath },
-    { key: 'performance', label: 'Performance', href: `${basePath}/performance` },
-  ] as const;
-  return (
-    <nav aria-label="Home views" className="-mt-2 mb-5 flex gap-1 border-b border-zinc-200 print:hidden" data-testid="home-tabs">
-      {tabs.map((t) => (
-        <Link
-          key={t.key}
-          href={t.href}
-          aria-current={t.key === current ? 'page' : undefined}
-          className={cn('-mb-px inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-medium sm:min-h-9', t.key === current ? 'border-[#B31B1B] text-zinc-900' : 'border-transparent text-zinc-600 hover:border-zinc-300 hover:text-zinc-900')}
-        >
-          {t.label}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
 function rangeText(r: DayRange): string {
   if (r.from && r.to) return `${formatDay(r.from)} – ${formatDay(r.to)}`;
   if (r.from) return `from ${formatDay(r.from)}`;
@@ -121,8 +99,9 @@ function ticks(max: number): number[] {
  * Columns over time. Each column is one period; `parts` stack bottom-up with a 2px gap; hover or
  * focus a column for its numbers. The table below the chart has every value.
  */
-function Columns({ data, bucket, colors, labels, testId }: { data: { key: string; parts: Record<string, number> }[]; bucket: Bucket; colors: Record<string, string>; labels: Record<string, string>; testId: string }) {
-  const totals = data.map((d) => Object.values(d.parts).reduce((a, b) => a + b, 0));
+function Columns({ data, bucket, colors, labels, testId, grouped = false, money = true }: { data: { key: string; parts: Record<string, number> }[]; bucket: Bucket; colors: Record<string, string>; labels: Record<string, string>; testId: string; grouped?: boolean; money?: boolean }) {
+  const fmt = (v: number) => (money ? formatMoney(v) : formatNumber(v));
+  const totals = data.map((d) => (grouped ? Math.max(0, ...Object.values(d.parts)) : Object.values(d.parts).reduce((a, b) => a + b, 0)));
   const top = ticks(Math.max(0, ...totals)).at(-1) || 1;
   const every = data.length > 16 ? Math.ceil(data.length / 12) : 1;
   return (
@@ -130,7 +109,7 @@ function Columns({ data, bucket, colors, labels, testId }: { data: { key: string
       <div className="relative h-56 pl-14">
         {ticks(Math.max(0, ...totals)).map((t) => (
           <div key={t} className="absolute right-0 left-14 border-t border-zinc-100" style={{ bottom: `${(t / top) * 100}%` }}>
-            <span className="absolute -top-2 -left-14 w-12 text-right text-[11px] text-zinc-500 tabular-nums">{formatMoneyShort(t)}</span>
+            <span className="absolute -top-2 -left-14 w-12 text-right text-[11px] text-zinc-500 tabular-nums">{money ? formatMoneyShort(t) : formatNumber(t)}</span>
           </div>
         ))}
         <div className="absolute inset-0 left-14 flex items-end gap-[2px] border-b border-zinc-300">
@@ -138,29 +117,37 @@ function Columns({ data, bucket, colors, labels, testId }: { data: { key: string
             const total = totals[i];
             const order = Object.keys(colors).filter((k) => d.parts[k] > 0);
             return (
-              <div key={d.key} tabIndex={0} className="group relative flex h-full min-w-0 flex-1 flex-col justify-end outline-none" aria-label={`${bucketLabel(d.key, bucket)}: ${formatMoney(total)}`}>
-                <div className="flex w-full flex-col-reverse gap-[2px] overflow-hidden rounded-t-[4px] transition-opacity group-hover:opacity-90" style={{ height: `${(total / top) * 100}%` }}>
-                  {order.map((k) => (
-                    <div key={k} style={{ flexGrow: d.parts[k], flexBasis: 0, backgroundColor: colors[k], minHeight: 1 }} />
-                  ))}
-                </div>
+              <div key={d.key} tabIndex={0} className="group relative flex h-full min-w-0 flex-1 flex-col justify-end outline-none" aria-label={`${bucketLabel(d.key, bucket)}: ${Object.keys(colors).map((k) => `${labels[k]} ${fmt(d.parts[k] ?? 0)}`).join(', ')}`}>
+                {grouped ? (
+                  <div className="flex h-full w-full items-end justify-center gap-[2px] transition-opacity group-hover:opacity-90">
+                    {Object.keys(colors).map((k) => (
+                      <div key={k} className="min-w-0 flex-1 rounded-t-[4px]" style={{ height: `${((d.parts[k] ?? 0) / top) * 100}%`, backgroundColor: colors[k] }} />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex w-full flex-col-reverse gap-[2px] overflow-hidden rounded-t-[4px] transition-opacity group-hover:opacity-90" style={{ height: `${(total / top) * 100}%` }}>
+                    {order.map((k) => (
+                      <div key={k} style={{ flexGrow: d.parts[k], flexBasis: 0, backgroundColor: colors[k], minHeight: 1 }} />
+                    ))}
+                  </div>
+                )}
                 <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 hidden w-52 -translate-x-1/2 rounded-md border border-zinc-200 bg-white p-2 text-xs shadow-lg group-hover:block group-focus:block">
                   <div className="mb-1 font-semibold text-zinc-900">{bucketLabel(d.key, bucket)}</div>
                   {Object.keys(colors).map((k) =>
-                    d.parts[k] ? (
+                    d.parts[k] || grouped ? (
                       <div key={k} className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-1.5 text-zinc-700">
                           <span className="size-2.5 rounded-sm" style={{ backgroundColor: colors[k] }} />
                           {labels[k]}
                         </span>
-                        <span className="text-zinc-900 tabular-nums">{formatMoney(d.parts[k])}</span>
+                        <span className="text-zinc-900 tabular-nums">{fmt(d.parts[k] ?? 0)}</span>
                       </div>
                     ) : null,
                   )}
-                  {Object.keys(colors).length > 1 ? (
+                  {Object.keys(colors).length > 1 && !grouped ? (
                     <div className="mt-1 flex justify-between border-t border-zinc-100 pt-1 font-semibold">
                       <span>Total</span>
-                      <span className="tabular-nums">{formatMoney(total)}</span>
+                      <span className="tabular-nums">{fmt(total)}</span>
                     </div>
                   ) : null}
                 </div>
@@ -203,7 +190,6 @@ export async function PerformancePage({ ctx, basePath, searchParams }: PortalPag
   return (
     <div className="space-y-5" data-testid="brss-performance">
       <BrssBanner title="Performance" subtitle={preset === 'all' ? 'All time, every order since BRSS started in Salesforce' : `${preset ? RANGE_PRESET_LABELS[preset] : 'Custom range'} · ${rangeText(range)}`} />
-      <HomeTabs basePath={basePath} current="performance" />
 
       <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-3 shadow-xs lg:flex-row lg:items-end lg:justify-between">
         <nav aria-label="Date range" className="flex flex-wrap gap-1" data-testid="range-presets">
@@ -239,10 +225,103 @@ export async function PerformancePage({ ctx, basePath, searchParams }: PortalPag
   );
 }
 
+/** A ring of coloured arcs (2px gaps) with the total in the middle; the list beside it carries every value. */
+function Donut({ items, centre, sub, testId }: { items: { key: string; label: string; detail?: string; color: string; value: number }[]; centre: string; sub: string; testId: string }) {
+  const total = items.reduce((a, i) => a + i.value, 0);
+  const r = 70;
+  const c = 2 * Math.PI * r;
+  const gap = items.filter((i) => i.value > 0).length > 1 ? 2 : 0;
+  let at = 0;
+  return (
+    <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center" data-testid={testId}>
+      <svg viewBox="0 0 180 180" className="size-44 shrink-0" role="img" aria-label={`${sub}: ${items.map((i) => `${i.label} ${pct(i.value, total)}`).join(', ')}`}>
+        <circle cx="90" cy="90" r={r} fill="none" stroke="#f4f4f5" strokeWidth="26" />
+        {total > 0
+          ? items.map((i) => {
+              const len = (i.value / total) * c;
+              const seg = (
+                <circle key={i.key} cx="90" cy="90" r={r} fill="none" stroke={i.color} strokeWidth="26" strokeDasharray={`${Math.max(len - gap, 0)} ${c}`} strokeDashoffset={-at} transform="rotate(-90 90 90)">
+                  <title>{`${i.label}: ${pct(i.value, total)}`}</title>
+                </circle>
+              );
+              at += len;
+              return seg;
+            })
+          : null}
+        <text x="90" y="88" textAnchor="middle" className="fill-zinc-900 text-[17px] font-semibold">
+          {centre}
+        </text>
+        <text x="90" y="106" textAnchor="middle" className="fill-zinc-500 text-[10px]">
+          {sub}
+        </text>
+      </svg>
+      <ul className="w-full min-w-0 space-y-1.5 text-sm">
+        {items.map((i) => (
+          <li key={i.key} className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-2 text-zinc-700">
+              <span className="size-3 shrink-0 rounded-sm" style={{ backgroundColor: i.color }} aria-hidden />
+              <span className="min-w-0">
+                <span className="block truncate">{i.label}</span>
+                {i.detail ? <span className="block text-xs text-zinc-500 tabular-nums">{i.detail}</span> : null}
+              </span>
+            </span>
+            <span className="shrink-0 text-zinc-900 tabular-nums">
+              {pct(i.value, total)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Horizontal bars, longest first; each row links to its records. */
+function Bars({ rows, testId }: { rows: { key: string; label: string; color: string; value: number; display: string; detail: string; href?: string }[]; testId: string }) {
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  return (
+    <ul className="space-y-2.5" data-testid={testId}>
+      {rows.map((r) => {
+        const inner = (
+          <>
+            <span className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="min-w-0 truncate font-medium text-zinc-900">{r.label}</span>
+              <span className="shrink-0 font-semibold text-zinc-900 tabular-nums">{r.display}</span>
+            </span>
+            <span className="mt-1 flex items-center gap-2">
+              <span className="h-3 min-w-0 flex-1 rounded-full bg-zinc-100">
+                <span className="block h-3 rounded-full" style={{ width: `${Math.max((r.value / max) * 100, r.value ? 1.5 : 0)}%`, backgroundColor: r.color }} />
+              </span>
+              <span className="w-40 shrink-0 text-right text-xs text-zinc-600">{r.detail}</span>
+            </span>
+          </>
+        );
+        return (
+          <li key={r.key} data-testid={`${testId}-${r.key}`}>
+            {r.href ? (
+              <Link href={r.href} className="block rounded-md px-1 py-0.5 hover:bg-zinc-50">
+                {inner}
+              </Link>
+            ) : (
+              <div className="px-1 py-0.5">{inner}</div>
+            )}
+          </li>
+        );
+      })}
+      {rows.length === 0 ? <li className="text-sm text-zinc-600">Nothing in this range.</li> : null}
+    </ul>
+  );
+}
+
+const REFERRER_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+const BRAND_COLORS: Record<string, string> = { Visa: '#257de0', MasterCard: '#f47230', 'American Express': '#00b894', Discover: '#f2a600', 'Diners Club': '#ee7fac' };
+const OTHER_COLORS = ['#008a17', '#6a4ce2', '#ec4647'];
+
 function Body({ p, ordersHref }: { p: Performance; ordersHref: (extra?: Record<string, string | undefined>) => string }) {
   const { collected: c, orders: o } = p;
   const servicesTotal = SERVICES.reduce((a, k) => a + p.services[k].cents, 0);
   const visitsTotal = Object.values(p.visits).reduce((a, b) => a + b, 0);
+  const hasLastYear = p.lastYear !== null;
+  let other = 0;
   return (
     <>
       <section aria-label="Headline numbers" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -259,27 +338,16 @@ function Body({ p, ordersHref }: { p: Performance; ordersHref: (extra?: Record<s
       </section>
 
       <div className="grid gap-5 xl:grid-cols-5">
-        <div className="xl:col-span-3">
-          <Panel title="Revenue by service" subtitle="Charges on the orders placed in each period, before tax, discounts and tips." testId="perf-services-chart">
+        <div className="min-w-0 xl:col-span-3">
+          <Panel title="Revenue by service" subtitle="Charges on the orders placed in each period, before tax, discounts and tips. Hover a column for its numbers." testId="perf-services-chart">
             <Legend items={SERVICES.map((k) => ({ color: SERVICE_COLORS[k], label: SERVICE_LABELS[k] }))} />
             <Columns data={p.series.map((s) => ({ key: s.key, parts: s.services }))} bucket={p.bucket} colors={SERVICE_COLORS} labels={SERVICE_LABELS} testId="services-columns" />
           </Panel>
         </div>
-        <div className="xl:col-span-2">
+        <div className="min-w-0 xl:col-span-2">
           <Panel title="Service mix" subtitle={`${formatMoney(servicesTotal)} in charges`} testId="perf-services">
-            <div className="mb-4 flex h-4 w-full gap-[2px] overflow-hidden rounded-full bg-zinc-100" aria-hidden>
-              {SERVICES.filter((k) => p.services[k].cents > 0).map((k) => (
-                <div key={k} style={{ flexGrow: p.services[k].cents, flexBasis: 0, backgroundColor: SERVICE_COLORS[k] }} />
-              ))}
-            </div>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-zinc-500">
-                  <th className="pb-1 font-medium">Service</th>
-                  <th className="pb-1 text-right font-medium">Charges</th>
-                  <th className="pb-1 text-right font-medium">Share</th>
-                </tr>
-              </thead>
+            <Donut testId="services-donut" centre={formatMoneyShort(servicesTotal)} sub="in charges" items={SERVICES.map((k) => ({ key: k, label: SERVICE_LABELS[k], color: SERVICE_COLORS[k], value: p.services[k].cents }))} />
+            <table className="mt-4 w-full text-sm">
               <tbody>
                 {SERVICES.map((k) => (
                   <tr key={k} className="border-t border-zinc-100" data-testid={`service-${k}`}>
@@ -290,28 +358,25 @@ function Body({ p, ordersHref }: { p: Performance; ordersHref: (extra?: Record<s
                       </span>
                     </td>
                     <td className="py-1.5 text-right tabular-nums">{formatMoney(p.services[k].cents)}</td>
-                    <td className="py-1.5 text-right text-zinc-600 tabular-nums">{pct(p.services[k].cents, servicesTotal)}</td>
                   </tr>
                 ))}
                 <tr className="border-t border-zinc-200 text-zinc-600">
                   <td className="py-1">+ Tax</td>
                   <td className="py-1 text-right tabular-nums">{formatMoney(o.taxCents)}</td>
-                  <td />
                 </tr>
                 <tr className="text-zinc-600">
                   <td className="py-1">− Discounts</td>
                   <td className="py-1 text-right tabular-nums">{formatMoney(o.discountCents)}</td>
-                  <td />
                 </tr>
                 <tr className="text-zinc-600">
                   <td className="py-1">+ Tips</td>
                   <td className="py-1 text-right tabular-nums">{formatMoney(o.tipCents)}</td>
-                  <td />
                 </tr>
                 <tr className="border-t border-zinc-300 font-semibold">
                   <td className="py-1.5">Charged on orders</td>
-                  <td className="py-1.5 text-right tabular-nums" data-testid="services-reconciled">{formatMoney(servicesTotal + o.taxCents - o.discountCents + o.tipCents)}</td>
-                  <td />
+                  <td className="py-1.5 text-right tabular-nums" data-testid="services-reconciled">
+                    {formatMoney(servicesTotal + o.taxCents - o.discountCents + o.tipCents)}
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -319,38 +384,68 @@ function Body({ p, ordersHref }: { p: Performance; ordersHref: (extra?: Record<s
         </div>
       </div>
 
-      <Panel title="Money collected" subtitle={`Payments by the day they were made (New York time), refunds taken off.${c.withoutOrder ? ` Includes ${formatMoney(c.withoutOrderCents)} from ${formatNumber(c.withoutOrder)} payments not linked to an order.` : ''}`} testId="perf-collected-chart">
-        <Columns data={p.series.map((s) => ({ key: s.key, parts: { collected: s.collectedCents } }))} bucket={p.bucket} colors={{ collected: RED }} labels={{ collected: 'Collected' }} testId="collected-columns" />
+      <Panel
+        title={hasLastYear ? 'Money collected, against a year earlier' : 'Money collected'}
+        subtitle={`Payments by the day they were made (New York time), refunds taken off.${c.withoutOrder ? ` Includes ${formatMoney(c.withoutOrderCents)} from ${formatNumber(c.withoutOrder)} payments not linked to an order.` : ''}`}
+        testId="perf-collected-chart"
+      >
+        {hasLastYear ? (
+          <>
+            <Legend items={[{ color: RED, label: 'This period', value: formatMoney(c.netCents) }, { color: '#84b9f3', label: 'Same dates a year earlier', value: formatMoney(p.lastYear!.netCents) }]} />
+            <Columns grouped data={p.series.map((s) => ({ key: s.key, parts: { now: s.collectedCents, before: s.lastYearCents ?? 0 } }))} bucket={p.bucket} colors={{ now: RED, before: '#84b9f3' }} labels={{ now: 'This period', before: 'A year earlier' }} testId="collected-columns" />
+          </>
+        ) : (
+          <Columns data={p.series.map((s) => ({ key: s.key, parts: { collected: s.collectedCents } }))} bucket={p.bucket} colors={{ collected: RED }} labels={{ collected: 'Collected' }} testId="collected-columns" />
+        )}
       </Panel>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <Panel title="Orders by type" subtitle="An order with two types (say Storage and Ship to Home) counts under both." testId="perf-types">
-          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {p.orderTypes.map((t) => (
-              <li key={t.type ?? 'none'}>
-                <Link href={ordersHref(t.type ? { type: t.type } : {})} className="flex items-center justify-between gap-3 rounded-md border border-zinc-200 px-3 py-2 hover:border-zinc-400" style={{ borderLeft: `6px solid ${t.type ? TYPE_COLORS[t.type] : '#a1a1aa'}` }} data-testid={`type-${t.type ?? 'none'}`}>
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium text-zinc-900">{t.type ? ORDER_TYPE_LABELS[t.type] : 'No type in Salesforce'}</span>
-                    <span className="block text-xs text-zinc-600">{formatNumber(t.count)} orders</span>
-                  </span>
-                  <span className="text-right text-sm font-semibold text-zinc-900 tabular-nums">{formatMoney(t.totalCents)}</span>
-                </Link>
-              </li>
-            ))}
-            {p.orderTypes.length === 0 ? <li className="text-sm text-zinc-600">No orders were placed in this range.</li> : null}
-          </ul>
+        <Panel title="Revenue by order type" subtitle="Order totals. An order with two types (say Storage and Ship to Home) counts under both." testId="perf-types">
+          <Bars
+            testId="type"
+            rows={p.orderTypes.map((t) => ({
+              key: t.type ?? 'none',
+              label: t.type ? ORDER_TYPE_LABELS[t.type] : 'No type in Salesforce',
+              color: t.type ? TYPE_COLORS[t.type] : '#a1a1aa',
+              value: t.totalCents,
+              display: formatMoney(t.totalCents),
+              detail: `${formatNumber(t.count)} orders · ${t.count ? formatMoney(Math.round(t.totalCents / t.count)) : '—'} avg`,
+              href: ordersHref(t.type ? { type: t.type } : {}),
+            }))}
+          />
         </Panel>
-        <Panel title="Visits" subtitle="Visits booked on these days, not counting cancellations and no-shows." testId="perf-visits">
-          <ul className="grid grid-cols-2 gap-2">
-            {(Object.keys(p.visits) as AppointmentType[]).map((t) => (
-              <li key={t} className="rounded-md px-3 py-2" style={{ backgroundColor: `${VISIT_COLORS[t]}14`, borderLeft: `6px solid ${VISIT_COLORS[t]}` }}>
-                <span className="block text-xs text-zinc-700">{APPOINTMENT_TYPE_LABELS[t]}</span>
-                <span className="block text-xl font-semibold text-zinc-900 tabular-nums">{formatNumber(p.visits[t])}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-xs text-zinc-600">{formatNumber(visitsTotal)} visits in all.</p>
+        <Panel title="Where customers come from" subtitle="Orders placed, by how the customer heard about BRSS (from their Salesforce profile)." testId="perf-referrers">
+          <Bars
+            testId="referrer"
+            rows={p.referrers.map((r, i) => ({
+              key: r.referrer ?? 'none',
+              label: r.referrer ?? 'Not given',
+              color: r.referrer ? REFERRER_COLORS[i % REFERRER_COLORS.length] : '#a1a1aa',
+              value: r.orders,
+              display: `${formatNumber(r.orders)} orders`,
+              detail: `${formatMoney(r.totalCents)} · ${pct(r.orders, o.count)}`,
+            }))}
+          />
         </Panel>
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-5">
+        <div className="min-w-0 xl:col-span-3">
+          <Panel title="Visits" subtitle={`${formatNumber(visitsTotal)} visits on these days, not counting cancellations and no-shows.`} testId="perf-visits">
+            <Legend items={(Object.keys(p.visits) as AppointmentType[]).map((t) => ({ color: VISIT_COLORS[t], label: APPOINTMENT_TYPE_LABELS[t], value: formatNumber(p.visits[t]) }))} />
+            <Columns money={false} data={p.series.map((s) => ({ key: s.key, parts: s.visits }))} bucket={p.bucket} colors={VISIT_COLORS} labels={APPOINTMENT_TYPE_LABELS} testId="visits-columns" />
+          </Panel>
+        </div>
+        <div className="min-w-0 xl:col-span-2">
+          <Panel title="How customers paid" subtitle={`${formatMoney(c.netCents)} collected, by card`} testId="perf-cards">
+            <Donut
+              testId="cards-donut"
+              centre={formatNumber(c.payments)}
+              sub="payments"
+              items={p.cardBrands.map((b) => ({ key: b.brand, label: b.brand, detail: formatMoney(b.cents), color: BRAND_COLORS[b.brand] ?? OTHER_COLORS[other++ % OTHER_COLORS.length], value: b.cents }))}
+            />
+          </Panel>
+        </div>
       </div>
 
       <details className="rounded-lg border border-zinc-200 bg-white p-4 shadow-xs">
@@ -366,7 +461,9 @@ function Body({ p, ordersHref }: { p: Performance; ordersHref: (extra?: Record<s
                   </th>
                 ))}
                 <th className="pr-3 pb-1 text-right font-medium">Charges</th>
-                <th className="pb-1 text-right font-medium">Collected</th>
+                <th className="pr-3 pb-1 text-right font-medium">Collected</th>
+                {hasLastYear ? <th className="pr-3 pb-1 text-right font-medium">A year earlier</th> : null}
+                <th className="pb-1 text-right font-medium">Visits</th>
               </tr>
             </thead>
             <tbody>
@@ -379,7 +476,9 @@ function Body({ p, ordersHref }: { p: Performance; ordersHref: (extra?: Record<s
                     </td>
                   ))}
                   <td className="py-1 pr-3 text-right font-medium tabular-nums">{formatMoney(SERVICES.reduce((a, k) => a + s.services[k], 0))}</td>
-                  <td className="py-1 text-right tabular-nums">{formatMoney(s.collectedCents)}</td>
+                  <td className="py-1 pr-3 text-right tabular-nums">{formatMoney(s.collectedCents)}</td>
+                  {hasLastYear ? <td className="py-1 pr-3 text-right text-zinc-600 tabular-nums">{formatMoney(s.lastYearCents ?? 0)}</td> : null}
+                  <td className="py-1 text-right tabular-nums">{formatNumber(Object.values(s.visits).reduce((x, y) => x + y, 0))}</td>
                 </tr>
               ))}
             </tbody>
@@ -401,6 +500,9 @@ function Body({ p, ordersHref }: { p: Performance; ordersHref: (extra?: Record<s
           </li>
           <li>
             <strong>Still owed</strong>: the unpaid balance on orders placed in this range that are not cancelled.
+          </li>
+          <li>
+            <strong>A year earlier</strong>: the same dates one year before. Not shown for all time.
           </li>
         </ul>
       </section>

@@ -260,8 +260,11 @@ test('one row of sections for the CTO and managers, as in HHMC', async ({ page }
 test('Performance: revenue by range, by service and by order type, adding up', async ({ page }) => {
   await loginAs(page, SEED.brssAdmin);
   await page.goto(APP);
-  await page.getByTestId('home-tabs').getByRole('link', { name: 'Performance' }).click();
+  // Performance is its own section in the one row at the top, not part of Home.
+  await page.getByRole('link', { name: 'Performance', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/performance/);
   await expect(page.getByTestId('brss-performance')).toBeVisible();
+  for (const chart of ['services-columns', 'services-donut', 'collected-columns', 'type', 'referrer', 'visits-columns', 'cards-donut']) await expect(page.getByTestId(chart)).toBeVisible();
   await expect(page.getByTestId('range-this_month')).toHaveAttribute('aria-current', 'page');
   for (const range of ['this_week', 'this_year', 'last_12_months', 'all'] as const) {
     await page.getByTestId(`range-${range}`).click();

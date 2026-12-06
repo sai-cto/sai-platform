@@ -15,7 +15,7 @@ import type { BusinessContext } from '@/core/tenancy/context';
 import { TIME_ZONE } from '../constants';
 import { P } from '../permissions';
 import { bucketFor, bucketKeys, serviceOf, SERVICES, yearEarlier, type Bucket, type DayRange, type Service } from '../rules';
-import { brssAppointments, brssOrderItems, brssOrders, brssPayments, type AppointmentType, type LineKind, type OrderType } from '../schema';
+import { brssAppointments, brssCustomerProfiles, brssOrderItems, brssOrders, brssPayments, type AppointmentType, type LineKind, type OrderType } from '../schema';
 import { today } from './common';
 
 type Money = { cents: number; count: number };
@@ -27,8 +27,12 @@ export type Performance = {
   services: Record<Service, Money>;
   orderTypes: { type: OrderType | null; count: number; totalCents: number }[];
   visits: Record<AppointmentType, number>;
-  /** One row per bucket (day, month or year), empty buckets included. */
-  series: { key: string; collectedCents: number; services: Record<Service, number> }[];
+  /** One row per bucket (day, month or year), empty buckets included. lastYearCents: the same period a year earlier. */
+  series: { key: string; collectedCents: number; lastYearCents: number | null; services: Record<Service, number>; visits: Record<AppointmentType, number> }[];
+  /** Where the customers of the orders placed came from (their Salesforce "Referrer"). */
+  referrers: { referrer: string | null; orders: number; totalCents: number }[];
+  /** Collected, by card brand (or how it was paid when there is no card). */
+  cardBrands: { brand: string; cents: number; count: number }[];
   lastYear: { netCents: number; orders: number; totalCents: number } | null;
 };
 
@@ -80,8 +84,12 @@ async function orderTotals(s: Scope, r: DayRange) {
 export function performance(ctx: BusinessContext, range: DayRange): Promise<Performance> {
   return withScope(ctx, P.reportsRead, async (s) => {
     const now = today();
-    const [first] = await s.db.select({ day: sql<string | null>`min(${brssOrders.orderDate})::text` }).from(brssOrders).where(and(s.where(brssOrders), eq(brssOrders.isTest, false)));
-    const bucket = bucketFor(range, first?.day ?? null, now);
+    const [first] = await s.db.select({ day: sql<string | null>`min(${brssOrders.orderDate})::text`, last: sql<string | null>`max(${brssOrders.orderDate})::text` }).from(brssOrders).where(and(s.where(brssOrders), eq(brssOrders.isTest, false)));
+    // Visits can be booked ahead (and a few predate the first order), so all time spans them too.
+    const [visitSpan] = await s.db.select({ first: sql<string | null>`min(${brssAppointments.day})::text`, last: sql<string | null>`max(${brssAppointments.day})::text` }).from(brssAppointments).where(s.where(brssAppointments));
+    const earliest = [first?.day, visitSpan?.first].filter((d): d is string => !!d).sort()[0] ?? null;
+    const latest = [now, first?.last, visitSpan?.last].filter((d): d is string => !!d).sort().at(-1)!;
+    const bucket = bucketFor(range, earliest, now);
 
     const [money, totals] = [await collected(s, range), await orderTotals(s, range)];
 
@@ -117,17 +125,31 @@ export function performance(ctx: BusinessContext, range: DayRange): Promise<Perf
     }
 
     const visitRows = await s.db
-      .select({ type: brssAppointments.type, count: sql<number>`count(*)::int` })
+      .select({ type: brssAppointments.type, key: bucketOf(sql`${brssAppointments.day}`, bucket), count: sql<number>`count(*)::int` })
       .from(brssAppointments)
       // Salesforce left most finished visits "Confirmed", so: every visit that day that was not cancelled or a no-show.
       .where(and(s.where(brssAppointments), sql`${brssAppointments.status} not in ('cancelled', 'no_show')`, inRange(sql`${brssAppointments.day}`, range)))
-      .groupBy(brssAppointments.type);
+      .groupBy(brssAppointments.type, sql`2`);
 
-    // The periods to draw: the whole range (all time: from the first order to today).
-    const from = range.from ?? first?.day ?? now;
-    const to = range.to ?? now;
+    const referrerRows = await s.db
+      .select({ referrer: brssCustomerProfiles.referrer, orders: sql<number>`count(*)::int`, total: sql<string>`sum(${brssOrders.totalCents})` })
+      .from(brssOrders)
+      .leftJoin(brssCustomerProfiles, and(eq(brssCustomerProfiles.customerId, brssOrders.customerId), s.where(brssCustomerProfiles)))
+      .where(liveOrders(s, range))
+      .groupBy(brssCustomerProfiles.referrer);
+
+    const brandRows = await s.db
+      .select({ brand: sql<string>`coalesce(nullif(${brssPayments.cardBrand}, ''), initcap(${brssPayments.method}))`, cents: sql<string>`sum(${brssPayments.amountCents} - ${brssPayments.refundedCents})`, count: sql<number>`count(*)::int` })
+      .from(brssPayments)
+      .where(and(s.where(brssPayments), eq(brssPayments.kind, 'charge'), inRange(paidDay, range)))
+      .groupBy(sql`1`);
+
+    // The periods to draw: the whole range (all time: from the first order or visit to today or the last booking).
+    const from = range.from ?? earliest ?? now;
+    const to = range.to ?? latest;
     const keys = bucketKeys(bucket, from, to);
-    const byKey = new Map(keys.map((key) => [key, { key, collectedCents: 0, services: zeroServices() }]));
+    const before = yearEarlier(range);
+    const byKey = new Map(keys.map((key) => [key, { key, collectedCents: 0, lastYearCents: before ? 0 : null, services: zeroServices(), visits: { pickup: 0, delivery: 0, supplies: 0, packing: 0 } as Record<AppointmentType, number> }]));
     for (const row of payRows) {
       const b = byKey.get(row.key);
       if (b) b.collectedCents += n(row.cents);
@@ -136,15 +158,31 @@ export function performance(ctx: BusinessContext, range: DayRange): Promise<Perf
       const b = byKey.get(row.key);
       if (b) b.services[serviceOf(row.kind as LineKind)] += n(row.cents);
     }
+    for (const row of visitRows) {
+      const b = byKey.get(row.key);
+      if (b) b.visits[row.type] += row.count;
+    }
+    // The same periods a year earlier, filed under this year's period (2025-03 under 2026-03).
+    if (before) {
+      const rows = await s.db
+        .select({ key: bucketOf(paidDay, bucket), cents: sql<string>`sum(${brssPayments.amountCents} - ${brssPayments.refundedCents})` })
+        .from(brssPayments)
+        .where(and(s.where(brssPayments), eq(brssPayments.kind, 'charge'), inRange(paidDay, before)))
+        .groupBy(sql`1`);
+      for (const row of rows) {
+        const key = `${Number(row.key.slice(0, 4)) + 1}${row.key.slice(4)}`;
+        const b = byKey.get(key) ?? (key.endsWith('-02-28') ? byKey.get(key.replace(/-28$/, '-29')) : undefined);
+        if (b && b.lastYearCents !== null) b.lastYearCents += n(row.cents);
+      }
+    }
 
-    const before = yearEarlier(range);
     const lastYear = before ? await (async () => {
       const [m, t] = [await collected(s, before), await orderTotals(s, before)];
       return { netCents: n(m.gross) - n(m.refunded), orders: t.count, totalCents: n(t.total) };
     })() : null;
 
     const visits = { pickup: 0, delivery: 0, supplies: 0, packing: 0 } as Record<AppointmentType, number>;
-    for (const v of visitRows) visits[v.type] = v.count;
+    for (const v of visitRows) visits[v.type] += v.count;
 
     return {
       range,
@@ -165,6 +203,8 @@ export function performance(ctx: BusinessContext, range: DayRange): Promise<Perf
       orderTypes: [...typeRows].map(([type, r]) => ({ type, ...r })).sort((a, b) => b.totalCents - a.totalCents),
       visits,
       series: [...byKey.values()],
+      referrers: referrerRows.map((r) => ({ referrer: r.referrer, orders: r.orders, totalCents: n(r.total) })).sort((a, b) => b.orders - a.orders),
+      cardBrands: brandRows.map((r) => ({ brand: r.brand, cents: n(r.cents), count: r.count })).sort((a, b) => b.cents - a.cents),
       lastYear,
     };
   });
