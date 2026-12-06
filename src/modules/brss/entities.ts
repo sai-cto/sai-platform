@@ -1,103 +1,79 @@
 /**
  * One EntityDef per BRSS table, parents before children. Registering a table here puts it in
- * the Data tab (browse, search, export, archive, restore, permanent delete), in test-mode
- * resets, and in the automatic isolation and audit tests.
+ * the Data tab, in test-mode resets and in the automatic isolation and audit tests, and gives
+ * every change to it an entry in the activity log (the audit trail).
+ *
+ * Read and write permissions here are what the record functions check. Crew hold brss.crew.use
+ * and the item permissions; the services decide which records a crew member may touch (only
+ * the visit in front of them), and every manager-only action checks its own permission first.
  */
 import { and, eq } from 'drizzle-orm';
-import type { Scope } from '@/core/db/scope';
 import type { EntityDef } from '@/core/modules/contract';
-import { CORE, P } from './permissions';
+import { P } from './permissions';
 import {
   brssAppointments,
   brssArticles,
-  brssBlockBuildings,
-  brssBuildings,
+  brssBlockedDates,
+  brssContent,
+  brssCustomerProfiles,
+  brssIssues,
+  brssMoveRequests,
   brssOrderArticles,
   brssOrderItems,
   brssOrders,
+  brssOutbox,
+  brssPayments,
   brssProducts,
-  brssRegions,
+  brssSettings,
   brssStorageTermProducts,
-  brssTruckCrew,
-  brssWarehouses,
+  brssTrucks,
   brssZipZones,
   brssZoneRates,
 } from './schema';
 
-async function orderNotActive(s: Scope, orderId: string): Promise<string | null> {
-  const [order] = await s.db.select({ status: brssOrders.status }).from(brssOrders).where(and(s.where(brssOrders, 'include'), eq(brssOrders.id, orderId))).limit(1);
-  return order && order.status !== 'open' && order.status !== 'activated' ? 'The order is closed or cancelled: reopen it first.' : null;
-}
+const text = (value: unknown, fallback: string) => (value == null || value === '' ? fallback : String(value));
 
-const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
-const catalog = { readPermission: P.catalogRead, writePermission: P.catalogWrite };
-
-export const regionEntity: EntityDef<typeof brssRegions> = {
-  key: 'brss.region',
-  label: 'region',
-  labelPlural: 'Regions',
-  table: brssRegions,
-  ...catalog,
-  titleOf: (row) => text(row.name),
+export const settingsEntity: EntityDef<typeof brssSettings> = {
+  key: 'brss.settings',
+  label: 'setting',
+  labelPlural: 'BRSS settings',
+  table: brssSettings,
+  readPermission: P.crewUse,
+  writePermission: P.settingsManage,
+  titleOf: (row) => text(row.key, 'Setting'),
   listColumns: [
-    { key: 'name', label: 'Name' },
-    { key: 'sortOrder', label: 'Order' },
+    { key: 'key', label: 'Setting' },
+    { key: 'updatedAt', label: 'Changed', format: 'datetime' },
   ],
-  searchColumns: ['name'],
-};
-
-export const buildingEntity: EntityDef<typeof brssBuildings> = {
-  key: 'brss.building',
-  label: 'building',
-  labelPlural: 'Buildings',
-  table: brssBuildings,
-  ...catalog,
-  titleOf: (row) => text(row.name),
-  listColumns: [
-    { key: 'name', label: 'Name' },
-    { key: 'campusCategory', label: 'Campus category' },
-  ],
-  searchColumns: ['name'],
-};
-
-export const warehouseEntity: EntityDef<typeof brssWarehouses> = {
-  key: 'brss.warehouse',
-  label: 'warehouse',
-  labelPlural: 'Warehouses',
-  table: brssWarehouses,
-  ...catalog,
-  titleOf: (row) => text(row.name),
-  listColumns: [
-    { key: 'name', label: 'Name' },
-    { key: 'isActive', label: 'In use', format: 'boolean' },
-  ],
-  searchColumns: ['name'],
+  searchColumns: ['key'],
+  ownPage: 'settings',
 };
 
 export const productEntity: EntityDef<typeof brssProducts> = {
   key: 'brss.product',
   label: 'product',
-  labelPlural: 'Products and prices',
+  labelPlural: 'Price list',
   table: brssProducts,
-  ...catalog,
-  titleOf: (row) => text(row.name),
+  readPermission: P.crewUse,
+  writePermission: P.catalogManage,
+  titleOf: (row) => text(row.name, 'Product'),
   listColumns: [
     { key: 'name', label: 'Name' },
-    { key: 'code', label: 'Code' },
-    { key: 'kind', label: 'Kind' },
-    { key: 'unitPriceCents', label: 'Price', format: 'money' },
+    { key: 'family', label: 'Family' },
+    { key: 'priceCents', label: 'Price', format: 'money' },
     { key: 'isActive', label: 'Active', format: 'boolean' },
   ],
-  searchColumns: ['name', 'code', 'description'],
+  searchColumns: ['name', 'family', 'code'],
 };
 
-export const storageTermEntity: EntityDef<typeof brssStorageTermProducts> = {
-  key: 'brss.storage_term',
+export const storageTermProductEntity: EntityDef<typeof brssStorageTermProducts> = {
+  key: 'brss.storage_term_product',
   label: 'storage term price',
   labelPlural: 'Storage term prices',
   table: brssStorageTermProducts,
-  ...catalog,
-  titleOf: (row) => `${text(row.termMonths)} months${row.isOverweight ? ', overweight' : ''}`,
+  readPermission: P.crewUse,
+  writePermission: P.catalogManage,
+  titleOf: (row) => `${row.termMonths} months${row.isOverweight ? ' (overweight)' : ''}`,
   listColumns: [
     { key: 'termMonths', label: 'Term (months)' },
     { key: 'isOverweight', label: 'Overweight', format: 'boolean' },
@@ -110,14 +86,15 @@ export const zipZoneEntity: EntityDef<typeof brssZipZones> = {
   label: 'zip zone',
   labelPlural: 'Zip zones',
   table: brssZipZones,
-  ...catalog,
-  titleOf: (row) => `Zips ${text(row.zipLow)}–${text(row.zipHigh)} → zone ${text(row.zone)}`,
+  readPermission: P.crewUse,
+  writePermission: P.catalogManage,
+  titleOf: (row) => `${row.zipLow}-${row.zipHigh} → zone ${row.zone}`,
   listColumns: [
-    { key: 'zipLow', label: 'From (first 3 digits)' },
-    { key: 'zipHigh', label: 'To (first 3 digits)' },
+    { key: 'zipLow', label: 'From' },
+    { key: 'zipHigh', label: 'To' },
     { key: 'zone', label: 'Zone' },
   ],
-  searchColumns: [],
+  searchColumns: ['zipLow', 'zipHigh'],
 };
 
 export const zoneRateEntity: EntityDef<typeof brssZoneRates> = {
@@ -125,15 +102,84 @@ export const zoneRateEntity: EntityDef<typeof brssZoneRates> = {
   label: 'shipping rate',
   labelPlural: 'Shipping rates',
   table: brssZoneRates,
-  ...catalog,
-  titleOf: (row) => `Zone ${text(row.zone)}, ${text(row.weightLb)} lb`,
+  readPermission: P.crewUse,
+  writePermission: P.catalogManage,
+  titleOf: (row) => `Zone ${row.zone}, ${row.weightLbs} lb`,
   listColumns: [
     { key: 'zone', label: 'Zone' },
-    { key: 'weightLb', label: 'Weight (lb)' },
-    { key: 'shipHomeCents', label: 'Ship to home', format: 'money' },
+    { key: 'weightLbs', label: 'Weight (lb)' },
+    { key: 'shipHomeCents', label: 'Ship to Home', format: 'money' },
     { key: 'shipCornellCents', label: 'Ship to Cornell', format: 'money' },
   ],
   searchColumns: [],
+};
+
+export const blockedDateEntity: EntityDef<typeof brssBlockedDates> = {
+  key: 'brss.blocked_date',
+  label: 'blocked date',
+  labelPlural: 'Blocked dates',
+  table: brssBlockedDates,
+  readPermission: P.crewUse,
+  writePermission: P.appointmentsManage,
+  titleOf: (row) => (row.startDate === row.endDate ? String(row.startDate) : `${row.startDate} to ${row.endDate}`),
+  listColumns: [
+    { key: 'startDate', label: 'From', format: 'date' },
+    { key: 'endDate', label: 'To', format: 'date' },
+    { key: 'allDay', label: 'All day', format: 'boolean' },
+    { key: 'reason', label: 'Reason' },
+  ],
+  searchColumns: ['reason'],
+};
+
+export const truckEntity: EntityDef<typeof brssTrucks> = {
+  key: 'brss.truck',
+  label: 'truck',
+  labelPlural: 'Trucks',
+  table: brssTrucks,
+  readPermission: P.crewUse,
+  writePermission: P.appointmentsManage,
+  titleOf: (row) => text(row.name, 'Truck'),
+  listColumns: [
+    { key: 'name', label: 'Name' },
+    { key: 'crew', label: 'Crew' },
+    { key: 'isActive', label: 'Active', format: 'boolean' },
+  ],
+  searchColumns: ['name', 'crew'],
+};
+
+export const contentEntity: EntityDef<typeof brssContent> = {
+  key: 'brss.content',
+  label: 'website text',
+  labelPlural: 'Website text (FAQ and About)',
+  table: brssContent,
+  readPermission: P.ordersRead,
+  writePermission: P.settingsManage,
+  titleOf: (row) => text(row.title, 'Website text'),
+  listColumns: [
+    { key: 'kind', label: 'Kind' },
+    { key: 'title', label: 'Title' },
+    { key: 'category', label: 'Category' },
+  ],
+  searchColumns: ['title', 'body', 'category'],
+};
+
+export const customerProfileEntity: EntityDef<typeof brssCustomerProfiles> = {
+  key: 'brss.customer_profile',
+  label: 'customer details',
+  labelPlural: 'Customer details',
+  table: brssCustomerProfiles,
+  readPermission: P.ordersRead,
+  writePermission: P.customersManage,
+  titleOf: (row) => text(row.netId, 'Customer details'),
+  listColumns: [
+    { key: 'netId', label: 'NetID' },
+    { key: 'classYear', label: 'Class year' },
+    { key: 'major', label: 'Major' },
+    { key: 'referrer', label: 'How they found us' },
+    { key: 'smsMarketingOptIn', label: 'SMS marketing', format: 'boolean' },
+  ],
+  searchColumns: ['netId', 'major', 'referrer'],
+  logHiddenFields: ['stripeCustomerRef', 'smsConsentPhone'],
 };
 
 export const orderEntity: EntityDef<typeof brssOrders> = {
@@ -141,163 +187,197 @@ export const orderEntity: EntityDef<typeof brssOrders> = {
   label: 'order',
   labelPlural: 'Orders',
   table: brssOrders,
-  // An order still in progress has articles, charges and appointments hanging off it.
-  archiveGuard: async (_s, row) =>
-    row.status === 'open' || row.status === 'activated'
-      ? 'Close or cancel the order before archiving it.'
-      : null,
-  readPermission: P.ordersRead,
-  writePermission: P.ordersWrite,
-  titleOf: (row) => text(row.orderNumber),
+  readPermission: P.crewUse,
+  writePermission: P.crewUse,
+  titleOf: (row) => text(row.orderNumber, 'Order'),
   listColumns: [
     { key: 'orderNumber', label: 'Order' },
     { key: 'status', label: 'Status' },
-    { key: 'campusCategory', label: 'Campus category' },
-    { key: 'storageTermMonths', label: 'Storage term (months)' },
-    { key: 'createdAt', label: 'Created', format: 'date' },
+    { key: 'orderDate', label: 'Placed', format: 'date' },
+    { key: 'totalCents', label: 'Total', format: 'money' },
+    { key: 'unpaidItems', label: 'Unpaid lines' },
   ],
-  searchColumns: ['orderNumber', 'netId', 'shipToName', 'notes'],
-  // An order belongs to one customer for good; its number never changes.
-  immutableFields: ['orderNumber', 'customerId'],
+  searchColumns: ['orderNumber', 'netId', 'currentBuilding'],
+  ownPage: 'orders',
+  // An order with work still to do is closed or cancelled first, never just hidden.
+  archiveGuard: async (_s, row) =>
+    row.status === 'open' || row.status === 'activated' ? 'Close or cancel this order before archiving it.' : null,
 };
 
 export const articleEntity: EntityDef<typeof brssArticles> = {
   key: 'brss.article',
-  label: 'article',
-  labelPlural: 'Articles',
+  label: 'item',
+  labelPlural: 'Items',
   table: brssArticles,
-  readPermission: P.articlesRead,
-  writePermission: P.articlesWrite,
-  titleOf: (row) => text(row.articleNumber),
+  readPermission: P.itemsRead,
+  writePermission: P.itemsWrite,
+  titleOf: (row) => text(row.articleNumber, 'Item'),
   listColumns: [
-    { key: 'articleNumber', label: 'Article' },
+    { key: 'articleNumber', label: 'Item' },
     { key: 'type', label: 'Type' },
     { key: 'description', label: 'Description' },
     { key: 'status', label: 'Status' },
-    { key: 'billableWeightLb', label: 'Billable weight (lb)' },
-    { key: 'createdAt', label: 'Created', format: 'date' },
+    { key: 'warehouse', label: 'Warehouse' },
   ],
   searchColumns: ['articleNumber', 'description'],
-  immutableFields: ['articleNumber', 'customerId'],
+  ownPage: 'items',
 };
 
 export const orderArticleEntity: EntityDef<typeof brssOrderArticles> = {
   key: 'brss.order_article',
-  label: 'article on an order',
-  labelPlural: 'Articles on orders',
+  label: 'item on an order',
+  labelPlural: 'Items on orders',
   table: brssOrderArticles,
-  // Same rule as "take off the order" (services/articles.ts detachArticle).
-  archiveGuard: async (s, row) => {
-    const [paid] = await s.db
-      .select({ id: brssOrderItems.id })
-      .from(brssOrderItems)
-      .where(
-        and(
-          s.where(brssOrderItems),
-          eq(brssOrderItems.orderId, String(row.orderId)),
-          eq(brssOrderItems.articleId, String(row.articleId)),
-          eq(brssOrderItems.status, 'paid'),
-        ),
-      )
-      .limit(1);
-    return paid ? 'This article has paid charges on this order, so it cannot be taken off.' : null;
-  },
-  restoreGuard: async (s, row) => orderNotActive(s, String(row.orderId)),
-  readPermission: P.articlesRead,
-  writePermission: P.ordersWrite,
-  titleOf: () => 'article on an order',
+  readPermission: P.itemsRead,
+  writePermission: P.itemsWrite,
+  titleOf: () => 'Item on an order',
+  listColumns: [{ key: 'createdAt', label: 'Added', format: 'datetime' }],
+  searchColumns: [],
+};
+
+export const appointmentEntity: EntityDef<typeof brssAppointments> = {
+  key: 'brss.appointment',
+  label: 'appointment',
+  labelPlural: 'Appointments',
+  table: brssAppointments,
+  readPermission: P.crewUse,
+  writePermission: P.crewUse,
+  titleOf: (row) => text(row.appointmentNumber, 'Appointment'),
   listColumns: [
-    { key: 'cornellShippingAccount', label: 'Cornell shipping account', format: 'boolean' },
-    { key: 'receivedFromZip', label: 'Received from zip' },
-    { key: 'createdAt', label: 'Added', format: 'date' },
+    { key: 'appointmentNumber', label: 'Appointment' },
+    { key: 'type', label: 'Type' },
+    { key: 'status', label: 'Status' },
+    { key: 'day', label: 'Date', format: 'date' },
+    { key: 'timeWindow', label: 'Window' },
+    { key: 'building', label: 'Building' },
   ],
-  searchColumns: ['receivedFromZip'],
-  immutableFields: ['orderId', 'articleId'],
+  searchColumns: ['appointmentNumber', 'building', 'contactName'],
+  ownPage: 'appointments',
 };
 
 export const orderItemEntity: EntityDef<typeof brssOrderItems> = {
   key: 'brss.order_item',
-  label: 'charge',
-  labelPlural: 'Order charges',
+  label: 'order line',
+  labelPlural: 'Order lines',
   table: brssOrderItems,
-  // P4-3: a paid charge is never touched again.
-  archiveGuard: async (_s, row) => (row.status === 'paid' ? 'A paid charge cannot be removed.' : null),
-  // A charge cannot come back on an order that is closed or cancelled.
-  restoreGuard: async (s, row) => orderNotActive(s, String(row.orderId)),
-  readPermission: P.ordersRead,
-  writePermission: P.ordersWrite,
-  titleOf: (row) => text(row.description),
+  readPermission: P.crewUse,
+  writePermission: P.crewUse,
+  titleOf: (row) => text(row.description, 'Order line'),
   listColumns: [
-    { key: 'description', label: 'Description' },
-    { key: 'quantity', label: 'Quantity' },
+    { key: 'description', label: 'Line' },
     { key: 'unitPriceCents', label: 'Unit price', format: 'money' },
+    { key: 'totalCents', label: 'Total', format: 'money' },
     { key: 'status', label: 'Status' },
-    { key: 'createdAt', label: 'Added', format: 'date' },
   ],
   searchColumns: ['description'],
-  immutableFields: ['orderId'],
+  // Money that was taken stays on the books.
+  archiveGuard: async (_s, row) => (row.status === 'paid' ? 'This is a paid charge: it stays on the order. Record a refund on the payment instead.' : null),
+  restoreGuard: async (s, row) => {
+    const [order] = await s.db
+      .select({ status: brssOrders.status, number: brssOrders.orderNumber })
+      .from(brssOrders)
+      .where(and(s.where(brssOrders, 'include'), eq(brssOrders.id, String(row.orderId))))
+      .limit(1);
+    if (order && (order.status === 'closed' || order.status === 'cancelled'))
+      return `Order ${order.number} is ${order.status}: reopen it first, then restore this line.`;
+    return null;
+  },
 };
 
-export const appointmentDetailEntity: EntityDef<typeof brssAppointments> = {
-  key: 'brss.appointment_detail',
-  label: 'appointment details',
-  labelPlural: 'Appointment details',
-  table: brssAppointments,
-  readPermission: CORE.schedulingRead,
-  writePermission: CORE.schedulingWrite,
-  titleOf: (row) => `${text(row.type)} appointment details`,
+export const paymentEntity: EntityDef<typeof brssPayments> = {
+  key: 'brss.payment',
+  label: 'payment record',
+  labelPlural: 'Payment records',
+  table: brssPayments,
+  readPermission: P.paymentsRead,
+  writePermission: P.crewUse,
+  titleOf: (row) => `Payment of $${(Number(row.amountCents ?? 0) / 100).toFixed(2)}`,
   listColumns: [
-    { key: 'type', label: 'Type' },
-    { key: 'address1', label: 'Address' },
-    { key: 'room', label: 'Room' },
-    { key: 'phone', label: 'Phone' },
-    { key: 'createdAt', label: 'Booked', format: 'date' },
+    { key: 'paidAt', label: 'Paid', format: 'datetime' },
+    { key: 'amountCents', label: 'Amount', format: 'money' },
+    { key: 'kind', label: 'Kind' },
+    { key: 'method', label: 'How' },
+    { key: 'cardLast4', label: 'Card' },
   ],
-  searchColumns: ['address1', 'room', 'phone'],
-  immutableFields: ['appointmentId'],
+  searchColumns: ['reference', 'cardLast4'],
+  logHiddenFields: ['stripeChargeRef', 'stripeCardRef'],
+  // Money received stays on the books; only a $0 or card-check record can be archived.
+  archiveGuard: async (_s, row) => (row.kind === 'charge' && Number(row.amountCents ?? 0) > 0 ? 'This payment is money received: it stays on the books. Record a refund on it instead.' : null),
 };
 
-export const truckCrewEntity: EntityDef<typeof brssTruckCrew> = {
-  key: 'brss.truck_crew',
-  label: 'truck crew member',
-  labelPlural: 'Truck crews',
-  table: brssTruckCrew,
-  readPermission: CORE.schedulingRead,
-  writePermission: CORE.schedulingWrite,
-  titleOf: (row) => text(row.name),
+export const moveRequestEntity: EntityDef<typeof brssMoveRequests> = {
+  key: 'brss.move_request',
+  label: 'campus move request',
+  labelPlural: 'Campus move requests',
+  table: brssMoveRequests,
+  readPermission: P.ordersRead,
+  writePermission: P.movesManage,
+  titleOf: (row) => text(row.requestNumber, 'Move request'),
   listColumns: [
-    { key: 'name', label: 'Name' },
-    { key: 'createdAt', label: 'Added', format: 'date' },
+    { key: 'requestNumber', label: 'Request' },
+    { key: 'contactName', label: 'Who' },
+    { key: 'moveDate', label: 'Move date', format: 'date' },
+    { key: 'status', label: 'Status' },
   ],
-  searchColumns: ['name'],
+  searchColumns: ['requestNumber', 'contactName', 'fromBuilding', 'toBuilding'],
 };
 
-export const blockBuildingEntity: EntityDef<typeof brssBlockBuildings> = {
-  key: 'brss.block_building',
-  label: 'unavailability building',
-  labelPlural: 'Unavailability buildings',
-  table: brssBlockBuildings,
-  readPermission: CORE.schedulingRead,
-  writePermission: CORE.schedulingWrite,
-  titleOf: () => 'unavailability building',
-  listColumns: [{ key: 'createdAt', label: 'Added', format: 'date' }],
-  searchColumns: [],
+export const issueEntity: EntityDef<typeof brssIssues> = {
+  key: 'brss.issue',
+  label: 'issue',
+  labelPlural: 'Error and issue log',
+  table: brssIssues,
+  readPermission: P.crewUse,
+  writePermission: P.crewUse,
+  titleOf: (row) => text(row.issueNumber, 'Issue'),
+  listColumns: [
+    { key: 'issueNumber', label: 'Issue' },
+    { key: 'area', label: 'Area' },
+    { key: 'message', label: 'What happened' },
+    { key: 'resolved', label: 'Resolved', format: 'boolean' },
+    { key: 'occurredAt', label: 'When', format: 'datetime' },
+  ],
+  searchColumns: ['issueNumber', 'area', 'message'],
 };
 
-/** Parents before children: a sandbox reset fills them in this order. */
-export const entities: EntityDef[] = [
-  regionEntity,
-  buildingEntity,
-  warehouseEntity,
+export const outboxEntity: EntityDef<typeof brssOutbox> = {
+  key: 'brss.outbox',
+  label: 'outbox message',
+  labelPlural: 'Outbox (emails and texts not sent yet)',
+  table: brssOutbox,
+  readPermission: P.ordersRead,
+  writePermission: P.crewUse,
+  titleOf: (row) => text(row.subject, text(row.template, 'Message')),
+  listColumns: [
+    { key: 'createdAt', label: 'Saved', format: 'datetime' },
+    { key: 'channel', label: 'Channel' },
+    { key: 'template', label: 'Message' },
+    { key: 'subject', label: 'Subject' },
+    { key: 'status', label: 'Status' },
+  ],
+  searchColumns: ['template', 'subject'],
+  logHiddenFields: ['body', 'toAddress'],
+};
+
+/** Parents before children. */
+export const ENTITIES = [
+  settingsEntity,
   productEntity,
-  storageTermEntity,
+  storageTermProductEntity,
   zipZoneEntity,
   zoneRateEntity,
+  blockedDateEntity,
+  truckEntity,
+  contentEntity,
+  customerProfileEntity,
   orderEntity,
   articleEntity,
   orderArticleEntity,
+  appointmentEntity,
   orderItemEntity,
-  appointmentDetailEntity,
-  truckCrewEntity,
-  blockBuildingEntity,
-] as EntityDef[];
+  paymentEntity,
+  moveRequestEntity,
+  issueEntity,
+  outboxEntity,
+];
+

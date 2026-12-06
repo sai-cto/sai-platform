@@ -1,632 +1,387 @@
 /**
- * Scheduling: appointments (pickup, delivery, packing, supplies), unavailability, and the
- * trucks and crews that carry them out. Built on the core's appointments, resources and
- * unavailability; BRSS's extra facts live in its own tables beside them.
- *
- * KI-6 (not copied): the old system checked lead time and unavailability only in the
- * customer's browser. Here the server checks them every time.
+ * Appointments (visits): booking, moving, cancelling, the status steps, blocked dates.
+ * Every rule is checked here on the server: blocked dates, minimum notice, delivery after
+ * pickup (storage orders), late-change fees inside 48 hours, and the lock on finished visits.
  */
-import { and, asc, eq, gt, gte, inArray, isNull, lt, ne, or } from 'drizzle-orm';
-import { z } from 'zod';
-import { appointments, customers, resources, unavailability } from '@/core/db/schema/tenant';
+import { and, asc, desc, eq, gte, ilike, inArray, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { withScope, type Scope } from '@/core/db/scope';
+import { customers } from '@/core/db/schema/tenant';
 import { NotFoundError, ValidationError } from '@/core/errors';
-import { isUuid } from '@/core/ids';
-import { sendNotification } from '@/core/notifications/notifications';
-import { authorize, can } from '@/core/rbac/permissions';
-import {
-  appointmentEntity,
-  customerName,
-  resourceEntity,
-  unavailabilityEntity,
-} from '@/core/records/core-entities';
+import { nextRecordNumber } from '@/core/records/numbering';
 import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
-import {
-  bookAppointment as coreBook,
-  rescheduleAppointment as coreReschedule,
-} from '@/core/scheduling/scheduling';
 import type { BusinessContext } from '@/core/tenancy/context';
-import {
-  appointmentDetailEntity,
-  blockBuildingEntity,
-  orderEntity,
-  truckCrewEntity,
-} from '../entities';
-import { CORE, P } from '../permissions';
-import {
-  APPOINTMENT_STATUSES,
-  APPOINTMENT_TYPES,
-  TIME_SLOTS,
-  addDays,
-  blockApplies,
-  blockRanges,
-  campusCategoryFor,
-  earliestBookableDate,
-  isDateText,
-  isOrderActive,
-  isSlotKey,
-  labelOf,
-  localDate,
-  localTime,
-  sendsConfirmationEmail,
-  slotOf,
-  slotRange,
-  type AppointmentStatus,
-  type SlotKey,
-} from '../rules';
-import {
-  brssAppointments,
-  brssBlockBuildings,
-  brssBuildings,
-  brssOrders,
-  brssRegions,
-  brssTruckCrew,
-  type AppointmentType,
-  type CrewMember,
-} from '../schema';
-import { loadSettings } from '../settings';
-import { dateText, optionalId, optionalText, parse, requiredId, requiredText } from './input';
+import { ALL_BUILDINGS, APPOINTMENT_STATUSES, APPOINTMENT_TYPES, REGIONS, TIME_WINDOWS, isStreetAddressRegion } from '../constants';
+import { appointmentEntity, blockedDateEntity, orderEntity, truckEntity } from '../entities';
+import { P } from '../permissions';
+import { blockedDateError, bookedOnlineNote, campusCategory, deliveryAfterPickupError, isClosedStatus, lateChangeFor, minNoticeError, storageExpiration } from '../rules';
+import { brssAppointments, brssBlockedDates, brssOrders, brssTrucks, type AppointmentStatus, type AppointmentType } from '../schema';
+import { feeCents, loadCatalog } from './catalog';
+import { PAGE_SIZE, blankToNull, isManager, isUuid, likePattern, oneOf, optionalDay, optionalInt, optionalNumber, optionalOneOf, today } from './common';
+import { addLine, findOrder, recalcOrder, type Order } from './orders';
+import { deliver, templates } from './outbox';
+import { loadSettings } from './settings';
 
-// ---------------------------------------------------------------- is the time free?
+export type Appointment = typeof brssAppointments.$inferSelect;
 
-const whenInput = z.object({
-  date: dateText('the date'),
-  slot: z.string().refine(isSlotKey, 'Choose a time'),
-  /** Ticked by someone with the override permission to book in spite of the rules below. */
-  override: z.boolean().default(false),
-  overrideReason: optionalText(300),
-});
-
-/**
- * Checks a date and time window against the booking rules:
- *  - never in the past;
- *  - R-SCH-026: not sooner than today plus the lead days;
- *  - R-SCH-060 to R-SCH-066: not inside an unavailability that applies to the building
- *    (or to the truck, or to everywhere).
- * The last two can be overridden by someone holding "book at a blocked time or at short
- * notice"; they must say why, and the reason is stored on the appointment and in the log.
- * Returns the reason when an override was used, otherwise null.
- */
-async function checkTime(
-  s: Scope,
-  input: z.infer<typeof whenInput>,
-  place: { buildingId: string | null; truckId: string | null },
-): Promise<{ startsAt: Date; endsAt: Date; overrideReason: string | null }> {
-  const timeZone = s.ctx.business.timeZone;
-  const settings = await loadSettings(s.ctx);
-  const today = localDate(new Date(), timeZone);
-  const range = slotRange(input.date, input.slot as SlotKey, timeZone);
-  if (input.date < today) throw new ValidationError('That date is in the past.');
-
-  const reasons: string[] = [];
-  const earliest = earliestBookableDate(today, settings.appointmentLeadDays);
-  if (input.date < earliest)
-    reasons.push(
-      `Appointments need ${settings.appointmentLeadDays} days' notice (the first open day is ${earliest}).`,
-    );
-
-  const blocks = await s.db
-    .select()
-    .from(unavailability)
-    .where(
-      and(
-        s.where(unavailability),
-        lt(unavailability.startsAt, range.endsAt),
-        gt(unavailability.endsAt, range.startsAt),
-        place.truckId
-          ? or(isNull(unavailability.resourceId), eq(unavailability.resourceId, place.truckId))
-          : isNull(unavailability.resourceId),
-      ),
-    );
-  if (blocks.length > 0) {
-    const limits = await s.db
-      .select()
-      .from(brssBlockBuildings)
-      .where(
-        and(
-          s.where(brssBlockBuildings),
-          inArray(
-            brssBlockBuildings.unavailabilityId,
-            blocks.map((b) => b.id),
-          ),
-        ),
-      );
-    const hit = blocks.find((block) =>
-      blockApplies(
-        limits.filter((l) => l.unavailabilityId === block.id).map((l) => l.buildingId),
-        place.buildingId,
-      ),
-    );
-    if (hit) reasons.push(`That time is blocked${hit.reason ? `: ${hit.reason}` : ''}.`);
-  }
-
-  if (reasons.length === 0) return { ...range, overrideReason: null };
-  if (!input.override)
-    throw new ValidationError(
-      `${reasons.join(' ')}${can(s.ctx, P.appointmentsOverride) ? ' To book it anyway, tick "Book anyway" and say why.' : ' Choose another time.'}`,
-    );
-  authorize(s.ctx, P.appointmentsOverride);
-  if (!input.overrideReason)
-    throw new ValidationError('Say why this is being booked in spite of the rules.');
-  return { ...range, overrideReason: `${input.overrideReason} (${reasons.join(' ')})` };
-}
-
-// ---------------------------------------------------------------- booking
-
-const typeKeys = APPOINTMENT_TYPES.map((t) => t.key) as [AppointmentType, ...AppointmentType[]];
-
-const bookingInput = whenInput.extend({
-  orderId: requiredId('an order'),
-  type: z.enum(typeKeys, { message: 'Choose the kind of appointment' }),
-  regionId: requiredId('a region'),
-  buildingId: optionalId,
-  address1: optionalText(200),
-  address2: optionalText(200),
-  room: optionalText(20),
-  city: optionalText(80),
-  zip: optionalText(10),
-  hasElevator: z.boolean().default(false),
-  phone: requiredText('a phone number', 40),
-  estimatedBoxes: z.coerce.number().int().min(0).max(999).default(0),
-  estimatedOtherItems: z.coerce.number().int().min(0).max(999).default(0),
-  packingHours: z.coerce.number().int().min(0).max(99).default(0),
-  truckId: optionalId,
-  notes: optionalText(2000),
-});
-
-async function crewOf(s: Scope, truckId: string | null): Promise<CrewMember[]> {
-  if (!truckId) return [];
-  const crew = await s.db
-    .select({ name: brssTruckCrew.name })
-    .from(brssTruckCrew)
-    .where(and(s.where(brssTruckCrew), eq(brssTruckCrew.truckId, truckId)))
-    .orderBy(asc(brssTruckCrew.name));
-  return crew;
-}
-
-async function assertTruck(s: Scope, truckId: string | null): Promise<void> {
-  if (!truckId) return;
-  const [truck] = await s.db
-    .select({ isActive: resources.isActive })
-    .from(resources)
-    .where(and(s.where(resources), eq(resources.id, truckId), eq(resources.kind, 'truck')))
-    .limit(1);
-  if (!truck?.isActive) throw new ValidationError('Choose a truck that is in use.');
-}
-
-/**
- * Books an appointment for an order.
- *
- *  - R-SCH-015: it starts Unconfirmed.
- *  - R-SCH-166: a region is needed; the building is needed when the region has buildings,
- *    otherwise the street address, city and zip are needed instead.
- *  - R-ORD-016: the first appointment gives the order its campus category, from the building.
- *  - R-SCH-091: if a truck is chosen, its crew is copied onto the appointment.
- *  - R-SCH-029: there is no limit on how many appointments share a time.
- * Booking changes the order, so it needs the order permission as well as scheduling.
- */
-export async function bookAppointment(ctx: BusinessContext, raw: unknown) {
-  const input = parse(bookingInput, raw);
-  authorize(ctx, P.ordersWrite);
-  return withScope(ctx, CORE.schedulingWrite, async (s) => {
-    const [order] = await s.db
-      .select()
-      .from(brssOrders)
-      .where(and(s.where(brssOrders), eq(brssOrders.id, input.orderId)))
-      .limit(1);
-    if (!order) throw new NotFoundError();
-    if (!isOrderActive(order.status))
-      throw new ValidationError(`This order is ${order.status}; appointments cannot be added.`);
-
-    const [region] = await s.db
-      .select()
-      .from(brssRegions)
-      .where(and(s.where(brssRegions), eq(brssRegions.id, input.regionId)))
-      .limit(1);
-    if (!region) throw new ValidationError('Choose a region from the list.');
-    const buildings = await s.db
-      .select()
-      .from(brssBuildings)
-      .where(and(s.where(brssBuildings), eq(brssBuildings.regionId, region.id)));
-    const building = buildings.find((b) => b.id === input.buildingId) ?? null;
-    if (buildings.length > 0 && !building)
-      throw new ValidationError(`Choose a building in ${region.name}.`);
-    if (buildings.length === 0 && !(input.address1 && input.city && input.zip))
-      throw new ValidationError(
-        `${region.name} has no building list, so enter the street address, city and zip.`,
-      );
-
-    await assertTruck(s, input.truckId);
-    const time = await checkTime(s, input, {
-      buildingId: building?.id ?? null,
-      truckId: input.truckId,
-    });
-
-    // The building-aware check above replaces the core's own (which knows nothing of
-    // buildings), so the core is told not to repeat it.
-    const appointment = await coreBook(
-      s,
-      {
-        customerId: order.customerId,
-        kind: input.type,
-        startsAt: time.startsAt,
-        endsAt: time.endsAt,
-        status: 'unconfirmed',
-        resourceId: input.truckId,
-        subjectType: orderEntity.key,
-        subjectId: order.id,
-        notes: input.notes,
-      },
-      { overrideBlocks: true },
-    );
-    await createRecord(s, appointmentDetailEntity, {
-      appointmentId: appointment.id,
-      orderId: order.id,
-      type: input.type,
-      regionId: region.id,
-      buildingId: building?.id ?? null,
-      address1: input.address1,
-      address2: input.address2,
-      room: input.room,
-      city: input.city,
-      zip: input.zip,
-      hasElevator: input.hasElevator,
-      phone: input.phone,
-      estimatedBoxes: input.estimatedBoxes,
-      estimatedOtherItems: input.estimatedOtherItems,
-      packingHours: input.packingHours,
-      overrideReason: time.overrideReason,
-      crew: await crewOf(s, input.truckId),
-    });
-    if (order.campusCategory === null)
-      await updateRecord(s, orderEntity, order.id, {
-        campusCategory: campusCategoryFor(building),
-      });
-    return appointment;
-  });
-}
-
-async function findVisit(s: Scope, appointmentId: string) {
-  if (!isUuid(appointmentId)) throw new NotFoundError();
-  const [row] = await s.db
-    .select({ appointment: appointments, detail: brssAppointments })
-    .from(brssAppointments)
-    .innerJoin(appointments, eq(appointments.id, brssAppointments.appointmentId))
-    .where(
-      and(
-        s.where(brssAppointments),
-        s.where(appointments),
-        eq(brssAppointments.appointmentId, appointmentId),
-      ),
-    )
-    .limit(1);
+export async function findAppointment(s: Scope, id: string): Promise<Appointment> {
+  if (!isUuid(id)) throw new NotFoundError();
+  const [row] = await s.db.select().from(brssAppointments).where(and(s.where(brssAppointments), eq(brssAppointments.id, id))).limit(1);
   if (!row) throw new NotFoundError();
   return row;
 }
 
-/**
- * Moves an appointment to another date or time window, under the same rules as booking.
- * The status is left as it is (the old system reset it only when the CUSTOMER rescheduled
- * online, R-SCH-033; that page is not part of the staff portal).
- */
-export async function rescheduleAppointment(
-  ctx: BusinessContext,
-  appointmentId: string,
-  raw: unknown,
-) {
-  const input = parse(whenInput, raw);
-  return withScope(ctx, CORE.schedulingWrite, async (s) => {
-    const { appointment, detail } = await findVisit(s, appointmentId);
-    if (appointment.status === 'completed' || appointment.status === 'canceled')
-      throw new ValidationError('A completed or cancelled appointment cannot be moved.');
-    const time = await checkTime(s, input, {
-      buildingId: detail.buildingId,
-      truckId: appointment.resourceId,
-    });
-    if (time.overrideReason)
-      await updateRecord(s, appointmentDetailEntity, detail.id, {
-        overrideReason: time.overrideReason,
-      });
-    return coreReschedule(
-      s,
-      appointmentId,
-      { startsAt: time.startsAt, endsAt: time.endsAt },
-      { overrideBlocks: true },
-    );
+async function loadBlocked(s: Scope, day: string) {
+  return s.db.select().from(brssBlockedDates).where(and(s.where(brssBlockedDates), lte(brssBlockedDates.startDate, day), gte(brssBlockedDates.endDate, day)));
+}
+
+// ---- lists -----------------------------------------------------------------------------------
+
+export type AppointmentFilters = { q?: string; from?: string; to?: string; status?: string; type?: string; building?: string; page?: number; limit?: number; tests?: boolean };
+
+export async function queryAppointments(s: Scope, f: AppointmentFilters) {
+  const conditions: (SQL | undefined)[] = [s.where(brssAppointments)];
+  if (f.from) conditions.push(gte(brssAppointments.day, f.from));
+  if (f.to) conditions.push(lte(brssAppointments.day, f.to));
+  if (f.status === 'open') conditions.push(inArray(brssAppointments.status, ['unconfirmed', 'confirmed', 'truck_en_route']));
+  else if (f.status && (APPOINTMENT_STATUSES as string[]).includes(f.status)) conditions.push(eq(brssAppointments.status, f.status as AppointmentStatus));
+  if (f.type && (APPOINTMENT_TYPES as string[]).includes(f.type)) conditions.push(eq(brssAppointments.type, f.type as AppointmentType));
+  if (f.building) conditions.push(eq(brssAppointments.building, f.building));
+  if (!f.tests) conditions.push(or(sql`${brssOrders.isTest} is null`, eq(brssOrders.isTest, false)));
+  const term = f.q?.trim();
+  if (term) {
+    const pattern = likePattern(term);
+    conditions.push(or(ilike(brssAppointments.appointmentNumber, pattern), ilike(brssAppointments.building, pattern), ilike(brssAppointments.contactName, pattern), ilike(brssOrders.orderNumber, pattern), ilike(sql`${customers.firstName} || ' ' || ${customers.lastName}`, pattern)));
+  }
+  const where = and(...conditions);
+  const limit = f.limit ?? PAGE_SIZE;
+  const base = () =>
+    s.db
+      .select({ appointment: brssAppointments, orderNumber: brssOrders.orderNumber, orderLocation: brssOrders.orderLocation, warehouseNotes: brssOrders.warehouseNotes, orderTypes: brssOrders.types, firstName: customers.firstName, lastName: customers.lastName, phone: customers.phone })
+      .from(brssAppointments)
+      .leftJoin(brssOrders, eq(brssOrders.id, brssAppointments.orderId))
+      .leftJoin(customers, eq(customers.id, brssAppointments.customerId));
+  const rows = await base()
+    .where(where)
+    .orderBy(f.from ? asc(brssAppointments.day) : desc(brssAppointments.day), asc(sql`array_position(${sql.raw(`array[${TIME_WINDOWS.map((w) => `'${w}'`).join(',')}]`)}, ${brssAppointments.timeWindow})`), asc(brssAppointments.appointmentNumber))
+    .limit(limit)
+    .offset(((f.page ?? 1) - 1) * limit);
+  const [count] = await s.db.select({ n: sql<number>`count(*)::int` }).from(brssAppointments).leftJoin(brssOrders, eq(brssOrders.id, brssAppointments.orderId)).leftJoin(customers, eq(customers.id, brssAppointments.customerId)).where(where);
+  return { rows, total: count?.n ?? 0 };
+}
+
+export function listAppointments(ctx: BusinessContext, f: AppointmentFilters) {
+  return withScope(ctx, P.ordersRead, (s) => queryAppointments(s, f));
+}
+
+export function getAppointmentDetail(ctx: BusinessContext, id: string) {
+  return withScope(ctx, P.ordersRead, async (s) => {
+    const appointment = await findAppointment(s, id);
+    const order = appointment.orderId ? await findOrder(s, appointment.orderId) : null;
+    const trucks = await s.db.select().from(brssTrucks).where(s.where(brssTrucks)).orderBy(asc(brssTrucks.name));
+    const settings = await loadSettings(s);
+    const catalog = await loadCatalog(s);
+    return { appointment, order, trucks, settings, fees: { reschedule: feeCents(catalog, 'late_reschedule'), cancel: feeCents(catalog, 'late_cancel'), noShow: feeCents(catalog, 'no_show') } };
   });
 }
 
-const statusKeys = APPOINTMENT_STATUSES.map((s) => s.key) as [
-  AppointmentStatus,
-  ...AppointmentStatus[],
-];
-
-/**
- * Sets an appointment's status by hand (R-SCH-003: no code in the old system moves an
- * appointment to Confirmed, Truck en route or Completed).
- * R-SCH-036: moving to Confirmed emails the customer for pickup, delivery and supplies
- * appointments. Sending needs the "Send notifications" permission.
- */
-export async function setAppointmentStatus(
-  ctx: BusinessContext,
-  appointmentId: string,
-  raw: unknown,
-) {
-  const status = parse(z.enum(statusKeys, { message: 'Choose a status' }), raw);
-  return withScope(ctx, CORE.schedulingWrite, async (s) => {
-    const { appointment, detail } = await findVisit(s, appointmentId);
-    if (appointment.status === status) return { emailed: null as string | null };
-    await updateRecord(s, appointmentEntity, appointmentId, { status });
-
-    if (status !== 'confirmed' || !sendsConfirmationEmail(detail.type)) return { emailed: null };
-    const [customer] = appointment.customerId
-      ? await s.db
-          .select()
-          .from(customers)
-          .where(and(s.where(customers, 'include'), eq(customers.id, appointment.customerId)))
-          .limit(1)
-      : [];
-    if (!customer?.email) return { emailed: null };
-    if (!can(ctx, 'notifications.write'))
-      throw new ValidationError(
-        'Confirming emails the customer, which needs the "Send notifications" permission. Ask your business admin.',
-      );
-    const timeZone = ctx.business.timeZone;
-    const slot = slotOf(appointment.startsAt, timeZone);
-    const when = `${localDate(appointment.startsAt, timeZone)}, ${slot ? labelOf(TIME_SLOTS, slot) : ''}`;
-    const kind = labelOf(APPOINTMENT_TYPES, detail.type).toLowerCase();
-    await sendNotification(s, {
-      recipient: customer.email,
-      subject: `Your ${ctx.business.name} ${kind} is confirmed`,
-      body: `Hello ${customerName(customer)},\n\nYour ${kind} appointment is confirmed for ${when}.\n\nIf you need to change it, reply to this email or call us.\n\n${ctx.business.name}`,
-      subjectType: appointmentEntity.key,
-      subjectId: appointmentId,
-    });
-    return { emailed: customer.email };
+/** One week (Mon–Sun) of visits for the calendar, with blocked dates. */
+export function calendarWeek(ctx: BusinessContext, monday: string, sunday: string, f: { type?: string; region?: string; cancelled?: boolean }) {
+  return withScope(ctx, P.ordersRead, async (s) => {
+    const conditions: (SQL | undefined)[] = [s.where(brssAppointments), gte(brssAppointments.day, monday), lte(brssAppointments.day, sunday)];
+    if (!f.cancelled) conditions.push(ne(brssAppointments.status, 'cancelled'));
+    if (f.type && (APPOINTMENT_TYPES as string[]).includes(f.type)) conditions.push(eq(brssAppointments.type, f.type as AppointmentType));
+    if (f.region) conditions.push(eq(brssAppointments.region, f.region));
+    const rows = await s.db
+      .select({ id: brssAppointments.id, day: brssAppointments.day, timeWindow: brssAppointments.timeWindow, type: brssAppointments.type, status: brssAppointments.status, building: brssAppointments.building, region: brssAppointments.region, contactName: brssAppointments.contactName, estimatedBoxes: brssAppointments.estimatedBoxes, estimatedNonBoxed: brssAppointments.estimatedNonBoxed, orderNumber: brssOrders.orderNumber, firstName: customers.firstName, lastName: customers.lastName })
+      .from(brssAppointments)
+      .leftJoin(brssOrders, eq(brssOrders.id, brssAppointments.orderId))
+      .leftJoin(customers, eq(customers.id, brssAppointments.customerId))
+      .where(and(...conditions, or(sql`${brssOrders.isTest} is null`, eq(brssOrders.isTest, false))))
+      .orderBy(asc(brssAppointments.day), asc(brssAppointments.building))
+      .limit(2000);
+    const blocked = await s.db.select().from(brssBlockedDates).where(and(s.where(brssBlockedDates), lte(brssBlockedDates.startDate, sunday), gte(brssBlockedDates.endDate, monday)));
+    return { rows, blocked };
   });
 }
 
-/**
- * Puts an appointment on a truck (or takes it off).
- * R-SCH-091, R-SCH-092: the truck's crew is copied onto the appointment as it is now;
- * later changes to the truck's crew do not change appointments already assigned.
- */
-export async function assignTruck(ctx: BusinessContext, appointmentId: string, raw: unknown) {
-  const truckId = parse(optionalId, raw);
-  return withScope(ctx, CORE.schedulingWrite, async (s) => {
-    const { detail } = await findVisit(s, appointmentId);
-    await assertTruck(s, truckId);
-    await updateRecord(s, appointmentEntity, appointmentId, { resourceId: truckId });
-    await updateRecord(s, appointmentDetailEntity, detail.id, { crew: await crewOf(s, truckId) });
-  });
-}
+// ---- booking ---------------------------------------------------------------------------------
 
-// ---------------------------------------------------------------- the schedule
-
-export type ScheduleFilters = {
-  from?: string;
-  days?: number;
-  type?: AppointmentType;
-  /** "active" (the default) hides cancelled appointments, like the old "Today → Future" view (R-SCH-084). */
-  status?: AppointmentStatus | 'active' | 'all';
-  regionId?: string;
+export type AppointmentInput = {
+  type: string;
+  day?: string;
+  timeWindow?: string;
+  region?: string;
+  building?: string;
+  room?: string;
+  address1?: string;
+  address2?: string;
+  city?: string;
+  state?: string;
+  zip?: string;
+  elevator?: boolean;
+  contactName?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  estimatedBoxes?: string;
+  estimatedNonBoxed?: string;
+  packingEstimateHours?: string;
+  notes?: string;
   truckId?: string;
+  /** A manager books anyway on a blocked date or inside the minimum notice. */
+  override?: boolean;
+  /** "Booked online: N boxes, M non-boxed items." in front of the notes. */
+  bookedOnline?: boolean;
 };
 
-export async function listSchedule(ctx: BusinessContext, filters: ScheduleFilters = {}) {
-  return withScope(ctx, CORE.schedulingRead, async (s) => {
-    const timeZone = ctx.business.timeZone;
-    const from =
-      filters.from && isDateText(filters.from) ? filters.from : localDate(new Date(), timeZone);
-    const days = Math.min(Math.max(filters.days ?? 14, 1), 92);
-    const status = filters.status ?? 'active';
-    const rows = await s.db
-      .select({
-        appointment: appointments,
-        detail: brssAppointments,
-        orderNumber: brssOrders.orderNumber,
-        truckName: resources.name,
-        regionName: brssRegions.name,
-        buildingName: brssBuildings.name,
-        customer: customers,
-      })
-      .from(brssAppointments)
-      .innerJoin(appointments, eq(appointments.id, brssAppointments.appointmentId))
-      .leftJoin(brssOrders, eq(brssOrders.id, brssAppointments.orderId))
-      .leftJoin(resources, eq(resources.id, appointments.resourceId))
-      .leftJoin(brssRegions, eq(brssRegions.id, brssAppointments.regionId))
-      .leftJoin(brssBuildings, eq(brssBuildings.id, brssAppointments.buildingId))
-      .leftJoin(customers, eq(customers.id, appointments.customerId))
-      .where(
-        and(
-          s.where(brssAppointments),
-          s.where(appointments),
-          gte(appointments.startsAt, localTime(from, 0, timeZone)),
-          lt(appointments.startsAt, localTime(addDays(from, days - 1), 24, timeZone)),
-          filters.type ? eq(brssAppointments.type, filters.type) : undefined,
-          status === 'all'
-            ? undefined
-            : status === 'active'
-              ? ne(appointments.status, 'canceled')
-              : eq(appointments.status, status),
-          filters.regionId && isUuid(filters.regionId)
-            ? eq(brssAppointments.regionId, filters.regionId)
-            : undefined,
-          filters.truckId && isUuid(filters.truckId)
-            ? eq(appointments.resourceId, filters.truckId)
-            : undefined,
-        ),
-      )
-      .orderBy(asc(appointments.startsAt), asc(appointments.id));
-    const showNames = can(ctx, CORE.customersRead);
-    const showOrders = can(ctx, P.ordersRead);
-    return {
-      from,
-      days,
-      rows: rows.map((row) => ({
-        appointment: row.appointment,
-        detail: row.detail,
-        date: localDate(row.appointment.startsAt, timeZone),
-        slot: slotOf(row.appointment.startsAt, timeZone),
-        orderNumber: showOrders ? row.orderNumber : null,
-        truckName: row.truckName,
-        regionName: row.regionName,
-        buildingName: row.buildingName,
-        customerName: showNames && row.customer ? customerName(row.customer) : '—',
-      })),
-    };
+function placeFields(raw: AppointmentInput) {
+  const region = optionalOneOf(raw.region, REGIONS, 'a region');
+  const building = blankToNull(raw.building, 80);
+  if (building && !ALL_BUILDINGS.includes(building)) throw new ValidationError('Choose a building from the list.');
+  const address1 = blankToNull(raw.address1, 200);
+  if (region && isStreetAddressRegion(region) && !address1) throw new ValidationError('This region needs a street address.');
+  return { region, building, room: blankToNull(raw.room, 20), address1, address2: blankToNull(raw.address2, 200), city: blankToNull(raw.city, 80), state: blankToNull(raw.state, 40), zip: blankToNull(raw.zip, 10) };
+}
+
+/** The date rules for a visit on this day. Managers can override the first two, never the third. */
+async function checkDateRules(s: Scope, input: { order: Order | null; id: string | null; type: AppointmentType; status: AppointmentStatus; day: string | null; timeWindow: string | null; building: string | null; override: boolean }): Promise<void> {
+  if (!input.day) return;
+  const settings = await loadSettings(s);
+  const canOverride = input.override && isManager(s.ctx);
+  if (!canOverride) {
+    if (settings.enforceMinNotice) {
+      const error = minNoticeError({ day: input.day, today: today(), minNoticeDays: settings.minNoticeDays });
+      if (error) throw new ValidationError(`${error}${isManager(s.ctx) ? ' Tick "Book anyway" to override.' : ''}`);
+    }
+    if (settings.enforceBlockedDates) {
+      const error = blockedDateError({ day: input.day, window: input.timeWindow, building: input.building, blocked: await loadBlocked(s, input.day) });
+      if (error) throw new ValidationError(`${error}${isManager(s.ctx) ? ' Tick "Book anyway" to override.' : ''}`);
+    }
+  }
+  if (input.order) {
+    const others = await s.db.select({ id: brssAppointments.id, type: brssAppointments.type, status: brssAppointments.status, day: brssAppointments.day }).from(brssAppointments).where(and(s.where(brssAppointments), eq(brssAppointments.orderId, input.order.id)));
+    const error = deliveryAfterPickupError({ orderTypes: input.order.types, visit: { id: input.id, type: input.type, status: input.status, day: input.day }, others });
+    if (error) throw new ValidationError(error);
+  }
+}
+
+export async function createAppointmentInScope(s: Scope, order: Order, raw: AppointmentInput): Promise<Appointment> {
+  if (order.status === 'cancelled' || order.status === 'closed') throw new ValidationError(`Order ${order.orderNumber} is ${order.status}: reopen it to book a visit.`);
+  const type = oneOf(raw.type, APPOINTMENT_TYPES, 'the kind of visit');
+  const day = optionalDay(raw.day, 'The date');
+  if (!day) throw new ValidationError('Choose the date.');
+  const timeWindow = oneOf(raw.timeWindow, TIME_WINDOWS, 'a time window');
+  const place = placeFields(raw);
+  await checkDateRules(s, { order, id: null, type, status: 'unconfirmed', day, timeWindow, building: place.building, override: !!raw.override });
+  const [customer] = order.customerId ? await s.db.select().from(customers).where(and(s.where(customers, 'include'), eq(customers.id, order.customerId))).limit(1) : [];
+  const boxes = optionalInt(raw.estimatedBoxes, 'Boxes');
+  const nonBoxed = optionalInt(raw.estimatedNonBoxed, 'Non-boxed items');
+  const notes = blankToNull(raw.notes, 255);
+  const [number] = await nextRecordNumber(s, appointmentEntity, brssAppointments.appointmentNumber, 'AP');
+  const appointment = await createRecord(s, appointmentEntity, {
+    appointmentNumber: number,
+    orderId: order.id,
+    customerId: order.customerId,
+    type,
+    status: 'unconfirmed',
+    day,
+    timeWindow,
+    ...place,
+    elevator: !!raw.elevator,
+    contactName: blankToNull(raw.contactName, 120) ?? (customer ? `${customer.firstName} ${customer.lastName}`.trim() : null),
+    contactEmail: blankToNull(raw.contactEmail, 200) ?? customer?.email ?? null,
+    contactPhone: blankToNull(raw.contactPhone, 40) ?? customer?.phone ?? null,
+    netId: order.netId,
+    estimatedBoxes: boxes,
+    estimatedNonBoxed: nonBoxed,
+    packingEstimateHours: optionalNumber(raw.packingEstimateHours, 'Packing estimate'),
+    notes: raw.bookedOnline ? bookedOnlineNote(boxes ?? 0, nonBoxed ?? 0, notes) : notes,
+    truckId: isUuid(raw.truckId) ? raw.truckId : null,
+  });
+  // The first visit decides On-Campus or Off-Campus (a Counter order stays Counter).
+  if (!order.campusCategory) {
+    const category = campusCategory(place.building, place.region);
+    if (category) await updateRecord(s, orderEntity, order.id, { campusCategory: category });
+  }
+  await deliver(s, { channel: 'email', to: appointment.contactEmail, orderId: order.id, appointmentId: appointment.id, ...templates.appointmentBooked(appointment, order.orderNumber) });
+  return appointment;
+}
+
+export function createAppointment(ctx: BusinessContext, orderId: string, raw: AppointmentInput) {
+  return withScope(ctx, P.appointmentsManage, async (s) => createAppointmentInScope(s, await findOrder(s, orderId), raw));
+}
+
+/** Edits the place, contact, estimates, notes and truck (not the date: use reschedule). */
+export function updateAppointment(ctx: BusinessContext, id: string, raw: AppointmentInput) {
+  return withScope(ctx, P.appointmentsManage, async (s) => {
+    const before = await findAppointment(s, id);
+    const type = oneOf(raw.type, APPOINTMENT_TYPES, 'the kind of visit');
+    const order = before.orderId ? await findOrder(s, before.orderId) : null;
+    if (type !== before.type) await checkDateRules(s, { order, id, type, status: before.status, day: before.day, timeWindow: before.timeWindow, building: before.building, override: true });
+    return updateRecord(s, appointmentEntity, id, {
+      type,
+      ...placeFields(raw),
+      elevator: !!raw.elevator,
+      contactName: blankToNull(raw.contactName, 120),
+      contactEmail: blankToNull(raw.contactEmail, 200),
+      contactPhone: blankToNull(raw.contactPhone, 40),
+      estimatedBoxes: optionalInt(raw.estimatedBoxes, 'Boxes'),
+      estimatedNonBoxed: optionalInt(raw.estimatedNonBoxed, 'Non-boxed items'),
+      packingEstimateHours: optionalNumber(raw.packingEstimateHours, 'Packing estimate'),
+      notes: blankToNull(raw.notes, 255),
+      truckId: isUuid(raw.truckId) ? raw.truckId : null,
+    });
   });
 }
 
-// ---------------------------------------------------------------- unavailability
-
-const blockInput = z
-  .object({
-    startDate: dateText('the first day'),
-    endDate: dateText('the last day'),
-    allDay: z.boolean().default(false),
-    slots: z.array(z.string().refine(isSlotKey, 'Choose times from the list')).default([]),
-    buildingIds: z.array(requiredId('buildings from the list')).default([]),
-    reason: requiredText('a reason', 200),
-  })
-  .refine((v) => v.startDate <= v.endDate, 'The last day cannot be before the first day');
+// ---- status steps ----------------------------------------------------------------------------
 
 /**
- * Blocks appointment times (R-SCH-058): a range of days, either all day or some of the five
- * time windows, for every location or only for some buildings.
- * R-SCH-068: ticking all five windows is the same as all day.
- * R-SCH-067: appointments that already exist are not changed.
+ * What happens to the order when a visit is completed: a completed PICKUP on a storage order
+ * starts the storage (effective date = the visit's date, set once, never overwritten).
  */
-export async function createBlock(ctx: BusinessContext, raw: unknown) {
-  const input = parse(blockInput, raw);
-  if (!input.allDay && input.slots.length === 0)
-    throw new ValidationError('Tick "All day" or at least one time.'); // R-SCH-070
-  if (input.endDate > addDays(input.startDate, 92))
-    throw new ValidationError('An unavailability can cover at most three months.');
-  const ranges = blockRanges({ ...input, slots: input.slots as SlotKey[] }, ctx.business.timeZone);
-  return withScope(ctx, CORE.schedulingWrite, async (s) => {
-    if (input.buildingIds.length > 0) {
-      const known = await s.db
-        .select({ id: brssBuildings.id })
-        .from(brssBuildings)
-        .where(and(s.where(brssBuildings), inArray(brssBuildings.id, input.buildingIds)));
-      if (known.length !== new Set(input.buildingIds).size)
-        throw new ValidationError('Choose buildings from the list.');
+export async function afterCompleted(s: Scope, appointment: Appointment): Promise<void> {
+  if (!appointment.orderId || appointment.type !== 'pickup') return;
+  const order = await findOrder(s, appointment.orderId);
+  if (!order.types.includes('storage') || order.storageEffectiveDate) return;
+  const effective = appointment.day ?? today();
+  await updateRecord(s, orderEntity, order.id, { storageEffectiveDate: effective, storageExpirationDate: storageExpiration(effective, order.storageTermMonths) });
+}
+
+/** Unconfirmed → Confirmed → Truck En Route → Completed (managers may also step back). */
+export function setAppointmentStatus(ctx: BusinessContext, id: string, rawStatus: string) {
+  return withScope(ctx, P.appointmentsManage, async (s) => {
+    const status = oneOf(rawStatus, APPOINTMENT_STATUSES, 'a status');
+    const before = await findAppointment(s, id);
+    if (before.status === status) return before;
+    if (status === 'cancelled' || status === 'no_show') throw new ValidationError('Use Cancel or No-show: they apply the fee rules.');
+    const order = before.orderId ? await findOrder(s, before.orderId) : null;
+    // Un-cancelling brings the visit back under the date rules.
+    if (before.status === 'cancelled') await checkDateRules(s, { order, id, type: before.type, status, day: before.day, timeWindow: before.timeWindow, building: before.building, override: true });
+    const closed = isClosedStatus(status);
+    const after = await updateRecord(s, appointmentEntity, id, { status, lockedAt: closed ? (before.lockedAt ?? new Date()) : null, completedAt: status === 'completed' ? (before.completedAt ?? new Date()) : null });
+    if (status === 'completed') await afterCompleted(s, after);
+    if (status === 'confirmed' && order) await deliver(s, { channel: 'email', to: after.contactEmail, orderId: order.id, appointmentId: id, ...templates.appointmentConfirmed(after, order.orderNumber) });
+    return after;
+  });
+}
+
+/** The fee line a late change adds (unpaid: there is no card processing in this phase). */
+async function addLateFee(s: Scope, order: Order, appointment: Appointment, kind: 'late_reschedule' | 'late_cancel' | 'no_show', fee: number): Promise<void> {
+  if (fee <= 0) return;
+  const catalog = await loadCatalog(s);
+  const product = catalog.byRole[kind];
+  await addLine(s, order.id, { productId: product?.id ?? null, description: `${product?.name ?? 'Fee'}: ${appointment.appointmentNumber} on ${appointment.day ?? 'no date'}`, unitPriceCents: fee, kind, automatic: true, appointmentId: appointment.id, serviceDate: today() });
+  await recalcOrder(s, order.id);
+}
+
+/**
+ * Moves a visit. Inside 48 hours of the start it is a late change: the $25 fee (plus tax) is
+ * added to the order unless a manager waives it. The status goes back to Unconfirmed.
+ */
+export function rescheduleAppointment(ctx: BusinessContext, id: string, raw: { day?: string; timeWindow?: string; waiveFee?: boolean; override?: boolean }, now: Date = new Date()) {
+  return withScope(ctx, P.appointmentsManage, async (s) => {
+    const before = await findAppointment(s, id);
+    if (isClosedStatus(before.status)) throw new ValidationError(`This visit is closed (${before.status.replace('_', ' ')}). Book a new visit instead.`);
+    const day = optionalDay(raw.day, 'The new date');
+    if (!day) throw new ValidationError('Choose the new date.');
+    const timeWindow = oneOf(raw.timeWindow, TIME_WINDOWS, 'a time window');
+    if (day === before.day && timeWindow === before.timeWindow) throw new ValidationError('That is the date and time it already has.');
+    const order = before.orderId ? await findOrder(s, before.orderId) : null;
+    await checkDateRules(s, { order, id, type: before.type, status: 'unconfirmed', day, timeWindow, building: before.building, override: !!raw.override });
+    const settings = await loadSettings(s);
+    const catalog = await loadCatalog(s);
+    const late = lateChangeFor({ now, day: before.day, window: before.timeWindow, lateHours: settings.lateChangeHours, feeCents: feeCents(catalog, 'late_reschedule') });
+    const fee = raw.waiveFee ? 0 : late.feeCents;
+    const after = await updateRecord(s, appointmentEntity, id, { day, timeWindow, status: 'unconfirmed' });
+    if (order) {
+      await addLateFee(s, order, before, 'late_reschedule', fee);
+      await deliver(s, { channel: 'email', to: after.contactEmail, orderId: order.id, appointmentId: id, ...templates.appointmentMoved(after, order.orderNumber, fee) });
     }
-    for (const range of ranges) {
-      const block = await createRecord(s, unavailabilityEntity, {
-        resourceId: null,
-        startsAt: range.startsAt,
-        endsAt: range.endsAt,
-        reason: input.reason,
-      });
-      for (const buildingId of new Set(input.buildingIds))
-        await createRecord(s, blockBuildingEntity, { unavailabilityId: block.id, buildingId });
+    return { appointment: after, late: late.late, feeCents: fee };
+  });
+}
+
+/**
+ * Cancels a visit. Inside 48 hours: the $65 late-cancellation fee (plus tax) unless waived.
+ * If it was the order's only live visit and nothing was completed, the open order is cancelled too.
+ */
+export function cancelAppointment(ctx: BusinessContext, id: string, raw: { waiveFee?: boolean }, now: Date = new Date()) {
+  return withScope(ctx, P.appointmentsManage, async (s) => {
+    const before = await findAppointment(s, id);
+    if (isClosedStatus(before.status)) throw new ValidationError(`This visit is already ${before.status.replace('_', ' ')}.`);
+    const settings = await loadSettings(s);
+    const catalog = await loadCatalog(s);
+    const late = lateChangeFor({ now, day: before.day, window: before.timeWindow, lateHours: settings.lateChangeHours, feeCents: feeCents(catalog, 'late_cancel') });
+    const fee = raw.waiveFee ? 0 : late.feeCents;
+    const after = await updateRecord(s, appointmentEntity, id, { status: 'cancelled', lockedAt: new Date() });
+    let orderCancelled = false;
+    if (before.orderId) {
+      const order = await findOrder(s, before.orderId);
+      await addLateFee(s, order, before, 'late_cancel', fee);
+      const others = await s.db.select({ status: brssAppointments.status }).from(brssAppointments).where(and(s.where(brssAppointments), eq(brssAppointments.orderId, order.id), ne(brssAppointments.id, id)));
+      const anyLive = others.some((o) => !isClosedStatus(o.status));
+      const anyCompleted = others.some((o) => o.status === 'completed');
+      if (!anyLive && !anyCompleted && order.status === 'open' && fee === 0) {
+        await updateRecord(s, orderEntity, order.id, { status: 'cancelled' });
+        orderCancelled = true;
+      }
+      await deliver(s, { channel: 'email', to: after.contactEmail, orderId: order.id, appointmentId: id, ...templates.appointmentCancelled(after, order.orderNumber, fee) });
     }
-    return ranges.length;
+    return { appointment: after, late: late.late, feeCents: fee, orderCancelled };
   });
 }
 
-/** R-SCH-059: unavailability that has not ended yet, soonest first. */
-export async function listBlocks(ctx: BusinessContext) {
-  return withScope(ctx, CORE.schedulingRead, async (s) => {
-    const blocks = await s.db
-      .select()
-      .from(unavailability)
-      .where(and(s.where(unavailability), gte(unavailability.endsAt, new Date())))
-      .orderBy(asc(unavailability.startsAt))
-      .limit(200);
-    const limits =
-      blocks.length > 0
-        ? await s.db
-            .select({
-              unavailabilityId: brssBlockBuildings.unavailabilityId,
-              buildingName: brssBuildings.name,
-            })
-            .from(brssBlockBuildings)
-            .innerJoin(brssBuildings, eq(brssBuildings.id, brssBlockBuildings.buildingId))
-            .where(
-              and(
-                s.where(brssBlockBuildings),
-                inArray(
-                  brssBlockBuildings.unavailabilityId,
-                  blocks.map((b) => b.id),
-                ),
-              ),
-            )
-        : [];
-    return blocks.map((block) => ({
-      ...block,
-      buildings: limits.filter((l) => l.unavailabilityId === block.id).map((l) => l.buildingName),
-    }));
+/** No-show (crew or manager): the visit is closed and the $65 fee (plus tax) goes on the order, unpaid. */
+export async function markNoShowInScope(s: Scope, appointment: Appointment, waiveFee = false): Promise<{ feeCents: number }> {
+  if (isClosedStatus(appointment.status)) throw new ValidationError(`This visit is closed (${appointment.status.replace('_', ' ')}). To change anything on it, contact a manager.`);
+  if (appointment.type === 'supplies') throw new ValidationError('A supplies drop-off cannot be a no-show.');
+  const catalog = await loadCatalog(s);
+  const fee = waiveFee && isManager(s.ctx) ? 0 : feeCents(catalog, 'no_show');
+  const after = await updateRecord(s, appointmentEntity, appointment.id, { status: 'no_show', lockedAt: new Date() });
+  if (appointment.orderId) {
+    const order = await findOrder(s, appointment.orderId);
+    await addLateFee(s, order, appointment, 'no_show', fee);
+    await deliver(s, { channel: 'email', to: after.contactEmail, orderId: order.id, appointmentId: appointment.id, ...templates.noShow(after, order.orderNumber, fee) });
+  }
+  return { feeCents: fee };
+}
+
+export function markNoShow(ctx: BusinessContext, id: string, waiveFee: boolean) {
+  return withScope(ctx, P.appointmentsManage, async (s) => markNoShowInScope(s, await findAppointment(s, id), waiveFee));
+}
+
+// ---- blocked dates and trucks ----------------------------------------------------------------
+
+export function listBlockedDates(ctx: BusinessContext, from: string) {
+  return withScope(ctx, P.ordersRead, (s) => s.db.select().from(brssBlockedDates).where(and(s.where(brssBlockedDates), gte(brssBlockedDates.endDate, from))).orderBy(asc(brssBlockedDates.startDate)).limit(500));
+}
+
+export function addBlockedDate(ctx: BusinessContext, raw: { startDate?: string; endDate?: string; windows?: string[]; buildings?: string[]; reason?: string }) {
+  return withScope(ctx, P.appointmentsManage, async (s) => {
+    const startDate = optionalDay(raw.startDate, 'The first day');
+    if (!startDate) throw new ValidationError('Choose the day to block.');
+    const endDate = optionalDay(raw.endDate, 'The last day') ?? startDate;
+    if (endDate < startDate) throw new ValidationError('The last day cannot be before the first.');
+    const windows = (raw.windows ?? []).filter((w) => (TIME_WINDOWS as readonly string[]).includes(w));
+    const buildings = (raw.buildings ?? []).filter((b) => ALL_BUILDINGS.includes(b));
+    const allDay = windows.length === 0 || windows.length === TIME_WINDOWS.length;
+    return createRecord(s, blockedDateEntity, { startDate, endDate, allDay, windows: allDay ? [] : windows, buildings, reason: blankToNull(raw.reason, 200) });
   });
 }
 
-/** Lifts an unavailability (archived, so it can be restored from the Data tab). */
-export async function removeBlock(ctx: BusinessContext, id: string) {
-  return withScope(ctx, CORE.schedulingWrite, async (s) => {
-    if (!isUuid(id)) throw new NotFoundError();
-    const limits = await s.db
-      .select({ id: brssBlockBuildings.id })
-      .from(brssBlockBuildings)
-      .where(and(s.where(brssBlockBuildings), eq(brssBlockBuildings.unavailabilityId, id)));
-    for (const limit of limits) await archiveRecord(s, blockBuildingEntity, limit.id);
-    await archiveRecord(s, unavailabilityEntity, id);
+export function removeBlockedDate(ctx: BusinessContext, id: string) {
+  return withScope(ctx, P.appointmentsManage, (s) => archiveRecord(s, blockedDateEntity, id));
+}
+
+export function listTrucks(ctx: BusinessContext) {
+  return withScope(ctx, P.crewUse, (s) => s.db.select().from(brssTrucks).where(s.where(brssTrucks)).orderBy(asc(brssTrucks.name)));
+}
+
+export function saveTruck(ctx: BusinessContext, id: string | null, raw: { name?: string; crew?: string; isActive?: boolean }) {
+  return withScope(ctx, P.appointmentsManage, async (s) => {
+    const name = blankToNull(raw.name, 80);
+    if (!name) throw new ValidationError('Enter the truck name.');
+    const values = { name, crew: blankToNull(raw.crew, 200), isActive: raw.isActive !== false };
+    return id ? updateRecord(s, truckEntity, id, values) : createRecord(s, truckEntity, values);
   });
-}
-
-// ---------------------------------------------------------------- trucks and crews
-
-/** R-SCH-089: a truck has a name and a crew. It has no capacity, region or schedule of its own. */
-export async function listTrucks(ctx: BusinessContext) {
-  return withScope(ctx, CORE.schedulingRead, async (s) => {
-    const trucks = await s.db
-      .select()
-      .from(resources)
-      .where(and(s.where(resources), eq(resources.kind, 'truck')))
-      .orderBy(asc(resources.name));
-    const crew = await s.db
-      .select()
-      .from(brssTruckCrew)
-      .where(s.where(brssTruckCrew))
-      .orderBy(asc(brssTruckCrew.name));
-    return trucks.map((truck) => ({
-      ...truck,
-      crew: crew.filter((member) => member.truckId === truck.id),
-    }));
-  });
-}
-
-export async function createTruck(ctx: BusinessContext, raw: unknown) {
-  const { name } = parse(z.object({ name: requiredText('a name', 80) }), raw);
-  return withScope(ctx, CORE.schedulingWrite, (s) =>
-    createRecord(s, resourceEntity, { kind: 'truck', name }),
-  );
-}
-
-export async function setTruckActive(ctx: BusinessContext, id: string, isActive: boolean) {
-  return withScope(ctx, CORE.schedulingWrite, async (s) => {
-    const [truck] = isUuid(id)
-      ? await s.db
-          .select({ id: resources.id })
-          .from(resources)
-          .where(and(s.where(resources), eq(resources.id, id), eq(resources.kind, 'truck')))
-          .limit(1)
-      : [];
-    if (!truck) throw new NotFoundError();
-    return updateRecord(s, resourceEntity, id, { isActive });
-  });
-}
-
-/** Adds someone, by name, to a truck's usual crew. */
-export async function addCrewMember(ctx: BusinessContext, truckId: string, raw: unknown) {
-  const { name } = parse(z.object({ name: requiredText('a name', 120) }), raw);
-  return withScope(ctx, CORE.schedulingWrite, async (s) => {
-    await assertTruck(s, truckId);
-    return createRecord(s, truckCrewEntity, { truckId, name });
-  });
-}
-
-export async function removeCrewMember(ctx: BusinessContext, crewId: string) {
-  return withScope(ctx, CORE.schedulingWrite, (s) => archiveRecord(s, truckCrewEntity, crewId));
 }

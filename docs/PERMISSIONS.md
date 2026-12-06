@@ -118,14 +118,20 @@ tech, executive and business admin and 🔑 for staff; a `write` permission is t
 
 | Action | Key | Type | Super admin | Tech team | Executive | Business admin | Business staff |
 |---|---|---|:-:|:-:|:-:|:-:|:-:|
-| See orders *(on by default for new staff)* | `brss.orders.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
-| Process orders: create and change orders, take in articles, add charges, change order status | `brss.orders.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
-| Give a discount above the staff limit | `brss.orders.discount_any` | write | ✅ | ✅ | — | ✅ | 🔑 |
-| See articles (boxes and items) *(on by default for new staff)* | `brss.articles.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
-| Change an article's details, status and warehouse location *(on by default for new staff)* | `brss.articles.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
-| Book an appointment at a blocked time or at short notice | `brss.appointments.override` | write | ✅ | ✅ | — | ✅ | 🔑 |
-| See prices, storage terms, zones, buildings and warehouses *(on by default for new staff)* | `brss.catalog.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
-| Change prices, storage terms, zones, buildings and warehouses | `brss.catalog.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Crew: see the day's visits and process pickups and deliveries *(on by default for new staff)* | `brss.crew.use` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See items and where they are stored *(on by default for new staff)* | `brss.items.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Add items and set their warehouse location *(on by default for new staff)* | `brss.items.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See every order, appointment and customer (manager pages) | `brss.orders.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Create and edit orders and their charges | `brss.orders.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Book, move, cancel and confirm appointments; blocked dates | `brss.appointments.manage` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Add and edit customers | `brss.customers.manage` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See payments and balances on every order | `brss.payments.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Record payments and refunds from the office | `brss.payments.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Campus move requests and the issue log | `brss.moves.manage` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See reports | `brss.reports.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Download lists and reports as spreadsheets | `brss.exports` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Change the price list, shipping zones and rates | `brss.catalog.manage` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Change BRSS settings: tax, fees, peak dates, switches | `brss.settings.manage` | write | ✅ | ✅ | — | ✅ | 🔑 |
 
 ## Rules that are not a single cell
 

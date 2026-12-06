@@ -1,572 +1,566 @@
 /**
- * Orders: the dashboard list, one order with everything attached to it, creating and
- * changing an order, and moving it through its statuses.
+ * Orders: creating and editing them, their charges (order lines), totals and payment records.
+ *
+ * Functions that take a Scope (`s`) are building blocks used inside one transaction by the
+ * manager actions here and by the crew flow (crew.ts). Functions that take the context check
+ * the manager permission themselves.
  */
-import { and, asc, desc, eq, gte, ilike, inArray, lt, ne, or, sql, type SQL } from 'drizzle-orm';
-import { z } from 'zod';
-import { appointments, customers, payments, refunds, resources } from '@/core/db/schema/tenant';
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { takeLock } from '@/core/db/lock';
 import { withScope, type Scope } from '@/core/db/scope';
+import { customers } from '@/core/db/schema/tenant';
 import { NotFoundError, ValidationError } from '@/core/errors';
-import { isUuid } from '@/core/ids';
-import { can } from '@/core/rbac/permissions';
-import { appointmentEntity, customerEntity, customerName } from '@/core/records/core-entities';
-import { nextRecordNumber } from '@/core/records/numbering';
-import { createRecord, listRecords, updateRecord } from '@/core/records/records';
+import { customerEntity } from '@/core/records/core-entities';
+import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
-import { articleEntity, orderEntity } from '../entities';
-import { CORE, P } from '../permissions';
+import { ORDER_STATUSES, ORDER_TYPES, ORDER_WAREHOUSES, PAYMENT_METHODS } from '../constants';
+import { articleEntity, appointmentEntity, customerProfileEntity, orderEntity, orderItemEntity, paymentEntity } from '../entities';
+import { P } from '../permissions';
 import {
-  ORDER_SERVICES,
-  ORDER_STATUSES,
-  canCancelOrder,
-  findZone,
-  isDateText,
-  localTime,
-  storageExpirationDate,
-  subtotalCents,
+  amountDescription,
+  computeAmounts,
+  insurancePriceCents,
+  lineTotalCents,
+  maxExtraCoverCents,
+  roundCents,
+  storageExpiration,
+  suppliesOrder,
+  type Amounts,
 } from '../rules';
 import {
   brssAppointments,
   brssArticles,
-  brssBuildings,
+  brssCustomerProfiles,
   brssOrderArticles,
   brssOrderItems,
   brssOrders,
-  brssProducts,
-  brssRegions,
-  brssWarehouses,
-  brssZipZones,
-  type OrderService,
+  brssPayments,
+  type LineKind,
   type OrderStatus,
+  type OrderType,
 } from '../schema';
-import { recalculateCharges } from './charges';
-import { optionalId, optionalText, parse, requiredText } from './input';
+import { feeCents, loadCatalog, zoneOf, type Catalog } from './catalog';
+import { PAGE_SIZE, blankToNull, dollarsToCents, isManager, isUuid, likePattern, oneOf, optionalDay, optionalInt, optionalOneOf, today } from './common';
+import { deliver, templates } from './outbox';
+import { loadSettings } from './settings';
 
-export const ORDERS_PAGE_SIZE = 25;
+export type Order = typeof brssOrders.$inferSelect;
+export type OrderLine = typeof brssOrderItems.$inferSelect;
+export type Payment = typeof brssPayments.$inferSelect;
 
-/** The order in which one article's charges are listed. */
-const CHARGE_ORDER: string[] = [
-  'storage',
-  'ship_to_home',
-  'ship_to_cornell_fee',
-  'ship_to_cornell',
-  'insurance',
-];
+// ---- reading ---------------------------------------------------------------------------------
 
-// ---------------------------------------------------------------- the dashboard
-
-export type OrderFilters = {
-  /** "active" = open or activated (the default view). */
-  status?: OrderStatus | 'active' | 'all';
-  service?: OrderService;
-  campus?: 'on_campus' | 'off_campus' | 'counter';
-  regionId?: string;
-  /** Placed on or after / on or before this day (the business's time zone). */
-  from?: string;
-  to?: string;
-  q?: string;
-  page?: number;
-};
-
-function orderConditions(s: Scope, filters: OrderFilters): SQL | undefined {
-  const timeZone = s.ctx.business.timeZone;
-  const status = filters.status ?? 'active';
-  const term = filters.q?.trim();
-  const pattern = term ? `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
-  return and(
-    status === 'all'
-      ? undefined
-      : status === 'active'
-        ? inArray(brssOrders.status, ['open', 'activated'])
-        : eq(brssOrders.status, status),
-    filters.service ? sql`${filters.service} = any(${brssOrders.services})` : undefined,
-    filters.campus ? eq(brssOrders.campusCategory, filters.campus) : undefined,
-    // Region lives on appointments (R-SCH-194): an order matches if any of its appointments is there.
-    filters.regionId && isUuid(filters.regionId)
-      ? inArray(
-          brssOrders.id,
-          s.db
-            .select({ id: brssAppointments.orderId })
-            .from(brssAppointments)
-            .where(and(s.where(brssAppointments), eq(brssAppointments.regionId, filters.regionId))),
-        )
-      : undefined,
-    filters.from && isDateText(filters.from)
-      ? gte(brssOrders.createdAt, localTime(filters.from, 0, timeZone))
-      : undefined,
-    filters.to && isDateText(filters.to)
-      ? lt(brssOrders.createdAt, localTime(filters.to, 24, timeZone))
-      : undefined,
-    pattern
-      ? or(
-          ilike(brssOrders.orderNumber, pattern),
-          ilike(brssOrders.netId, pattern),
-          inArray(
-            brssOrders.customerId,
-            s.db
-              .select({ id: customers.id })
-              .from(customers)
-              .where(
-                and(
-                  s.where(customers, 'include'),
-                  or(
-                    ilike(sql`${customers.firstName} || ' ' || ${customers.lastName}`, pattern),
-                    ilike(customers.email, pattern),
-                  ),
-                ),
-              ),
-          ),
-        )
-      : undefined,
-  );
-}
-
-export type OrderListRow = {
-  id: string;
-  orderNumber: string;
-  status: OrderStatus;
-  services: OrderService[];
-  campusCategory: string | null;
-  customerName: string;
-  createdAt: Date;
-  articleCount: number;
-  totalCents: number;
-  unpaidCents: number;
-  storageExpires: string | null;
-  deliveryScheduled: boolean;
-  nextAppointment: { startsAt: Date; type: string; status: string } | null;
-};
-
-export async function listOrders(ctx: BusinessContext, filters: OrderFilters = {}) {
-  return withScope(ctx, P.ordersRead, async (s) => {
-    const page = Math.max(1, filters.page ?? 1);
-    const { rows: orders, total } = await listRecords(s, orderEntity, {
-      where: orderConditions(s, filters),
-      limit: ORDERS_PAGE_SIZE,
-      offset: (page - 1) * ORDERS_PAGE_SIZE,
-    });
-    const ids = orders.map((o) => o.id);
-    if (ids.length === 0) return { rows: [] as OrderListRow[], total, page };
-
-    const [people, articleCounts, items, visits] = await Promise.all([
-      s.db
-        .select()
-        .from(customers)
-        .where(
-          and(
-            s.where(customers, 'include'),
-            inArray(
-              customers.id,
-              orders.map((o) => o.customerId),
-            ),
-          ),
-        ),
-      s.db
-        .select({ orderId: brssOrderArticles.orderId, n: sql<number>`count(*)::int` })
-        .from(brssOrderArticles)
-        .where(and(s.where(brssOrderArticles), inArray(brssOrderArticles.orderId, ids)))
-        .groupBy(brssOrderArticles.orderId),
-      s.db
-        .select({
-          orderId: brssOrderItems.orderId,
-          status: brssOrderItems.status,
-          unitPriceCents: brssOrderItems.unitPriceCents,
-          quantity: brssOrderItems.quantity,
-        })
-        .from(brssOrderItems)
-        .where(and(s.where(brssOrderItems), inArray(brssOrderItems.orderId, ids))),
-      // Appointments need their own permission; without it the column stays empty.
-      can(ctx, CORE.schedulingRead)
-        ? s.db
-            .select({
-              orderId: brssAppointments.orderId,
-              type: brssAppointments.type,
-              startsAt: appointments.startsAt,
-              status: appointments.status,
-            })
-            .from(brssAppointments)
-            .innerJoin(appointments, eq(appointments.id, brssAppointments.appointmentId))
-            .where(
-              and(
-                s.where(brssAppointments),
-                s.where(appointments),
-                inArray(brssAppointments.orderId, ids),
-                ne(appointments.status, 'canceled'),
-              ),
-            )
-            .orderBy(asc(appointments.startsAt))
-        : [],
-    ]);
-
-    const showNames = can(ctx, CORE.customersRead);
-    const now = new Date();
-    const rows: OrderListRow[] = orders.map((order) => {
-      const lines = items.filter((i) => i.orderId === order.id);
-      const own = visits.filter((v) => v.orderId === order.id);
-      const person = people.find((c) => c.id === order.customerId);
-      return {
-        id: order.id,
-        orderNumber: order.orderNumber,
-        status: order.status,
-        services: order.services,
-        campusCategory: order.campusCategory,
-        customerName: showNames && person ? customerName(person) : '—',
-        createdAt: order.createdAt,
-        articleCount: articleCounts.find((a) => a.orderId === order.id)?.n ?? 0,
-        totalCents: subtotalCents(lines),
-        unpaidCents: subtotalCents(lines.filter((l) => l.status === 'new')),
-        storageExpires: storageExpirationDate(order.storageEffectiveDate, order.storageTermMonths),
-        deliveryScheduled: own.some((v) => v.type === 'delivery'),
-        nextAppointment:
-          own.find((v) => v.startsAt >= now && v.status !== 'completed') ?? own.at(-1) ?? null,
-      };
-    });
-    return { rows, total, page };
-  });
-}
-
-/** The numbers above the dashboard table. */
-export async function orderCounts(ctx: BusinessContext) {
-  return withScope(ctx, P.ordersRead, async (s) => {
-    const byStatus = await s.db
-      .select({ status: brssOrders.status, n: sql<number>`count(*)::int` })
-      .from(brssOrders)
-      .where(s.where(brssOrders))
-      .groupBy(brssOrders.status);
-    const [unpaid] = await s.db
-      .select({
-        cents: sql<number>`coalesce(sum(${brssOrderItems.unitPriceCents} * ${brssOrderItems.quantity}), 0)::int`,
-      })
-      .from(brssOrderItems)
-      .innerJoin(brssOrders, eq(brssOrders.id, brssOrderItems.orderId))
-      .where(
-        and(
-          s.where(brssOrderItems),
-          s.where(brssOrders),
-          eq(brssOrderItems.status, 'new'),
-          inArray(brssOrders.status, ['open', 'activated']),
-        ),
-      );
-    const count = (status: OrderStatus) => byStatus.find((r) => r.status === status)?.n ?? 0;
-    return {
-      open: count('open'),
-      activated: count('activated'),
-      closed: count('closed'),
-      cancelled: count('cancelled'),
-      unpaidCents: Number(unpaid?.cents ?? 0),
-    };
-  });
-}
-
-// ---------------------------------------------------------------- one order
-
-async function findOrder(s: Scope, id: string) {
+export async function findOrder(s: Scope, id: string): Promise<Order> {
   if (!isUuid(id)) throw new NotFoundError();
-  const [order] = await s.db
-    .select()
-    .from(brssOrders)
-    .where(and(s.where(brssOrders), eq(brssOrders.id, id)))
-    .limit(1);
+  const [order] = await s.db.select().from(brssOrders).where(and(s.where(brssOrders), eq(brssOrders.id, id))).limit(1);
   if (!order) throw new NotFoundError();
   return order;
 }
 
-/**
- * One order with everything on its page. Each part needs its own permission; a part the
- * person may not see comes back as null and the page says so.
- */
-export async function getOrder(ctx: BusinessContext, id: string) {
+export function activeLines(s: Scope, orderId: string): Promise<OrderLine[]> {
+  return s.db.select().from(brssOrderItems).where(and(s.where(brssOrderItems), eq(brssOrderItems.orderId, orderId))).orderBy(asc(brssOrderItems.createdAt), asc(brssOrderItems.id));
+}
+
+export type OrderFilters = { q?: string; status?: string; type?: string; unpaid?: boolean; tests?: boolean; stored?: boolean; page?: number; limit?: number };
+
+function orderConditions(s: Scope, f: OrderFilters): SQL | undefined {
+  const conditions: (SQL | undefined)[] = [s.where(brssOrders)];
+  if (!f.tests) conditions.push(eq(brssOrders.isTest, false));
+  if (f.status && (ORDER_STATUSES as string[]).includes(f.status)) conditions.push(eq(brssOrders.status, f.status as OrderStatus));
+  if (f.type && (ORDER_TYPES as string[]).includes(f.type)) conditions.push(sql`${brssOrders.types} @> ${JSON.stringify([f.type])}::jsonb`);
+  if (f.unpaid) conditions.push(sql`${brssOrders.unpaidItems} > 0`, sql`${brssOrders.status} <> 'cancelled'`);
+  if (f.stored) conditions.push(sql`${brssOrders.types} @> '["storage"]'::jsonb`, isNull(brssOrders.deliveredOn), isNull(brssOrders.itemsDiscardedOn), inArray(brssOrders.status, ['open', 'activated']), sql`${brssOrders.storageEffectiveDate} is not null`);
+  const term = f.q?.trim();
+  if (term) {
+    const pattern = likePattern(term);
+    const digits = term.replace(/\D/g, '');
+    conditions.push(
+      or(
+        ilike(brssOrders.orderNumber, pattern),
+        ilike(brssOrders.netId, pattern),
+        ilike(brssOrders.currentBuilding, pattern),
+        ilike(sql`${customers.firstName} || ' ' || ${customers.lastName}`, pattern),
+        ilike(customers.email, pattern),
+        digits.length >= 4 ? ilike(sql`regexp_replace(coalesce(${customers.phone}, ''), '\\D', '', 'g')`, `%${digits}%`) : undefined,
+        sql`exists (select 1 from ${brssAppointments} a where a.order_id = ${brssOrders.id} and a.archived_at is null and (a.building ilike ${pattern} or a.contact_name ilike ${pattern}))`,
+      ),
+    );
+  }
+  return and(...conditions);
+}
+
+export function listOrders(ctx: BusinessContext, f: OrderFilters) {
+  return withScope(ctx, P.ordersRead, (s) => queryOrders(s, f));
+}
+
+export async function queryOrders(s: Scope, f: OrderFilters) {
+  const where = orderConditions(s, f);
+  const limit = f.limit ?? PAGE_SIZE;
+  const rows = await s.db
+    .select({ order: brssOrders, firstName: customers.firstName, lastName: customers.lastName, email: customers.email, phone: customers.phone })
+    .from(brssOrders)
+    .leftJoin(customers, eq(customers.id, brssOrders.customerId))
+    .where(where)
+    .orderBy(desc(brssOrders.orderDate), desc(brssOrders.orderNumber))
+    .limit(limit)
+    .offset(((f.page ?? 1) - 1) * limit);
+  const [count] = await s.db.select({ n: sql<number>`count(*)::int` }).from(brssOrders).leftJoin(customers, eq(customers.id, brssOrders.customerId)).where(where);
+  return { rows, total: count?.n ?? 0 };
+}
+
+export function getOrderDetail(ctx: BusinessContext, id: string) {
   return withScope(ctx, P.ordersRead, async (s) => {
     const order = await findOrder(s, id);
-
-    const [customer] = can(ctx, CORE.customersRead)
-      ? await s.db
-          .select()
-          .from(customers)
-          .where(and(s.where(customers, 'include'), eq(customers.id, order.customerId)))
-          .limit(1)
-      : [];
-
-    // Charges in a steady order: article by article (in article-number order), each article's
-    // charges in the order of CHARGE_ORDER, then the charges added by hand, oldest first.
-    const items = await s.db
-      .select({ item: brssOrderItems, articleNumber: brssArticles.articleNumber })
-      .from(brssOrderItems)
-      .leftJoin(brssArticles, eq(brssArticles.id, brssOrderItems.articleId))
-      .where(and(s.where(brssOrderItems), eq(brssOrderItems.orderId, id)))
-      .orderBy(asc(brssOrderItems.createdAt), asc(brssOrderItems.id))
-      .then((rows) =>
-        rows
-          .sort(
-            (a, b) =>
-              (a.articleNumber ?? '~').localeCompare(b.articleNumber ?? '~') ||
-              CHARGE_ORDER.indexOf(a.item.rule ?? '') - CHARGE_ORDER.indexOf(b.item.rule ?? ''),
-          )
-          .map((row) => row.item),
-      );
-
-    const articles = can(ctx, P.articlesRead)
-      ? await s.db
-          .select({
-            linkId: brssOrderArticles.id,
-            cornellShippingAccount: brssOrderArticles.cornellShippingAccount,
-            receivedFromZip: brssOrderArticles.receivedFromZip,
-            article: brssArticles,
-            productName: brssProducts.name,
-            warehouseName: brssWarehouses.name,
-          })
-          .from(brssOrderArticles)
-          .innerJoin(brssArticles, eq(brssArticles.id, brssOrderArticles.articleId))
-          .leftJoin(brssProducts, eq(brssProducts.id, brssArticles.productId))
-          .leftJoin(brssWarehouses, eq(brssWarehouses.id, brssArticles.warehouseId))
-          .where(and(s.where(brssOrderArticles), eq(brssOrderArticles.orderId, id)))
-          .orderBy(asc(brssArticles.articleNumber))
-      : null;
-
-    const paid = can(ctx, CORE.paymentsRead)
-      ? await s.db
-          .select()
-          .from(payments)
-          .where(
-            and(
-              s.where(payments),
-              eq(payments.subjectType, orderEntity.key),
-              eq(payments.subjectId, id),
-            ),
-          )
-          .orderBy(desc(payments.createdAt))
-      : null;
-    const refunded =
-      paid && paid.length > 0
-        ? await s.db
-            .select()
-            .from(refunds)
-            .where(
-              and(
-                s.where(refunds),
-                inArray(
-                  refunds.paymentId,
-                  paid.map((p) => p.id),
-                ),
-              ),
-            )
-            .orderBy(desc(refunds.createdAt))
-        : [];
-
-    const visits = can(ctx, CORE.schedulingRead)
-      ? await s.db
-          .select({
-            appointment: appointments,
-            detail: brssAppointments,
-            truckName: resources.name,
-            regionName: brssRegions.name,
-            buildingName: brssBuildings.name,
-          })
-          .from(brssAppointments)
-          .innerJoin(appointments, eq(appointments.id, brssAppointments.appointmentId))
-          .leftJoin(resources, eq(resources.id, appointments.resourceId))
-          .leftJoin(brssRegions, eq(brssRegions.id, brssAppointments.regionId))
-          .leftJoin(brssBuildings, eq(brssBuildings.id, brssAppointments.buildingId))
-          .where(
-            and(s.where(brssAppointments), s.where(appointments), eq(brssAppointments.orderId, id)),
-          )
-          .orderBy(asc(appointments.startsAt))
-      : null;
-
-    return {
-      order,
-      customer: customer ?? null,
-      items,
-      articles,
-      payments: paid,
-      refunds: refunded,
-      appointments: visits,
-      storageExpires: storageExpirationDate(order.storageEffectiveDate, order.storageTermMonths),
-    };
+    const [customer] = order.customerId ? await s.db.select().from(customers).where(and(s.where(customers, 'include'), eq(customers.id, order.customerId))).limit(1) : [];
+    const [profile] = order.customerId ? await s.db.select().from(brssCustomerProfiles).where(and(s.where(brssCustomerProfiles), eq(brssCustomerProfiles.customerId, order.customerId))).limit(1) : [];
+    const lines = await activeLines(s, id);
+    const articles = await s.db
+      .select({ article: brssArticles, linkId: brssOrderArticles.id })
+      .from(brssOrderArticles)
+      .innerJoin(brssArticles, eq(brssArticles.id, brssOrderArticles.articleId))
+      .where(and(s.where(brssOrderArticles), eq(brssOrderArticles.orderId, id), isNull(brssArticles.archivedAt)))
+      .orderBy(asc(brssArticles.articleNumber));
+    const appointments = await s.db.select().from(brssAppointments).where(and(s.where(brssAppointments), eq(brssAppointments.orderId, id))).orderBy(asc(brssAppointments.day), asc(brssAppointments.createdAt));
+    const payments = await s.db.select().from(brssPayments).where(and(s.where(brssPayments), eq(brssPayments.orderId, id))).orderBy(asc(brssPayments.paidAt));
+    const settings = await loadSettings(s);
+    const catalog = await loadCatalog(s);
+    return { order, customer: customer ?? null, profile: profile ?? null, lines, articles, appointments, payments, settings, catalog, due: dueNow(lines, settings.taxPercent) };
   });
 }
 
-export type OrderDetail = Awaited<ReturnType<typeof getOrder>>;
-
-// ---------------------------------------------------------------- creating and changing
-
-const serviceKeys = ORDER_SERVICES.map((s) => s.key) as [OrderService, ...OrderService[]];
-
-const orderFields = z.object({
-  services: z.array(z.enum(serviceKeys)).min(1, 'Choose at least one service'),
-  storageTermMonths: z.coerce.number().int().min(1).max(99).nullish(),
-  netId: optionalText(100),
-  counter: z.boolean().default(false),
-  shipToName: optionalText(120),
-  shipToAddress1: optionalText(200),
-  shipToAddress2: optionalText(200),
-  shipToCity: optionalText(80),
-  shipToState: optionalText(40),
-  shipToZip: optionalText(10),
-  notes: optionalText(2000),
-});
-
-const newCustomer = z.object({
-  firstName: requiredText("the customer's first name", 80),
-  lastName: requiredText("the customer's last name", 80),
-  email: z.union([z.literal(''), z.string().trim().email('That email address is not valid')]),
-  phone: optionalText(40),
-});
-
-type OrderFields = z.infer<typeof orderFields>;
-
-/** What must be filled in for the services chosen. */
-function checkOrderFields(v: OrderFields): void {
-  const services = [...new Set(v.services)];
-  // R-ORD-010: one shipping direction per order.
-  if (services.includes('ship_to_home') && services.includes('ship_to_cornell'))
-    throw new ValidationError(
-      'An order ships to home or to Cornell, not both. Make a second order.',
-    );
-  // R-ORD-084, R-SCH-170: a storage order needs its term.
-  if (services.includes('storage') && !v.storageTermMonths)
-    throw new ValidationError('Choose a storage term.');
-  // R-SCH-169: a ship-to-home order needs the destination.
-  if (
-    services.includes('ship_to_home') &&
-    !(v.shipToName && v.shipToAddress1 && v.shipToCity && v.shipToState && v.shipToZip)
-  )
-    throw new ValidationError(
-      'A ship-to-home order needs who it is addressed to, the street address, city, state and zip.',
-    );
+/** What is still to pay: the unpaid lines plus tax (before any discount or tip chosen at payment). */
+export function dueNow(lines: Pick<OrderLine, 'status' | 'totalCents'>[], taxPercent: number): Amounts & { unpaidLines: number } {
+  const unpaid = lines.filter((line) => line.status !== 'paid');
+  const amounts = computeAmounts({ subtotalCents: unpaid.reduce((sum, line) => sum + line.totalCents, 0), taxPercent });
+  return { ...amounts, unpaidLines: unpaid.length };
 }
 
-/** R-ORD-009: the zone is looked up from the first three digits of the zip, every time the zip is saved. */
-async function zoneFor(s: Scope, zip: string | null): Promise<number | null> {
-  const zipZones = await s.db.select().from(brssZipZones).where(s.where(brssZipZones));
-  return findZone(zipZones, zip);
+// ---- totals ----------------------------------------------------------------------------------
+
+/**
+ * Brings the order's stored totals in step with its lines and payments, as Salesforce's
+ * formulas did: tax = (lines − discount) × tax rate; total = lines + tax + tip − discount.
+ */
+export async function recalcOrder(s: Scope, orderId: string): Promise<Order> {
+  const order = await findOrder(s, orderId);
+  const lines = await activeLines(s, orderId);
+  const settings = await loadSettings(s);
+  const subtotalCents = lines.reduce((sum, line) => sum + line.totalCents, 0);
+  const taxCents = roundCents(((subtotalCents - order.discountCents) * settings.taxPercent) / 100);
+  const payments = await s.db.select({ amountCents: brssPayments.amountCents, refundedCents: brssPayments.refundedCents, kind: brssPayments.kind }).from(brssPayments).where(and(s.where(brssPayments), eq(brssPayments.orderId, orderId)));
+  const paidCents = payments.filter((p) => p.kind === 'charge').reduce((sum, p) => sum + p.amountCents - p.refundedCents, 0);
+  return updateRecord(s, orderEntity, orderId, {
+    subtotalCents,
+    taxCents,
+    totalCents: subtotalCents + taxCents + order.tipCents - order.discountCents,
+    paidCents,
+    unpaidItems: lines.filter((line) => line.status !== 'paid').length,
+    storageExpirationDate: storageExpiration(order.storageEffectiveDate, order.storageTermMonths),
+  });
 }
 
-function orderValues(v: OrderFields, shipToZone: number | null) {
-  const storage = v.services.includes('storage');
+// ---- lines -----------------------------------------------------------------------------------
+
+export type NewLine = {
+  productId: string | null;
+  description: string;
+  unitPriceCents: number;
+  quantityHundredths?: number;
+  kind: LineKind;
+  automatic?: boolean;
+  articleId?: string | null;
+  appointmentId?: string | null;
+  serviceDate?: string | null;
+};
+
+export function addLine(s: Scope, orderId: string, line: NewLine): Promise<OrderLine> {
+  const quantityHundredths = line.quantityHundredths ?? 100;
+  return createRecord(s, orderItemEntity, {
+    orderId,
+    productId: line.productId,
+    description: line.description,
+    unitPriceCents: line.unitPriceCents,
+    quantityHundredths,
+    totalCents: lineTotalCents(line.unitPriceCents, quantityHundredths),
+    status: 'new',
+    kind: line.kind,
+    automatic: line.automatic ?? false,
+    articleId: line.articleId ?? null,
+    appointmentId: line.appointmentId ?? null,
+    serviceDate: line.serviceDate ?? today(),
+  });
+}
+
+export function assertOrderOpen(order: Order): void {
+  if (order.status === 'closed' || order.status === 'cancelled') throw new ValidationError(`Order ${order.orderNumber} is ${order.status}. Reopen it before changing its charges.`);
+}
+
+/** Products a person may add by hand: Misc and Supplies, never the ones the rules add. */
+export function manualProducts(catalog: Catalog) {
+  const automatic = new Set(['peak_fee', 'packing', 'packing_peak', 'insurance', 'supplies_delivery', 'tip']);
+  return catalog.products.filter((p) => p.isActive && (p.family === 'Misc' || p.family === 'Supplies' || p.family === 'Other' || p.family === 'Shipping') && !(p.role && automatic.has(p.role)));
+}
+
+/** A line added by hand (crew or manager): a product, with a price and quantity above zero. */
+export async function addManualLine(s: Scope, order: Order, raw: { productId?: string; description?: string; price?: string; quantity?: string }, appointmentId: string | null = null): Promise<OrderLine> {
+  assertOrderOpen(order);
+  const catalog = await loadCatalog(s);
+  const product = manualProducts(catalog).find((p) => p.id === raw.productId);
+  if (!product) throw new ValidationError('Choose a product or fee from the list.');
+  const unitPriceCents = dollarsToCents(raw.price, 'The price') ?? product.priceCents;
+  const quantity = raw.quantity?.trim() ? Number(raw.quantity) : 1;
+  if (!(unitPriceCents > 0) || !Number.isFinite(quantity) || !(quantity > 0) || quantity > 999) throw new ValidationError('The price and the quantity must both be above zero.');
+  const line = await addLine(s, order.id, {
+    productId: product.id,
+    description: blankToNull(raw.description, 250) ?? product.name,
+    unitPriceCents,
+    quantityHundredths: Math.round(quantity * 100),
+    kind: product.family === 'Supplies' ? 'supplies' : 'manual',
+    appointmentId,
+  });
+  await recalcOrder(s, order.id);
+  return line;
+}
+
+export async function findLine(s: Scope, orderId: string, lineId: string): Promise<OrderLine> {
+  if (!isUuid(lineId)) throw new NotFoundError();
+  const [line] = await s.db.select().from(brssOrderItems).where(and(s.where(brssOrderItems), eq(brssOrderItems.id, lineId), eq(brssOrderItems.orderId, orderId))).limit(1);
+  if (!line) throw new NotFoundError();
+  return line;
+}
+
+/** Takes an unpaid line off the order. Only a manager may remove the peak fee. */
+export async function removeLine(s: Scope, order: Order, lineId: string): Promise<void> {
+  assertOrderOpen(order);
+  const line = await findLine(s, order.id, lineId);
+  if (line.status === 'paid') throw new ValidationError('This charge is paid: it stays on the order. Record a refund on the payment instead.');
+  if (line.kind === 'peak_fee') {
+    if (!isManager(s.ctx)) throw new ValidationError('Only a manager can remove this fee.');
+    await updateRecord(s, orderEntity, order.id, { peakFeeWaived: true });
+  }
+  if (line.kind === 'packing') throw new ValidationError('To remove packing, answer "No" to the packing question.');
+  await archiveRecord(s, orderItemEntity, lineId);
+  await recalcOrder(s, order.id);
+}
+
+// ---- payments (records only) -----------------------------------------------------------------
+
+/** The payment already recorded with this one-time key, if any. */
+export async function findPaymentByKey(s: Scope, rawKey: string | null | undefined): Promise<Payment | null> {
+  const key = blankToNull(rawKey, 100);
+  if (!key) return null;
+  const [existing] = await s.db.select().from(brssPayments).where(and(s.where(brssPayments, 'include'), eq(brssPayments.idempotencyKey, key))).limit(1);
+  return existing ?? null;
+}
+
+export type PaymentInput = {
+  method: string;
+  reference?: string;
+  cardLast4?: string;
+  discount?: string;
+  tip?: string;
+  /** One payment per key: a retry or a double tap records nothing new. */
+  key?: string;
+  appointmentId?: string | null;
+};
+
+/**
+ * RECORDS a payment: marks the unpaid lines paid and saves how much was paid and how.
+ * No card is charged and no payment gateway is called; card processing comes in a later phase.
+ */
+export async function recordPaymentInScope(s: Scope, order: Order, input: PaymentInput): Promise<{ payment: Payment; amounts: Amounts; repeated: boolean }> {
+  const key = blankToNull(input.key, 100);
+  const existing = await findPaymentByKey(s, key);
+  if (existing) return { payment: existing, amounts: computeAmounts({ subtotalCents: existing.subtotalCents ?? 0, taxPercent: 0 }), repeated: true };
+  await takeLock(s, `brss-order:${order.id}`);
+  assertOrderOpen(order);
+  const settings = await loadSettings(s);
+  const method = oneOf(input.method, PAYMENT_METHODS, 'how it was paid');
+  const cardLast4 = blankToNull(input.cardLast4, 4);
+  if (cardLast4 && !/^\d{4}$/.test(cardLast4)) throw new ValidationError('Enter only the last four digits of the card. Never the full card number.');
+  const reference = blankToNull(input.reference, 120);
+  if (reference && /\d{12,}/.test(reference.replace(/[\s-]/g, ''))) throw new ValidationError('That looks like a full card number. Never save a card number: enter only the last four digits.');
+  const unpaid = (await activeLines(s, order.id)).filter((line) => line.status !== 'paid');
+  if (unpaid.length === 0) throw new ValidationError('Nothing is due on this order.');
+  const amounts = computeAmounts({
+    subtotalCents: unpaid.reduce((sum, line) => sum + line.totalCents, 0),
+    discountCents: dollarsToCents(input.discount, 'The discount') ?? 0,
+    maxDiscountPercent: isManager(s.ctx) ? 100 : settings.maxDiscountPercentStaff,
+    taxPercent: settings.taxPercent,
+    tipCents: dollarsToCents(input.tip, 'The tip') ?? 0,
+  });
+  const requestedDiscount = dollarsToCents(input.discount, 'The discount') ?? 0;
+  if (requestedDiscount > amounts.discountCents)
+    throw new ValidationError(isManager(s.ctx) ? 'The discount cannot be more than the charges.' : `The largest discount you can give is ${settings.maxDiscountPercentStaff}% ($${(amounts.discountCents / 100).toFixed(2)} on this visit). Ask a manager for more.`);
+  for (const line of unpaid) await updateRecord(s, orderItemEntity, line.id, { status: 'paid' });
+  await updateRecord(s, orderEntity, order.id, { discountCents: order.discountCents + amounts.discountCents, tipCents: order.tipCents + amounts.tipCents });
+  const payment = await createRecord(s, paymentEntity, {
+    orderId: order.id,
+    customerId: order.customerId,
+    appointmentId: input.appointmentId ?? null,
+    amountCents: amounts.totalCents,
+    kind: amounts.totalCents === 0 ? 'zero' : 'charge',
+    method,
+    reference,
+    cardLast4,
+    amountDescription: amountDescription(amounts),
+    subtotalCents: amounts.subtotalCents,
+    discountCents: amounts.discountCents,
+    taxCents: amounts.taxCents,
+    tipCents: amounts.tipCents,
+    idempotencyKey: key,
+  });
+  await recalcOrder(s, order.id);
+  if (settings.sendItemisedReceipts) {
+    const [customer] = order.customerId ? await s.db.select({ email: customers.email }).from(customers).where(and(s.where(customers, 'include'), eq(customers.id, order.customerId))).limit(1) : [];
+    await deliver(s, { channel: 'email', to: customer?.email ?? null, orderId: order.id, appointmentId: input.appointmentId ?? null, ...templates.receipt(order.orderNumber, unpaid, amountDescription(amounts), method) });
+  }
+  return { payment, amounts, repeated: false };
+}
+
+export function recordPayment(ctx: BusinessContext, orderId: string, input: PaymentInput) {
+  return withScope(ctx, P.paymentsWrite, async (s) => recordPaymentInScope(s, await findOrder(s, orderId), input));
+}
+
+/** Notes that money was sent back (by the office, outside this app). Nothing is refunded here. */
+export function recordRefund(ctx: BusinessContext, orderId: string, paymentId: string, raw: { amount?: string; notes?: string }) {
+  return withScope(ctx, P.paymentsWrite, async (s) => {
+    const [payment] = await s.db.select().from(brssPayments).where(and(s.where(brssPayments), eq(brssPayments.id, paymentId), eq(brssPayments.orderId, orderId))).limit(1);
+    if (!payment) throw new NotFoundError();
+    const amount = dollarsToCents(raw.amount, 'The refund');
+    if (!amount || amount <= 0) throw new ValidationError('Enter how much was refunded.');
+    if (payment.refundedCents + amount > payment.amountCents) throw new ValidationError('That is more than was paid on this payment.');
+    await updateRecord(s, paymentEntity, paymentId, { refundedCents: payment.refundedCents + amount, refundNotes: [payment.refundNotes, blankToNull(raw.notes, 500)].filter(Boolean).join('\n') || null });
+    await recalcOrder(s, orderId);
+  });
+}
+
+// ---- creating and editing --------------------------------------------------------------------
+
+/** New orders carry on from the last Salesforce order number (8 digits). */
+async function nextOrderNumber(s: Scope): Promise<string> {
+  await takeLock(s, 'number:brss.order');
+  const [row] = await s.db.select({ highest: sql<number>`coalesce(max(${brssOrders.orderNumber}::bigint), 0)` }).from(brssOrders).where(sql`${s.where(brssOrders, 'include')} and ${brssOrders.orderNumber} ~ '^[0-9]{1,12}$'`);
+  return String(Number(row?.highest ?? 0) + 1).padStart(8, '0');
+}
+
+export type CustomerInput = { customerId?: string; firstName?: string; lastName?: string; email?: string; phone?: string; netId?: string; classYear?: string; referrer?: string };
+
+/** The customer an order is for: an existing one, or a new one from the form. */
+export async function resolveCustomer(s: Scope, raw: CustomerInput): Promise<string> {
+  if (raw.customerId) {
+    if (!isUuid(raw.customerId)) throw new ValidationError('Choose the customer again.');
+    const [found] = await s.db.select({ id: customers.id }).from(customers).where(and(s.where(customers), eq(customers.id, raw.customerId))).limit(1);
+    if (!found) throw new ValidationError('That customer no longer exists.');
+    return found.id;
+  }
+  const firstName = blankToNull(raw.firstName, 80);
+  const lastName = blankToNull(raw.lastName, 80);
+  if (!firstName || !lastName) throw new ValidationError('Choose a customer, or enter the new customer\'s first and last name.');
+  const email = blankToNull(raw.email, 200)?.toLowerCase() ?? null;
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new ValidationError('That email address does not look right.');
+  if (email) {
+    const [same] = await s.db.select({ id: customers.id }).from(customers).where(and(s.where(customers), eq(sql`lower(${customers.email})`, email))).limit(1);
+    if (same) return same.id;
+  }
+  const customer = await createRecord(s, customerEntity, { kind: 'person', firstName, lastName, email, phone: blankToNull(raw.phone, 40) });
+  await createRecord(s, customerProfileEntity, { customerId: customer.id, netId: blankToNull(raw.netId, 40)?.toLowerCase() ?? null, classYear: blankToNull(raw.classYear, 10), referrer: blankToNull(raw.referrer, 60) });
+  return customer.id;
+}
+
+function parseTypes(raw: string[]): OrderType[] {
+  const types = ORDER_TYPES.filter((type) => raw.includes(type));
+  if (types.length === 0) throw new ValidationError('Choose what the order is for: Storage, Ship to Home, Ship to Cornell, Supplies or Packing.');
+  if (types.includes('supplies') && types.length > 1) throw new ValidationError('Supplies are their own order. Make a separate order for the rest.');
+  return types;
+}
+
+export type OrderInput = CustomerInput & {
+  types: string[];
+  storageTermMonths?: string;
+  shipHomeName?: string;
+  shipHomeAddress1?: string;
+  shipHomeAddress2?: string;
+  shipHomeCity?: string;
+  shipHomeState?: string;
+  shipHomeZip?: string;
+  shipHomePhone?: string;
+  shipHomeZone?: string;
+  insuranceExtra?: string;
+  isTest?: boolean;
+  counter?: boolean;
+  notes?: string;
+  /** Supplies orders: product id → quantity. */
+  supplies?: { productId: string; quantity: number }[];
+};
+
+async function shipHomeFields(s: Scope, raw: OrderInput, types: OrderType[], before?: Order) {
+  const zip = blankToNull(raw.shipHomeZip, 10);
+  if (zip && !/^\d{5}(-\d{4})?$/.test(zip)) throw new ValidationError('Enter the ship-home zip code as 5 digits (or ZIP+4).');
+  if (types.includes('ship_to_home') && !zip) throw new ValidationError('A Ship to Home order needs the zip code it ships to (the price depends on it).');
+  // A zone typed by a manager stays until the zip changes; otherwise it comes from the zip.
+  const typed = optionalInt(raw.shipHomeZone, 'The zone');
+  const zipChanged = before ? before.shipHomeZip !== zip : true;
+  let zone = typed ?? (zipChanged ? null : (before?.shipHomeZone ?? null));
+  if (zip && (zone == null || (zipChanged && typed == null))) zone = await zoneOf(s, zip);
+  if (!zip) zone = null;
   return {
-    services: [...new Set(v.services)],
-    storageTermMonths: storage ? (v.storageTermMonths ?? null) : null,
-    netId: v.netId,
-    shipToName: v.shipToName,
-    shipToAddress1: v.shipToAddress1,
-    shipToAddress2: v.shipToAddress2,
-    shipToCity: v.shipToCity,
-    shipToState: v.shipToState,
-    shipToZip: v.shipToZip,
-    shipToZone,
-    notes: v.notes,
+    shipHomeName: blankToNull(raw.shipHomeName, 120),
+    shipHomeAddress1: blankToNull(raw.shipHomeAddress1, 200),
+    shipHomeAddress2: blankToNull(raw.shipHomeAddress2, 200),
+    shipHomeCity: blankToNull(raw.shipHomeCity, 80),
+    shipHomeState: blankToNull(raw.shipHomeState, 40),
+    shipHomeZip: zip,
+    shipHomePhone: blankToNull(raw.shipHomePhone, 40),
+    shipHomeZone: zone,
   };
 }
 
-/**
- * Creates an order: status Open (R-ORD-005), for an existing customer or a new one
- * (R-ORD-004: an order always has a customer). Creating a customer needs customers.write.
- */
-export async function createOrder(ctx: BusinessContext, raw: Record<string, unknown>) {
-  const fields = parse(orderFields, raw);
-  checkOrderFields(fields);
-  const existingId = parse(optionalId, raw.customerId);
-  const person = existingId ? null : parse(newCustomer, raw);
+function termOf(raw: string | undefined, types: OrderType[]): number | null {
+  const term = optionalInt(raw, 'The storage term');
+  if (types.includes('storage') && !(term && term > 0 && term <= 48)) throw new ValidationError('A storage order needs its storage term in months (for example 4).');
+  return types.includes('storage') ? term : null;
+}
+
+async function insuranceExtraOf(s: Scope, raw: string | undefined): Promise<number> {
+  const settings = await loadSettings(s);
+  const extra = dollarsToCents(raw, 'Extra insurance') ?? 0;
+  const max = maxExtraCoverCents(settings);
+  if (extra % settings.insuranceStepCents !== 0 || extra > max) throw new ValidationError(`Extra insurance is sold in $${settings.insuranceStepCents / 100} steps, up to $${(max / 100).toLocaleString('en-US')} above the included $${settings.insuranceBaseCoverCents / 100} per item.`);
+  return extra;
+}
+
+/** Keeps the order's one insurance line in step with the cover chosen (charged once per order). */
+async function syncInsuranceLine(s: Scope, order: Order, extraCoverCents: number): Promise<void> {
+  const settings = await loadSettings(s);
+  const catalog = await loadCatalog(s);
+  const price = insurancePriceCents(extraCoverCents, settings);
+  const existing = (await activeLines(s, order.id)).filter((line) => line.kind === 'insurance');
+  const paid = existing.find((line) => line.status === 'paid');
+  if (paid) {
+    if (paid.totalCents !== price) throw new ValidationError('The insurance on this order is already paid, so its cover cannot be changed here. Add a manual line for any difference.');
+    return;
+  }
+  for (const line of existing) await archiveRecord(s, orderItemEntity, line.id);
+  if (price > 0) {
+    const cover = `$${((settings.insuranceBaseCoverCents + extraCoverCents) / 100).toLocaleString('en-US')}`;
+    await addLine(s, order.id, { productId: catalog.byRole.insurance?.id ?? null, description: `+$${(extraCoverCents / 100).toLocaleString('en-US')} cover: every item covered up to ${cover} (whole order)`, unitPriceCents: price, kind: 'insurance', automatic: true });
+  }
+}
+
+export function createOrder(ctx: BusinessContext, raw: OrderInput): Promise<Order> {
   return withScope(ctx, P.ordersWrite, async (s) => {
-    let customerId = existingId;
-    if (person) {
-      const created = await createRecord(s, customerEntity, {
-        kind: 'person',
-        firstName: person.firstName,
-        lastName: person.lastName,
-        email: person.email ? person.email.toLowerCase() : null,
-        phone: person.phone,
+    const types = parseTypes(raw.types);
+    const customerId = await resolveCustomer(s, raw);
+    const storageTermMonths = termOf(raw.storageTermMonths, types);
+    const extra = types.includes('supplies') ? 0 : await insuranceExtraOf(s, raw.insuranceExtra);
+    const [profile] = await s.db.select({ netId: brssCustomerProfiles.netId }).from(brssCustomerProfiles).where(and(s.where(brssCustomerProfiles), eq(brssCustomerProfiles.customerId, customerId))).limit(1);
+    const catalog = await loadCatalog(s);
+    const settings = await loadSettings(s);
+    // Supplies: the delivery fee is added once, and the order must reach the minimum.
+    let supplyLines: NewLine[] = [];
+    if (types.includes('supplies')) {
+      const chosen = (raw.supplies ?? []).flatMap((entry) => {
+        const product = catalog.products.find((p) => p.id === entry.productId && p.family === 'Supplies' && p.isActive && p.role !== 'supplies_delivery');
+        return product && entry.quantity > 0 ? [{ product, quantity: Math.floor(entry.quantity) }] : [];
       });
-      customerId = created.id;
+      const check = suppliesOrder({ lines: chosen.map((c) => ({ priceCents: c.product.priceCents, quantity: c.quantity })), deliveryFeeCents: feeCents(catalog, 'supplies_delivery'), minimumCents: settings.suppliesMinimumCents });
+      if (check.error) throw new ValidationError(check.error);
+      supplyLines = chosen.map((c) => ({ productId: c.product.id, description: c.product.name, unitPriceCents: c.product.priceCents, quantityHundredths: c.quantity * 100, kind: 'supplies' as const }));
+      const delivery = catalog.byRole.supplies_delivery;
+      if (delivery && delivery.priceCents > 0) supplyLines.push({ productId: delivery.id, description: delivery.name.replace(/^\*\s*/, ''), unitPriceCents: delivery.priceCents, kind: 'supplies_delivery', automatic: true });
     }
-    const [orderNumber] = await nextRecordNumber(s, orderEntity, brssOrders.orderNumber, 'O');
-    return createRecord(s, orderEntity, {
-      ...orderValues(fields, await zoneFor(s, fields.shipToZip)),
-      orderNumber,
-      customerId: customerId!,
+    const order = await createRecord(s, orderEntity, {
+      orderNumber: await nextOrderNumber(s),
+      customerId,
+      types,
       status: 'open',
-      // Q-SCH-40: "Counter" is only ever set by hand. Otherwise the first appointment decides.
-      campusCategory: fields.counter ? 'counter' : null,
+      orderDate: today(),
+      storageTermMonths,
+      insuranceExtraCoverCents: extra,
+      isTest: !!raw.isTest,
+      counter: !!raw.counter,
+      campusCategory: raw.counter ? 'Counter' : null,
+      netId: blankToNull(raw.netId, 40)?.toLowerCase() ?? profile?.netId ?? null,
+      notes: blankToNull(raw.notes, 2000),
+      ...(await shipHomeFields(s, raw, types)),
     });
+    for (const line of supplyLines) await addLine(s, order.id, line);
+    await syncInsuranceLine(s, order, extra);
+    return recalcOrder(s, order.id);
   });
 }
 
-/** Changes an order's details. Charges not yet paid are worked out again afterwards. */
-export async function updateOrder(ctx: BusinessContext, id: string, raw: unknown) {
-  const fields = parse(orderFields, raw);
-  checkOrderFields(fields);
+export type OrderEdit = OrderInput & { orderLocation?: string; warehouseNotes?: string; largeItems?: string; storageEffectiveDate?: string; deliveredOn?: string; itemsDiscardedOn?: string; prearrival?: boolean; currentBuilding?: string; currentRoom?: string; netId?: string };
+
+export function updateOrder(ctx: BusinessContext, id: string, raw: OrderEdit): Promise<Order> {
   return withScope(ctx, P.ordersWrite, async (s) => {
-    const current = await findOrder(s, id);
-    if (current.status === 'closed' || current.status === 'cancelled')
-      throw new ValidationError(`This order is ${current.status}. Reopen it before changing it.`);
-    const order = await updateRecord(s, orderEntity, id, {
-      ...orderValues(fields, await zoneFor(s, fields.shipToZip)),
-      // The campus category is only touched by the Counter tick box.
-      campusCategory: fields.counter
-        ? 'counter'
-        : current.campusCategory === 'counter'
-          ? null
-          : current.campusCategory,
+    const before = await findOrder(s, id);
+    const types = parseTypes(raw.types);
+    const storageTermMonths = termOf(raw.storageTermMonths, types);
+    const extra = types.includes('supplies') ? 0 : await insuranceExtraOf(s, raw.insuranceExtra);
+    const storageEffectiveDate = optionalDay(raw.storageEffectiveDate, 'The storage start date');
+    await updateRecord(s, orderEntity, id, {
+      types,
+      storageTermMonths,
+      storageEffectiveDate,
+      storageExpirationDate: storageExpiration(storageEffectiveDate, storageTermMonths),
+      insuranceExtraCoverCents: extra,
+      isTest: !!raw.isTest,
+      counter: !!raw.counter,
+      prearrival: !!raw.prearrival,
+      campusCategory: raw.counter ? 'Counter' : before.campusCategory === 'Counter' ? null : before.campusCategory,
+      orderLocation: blankToNull(raw.orderLocation, 50),
+      warehouseNotes: optionalOneOf(raw.warehouseNotes, ORDER_WAREHOUSES, 'a warehouse'),
+      largeItems: blankToNull(raw.largeItems, 250),
+      deliveredOn: optionalDay(raw.deliveredOn, 'The delivered date'),
+      itemsDiscardedOn: optionalDay(raw.itemsDiscardedOn, 'The discarded date'),
+      currentBuilding: blankToNull(raw.currentBuilding, 80),
+      currentRoom: blankToNull(raw.currentRoom, 20),
+      netId: blankToNull(raw.netId, 40)?.toLowerCase() ?? null,
+      notes: blankToNull(raw.notes, 2000),
+      ...(await shipHomeFields(s, raw, types, before)),
     });
-    const { problems } = await recalculateCharges(s, id);
-    return { order, problems };
+    if (extra !== before.insuranceExtraCoverCents) await syncInsuranceLine(s, before, extra);
+    return recalcOrder(s, id);
   });
 }
 
-const statusKeys = ORDER_STATUSES.map((s) => s.key) as [OrderStatus, ...OrderStatus[]];
+/** Where the whole order sits (crew and managers): warehouse and a free-text location. */
+export async function setOrderLocation(s: Scope, order: Order, raw: { warehouseNotes?: string; orderLocation?: string }): Promise<void> {
+  await updateRecord(s, orderEntity, order.id, { warehouseNotes: optionalOneOf(raw.warehouseNotes, ORDER_WAREHOUSES, 'a warehouse'), orderLocation: blankToNull(raw.orderLocation, 50) });
+}
 
 /**
- * Moves an order to another status. In Salesforce this was a hand edit of the Status field
- * (R-ORD-020, R-ORD-021: no code sets Activated or Closed), so any change is allowed, with
- * two rules attached:
- *  - Cancelled: only an Open order (R-ORD-018); its appointments are cancelled too (R-ORD-019).
- *    Nothing is refunded automatically.
- *  - Closed: every article on the order becomes Delivered (R-ORD-021, R-ORD-077).
+ * Open → Activated → Closed, or Cancelled. Closing marks the order's items Delivered (as the
+ * Salesforce flow did); cancelling cancels its open appointments (no fee).
  */
-export async function setOrderStatus(ctx: BusinessContext, id: string, raw: unknown) {
-  const status = parse(z.enum(statusKeys, { message: 'Choose a status' }), raw);
+export function setOrderStatus(ctx: BusinessContext, id: string, rawStatus: string): Promise<Order> {
   return withScope(ctx, P.ordersWrite, async (s) => {
-    const current = await findOrder(s, id);
-    if (current.status === status) return current;
-
-    if (status === 'cancelled') {
-      if (!canCancelOrder(current.status))
-        throw new ValidationError('Only an open order can be cancelled.');
-      const visits = await s.db
-        .select({ id: appointments.id, status: appointments.status })
-        .from(brssAppointments)
-        .innerJoin(appointments, eq(appointments.id, brssAppointments.appointmentId))
-        .where(
-          and(s.where(brssAppointments), s.where(appointments), eq(brssAppointments.orderId, id)),
-        );
-      for (const visit of visits) {
-        // A visit that already happened stays in the record as it was.
-        if (visit.status === 'completed' || visit.status === 'canceled') continue;
-        await updateRecord(s, appointmentEntity, visit.id, { status: 'canceled' });
-      }
-    }
-
+    const status = oneOf(rawStatus, ORDER_STATUSES, 'a status');
+    const order = await findOrder(s, id);
+    if (order.status === status) return order;
     if (status === 'closed') {
-      const linked = await s.db
-        .select({ id: brssArticles.id })
-        .from(brssOrderArticles)
-        .innerJoin(brssArticles, eq(brssArticles.id, brssOrderArticles.articleId))
-        .where(
-          and(s.where(brssOrderArticles), s.where(brssArticles), eq(brssOrderArticles.orderId, id)),
-        );
-      for (const article of linked)
-        await updateRecord(s, articleEntity, article.id, { status: 'delivered' });
+      const items = await s.db.select({ id: brssArticles.id, status: brssArticles.status }).from(brssOrderArticles).innerJoin(brssArticles, eq(brssArticles.id, brssOrderArticles.articleId)).where(and(s.where(brssOrderArticles), eq(brssOrderArticles.orderId, id), isNull(brssArticles.archivedAt)));
+      for (const item of items) if (item.status !== 'delivered' && item.status !== 'shipped') await updateRecord(s, articleEntity, item.id, { status: 'delivered' });
     }
-
+    if (status === 'cancelled') {
+      const open = await s.db.select({ id: brssAppointments.id }).from(brssAppointments).where(and(s.where(brssAppointments), eq(brssAppointments.orderId, id), inArray(brssAppointments.status, ['unconfirmed', 'confirmed', 'truck_en_route'])));
+      for (const visit of open) await updateRecord(s, appointmentEntity, visit.id, { status: 'cancelled', lockedAt: new Date() });
+    }
     return updateRecord(s, orderEntity, id, { status });
   });
 }
 
-/** Customers to choose from on the new-order form (newest first, optionally searched). */
-export async function findCustomers(ctx: BusinessContext, search?: string) {
-  return withScope(ctx, CORE.customersRead, async (s) => {
-    const { rows } = await listRecords(s, customerEntity, { search, limit: 200 });
-    return rows.map((row) => ({ id: row.id, name: customerName(row), email: row.email }));
-  });
+export function addOrderLine(ctx: BusinessContext, orderId: string, raw: { productId?: string; description?: string; price?: string; quantity?: string }) {
+  return withScope(ctx, P.ordersWrite, async (s) => addManualLine(s, await findOrder(s, orderId), raw));
+}
+
+export function removeOrderLine(ctx: BusinessContext, orderId: string, lineId: string) {
+  return withScope(ctx, P.ordersWrite, async (s) => removeLine(s, await findOrder(s, orderId), lineId));
+}
+
+/** Customer said "discard my items": stops reminders and charges; nothing else changes. */
+export function markDiscarded(ctx: BusinessContext, orderId: string) {
+  return withScope(ctx, P.ordersWrite, (s) => updateRecord(s, orderEntity, orderId, { itemsDiscardedOn: today() }));
 }

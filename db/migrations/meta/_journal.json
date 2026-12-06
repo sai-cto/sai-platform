@@ -225,6 +225,20 @@
       "when": 1796518493671,
       "tag": "0031_customer_short_links",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796525414993,
+      "tag": "0032_brss_erase_old_module",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796526225157,
+      "tag": "0033_brss_crm",
+      "breakpoints": true
     }
   ]
 }
