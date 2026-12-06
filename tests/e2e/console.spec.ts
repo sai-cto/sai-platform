@@ -356,11 +356,15 @@ test('keyboard: command palette and business shortcuts', async ({ page }) => {
   await expect(page).toHaveURL(/\/console\/hhmc\/live\/app/);
   await page.keyboard.press(']');
   await expect(page).toHaveURL(/\/console\/sare\/live\/app/);
-  await page.keyboard.press('g');
-  await page.keyboard.press('d');
-  await expect(page).toHaveURL(/\/console\/sare\/live\/data/);
   await page.keyboard.press('[');
   await expect(page).toHaveURL(/\/console\/hhmc\/live\/app/);
+  // "g" then a letter opens a console tab. The Cornellian keeps the console tabs (HHMC, BRSS and
+  // Real Estate run their admin inside the app, so they have none).
+  await page.goto('/console/corn/live/app');
+  await expect(page.locator('a[data-business-tab][data-shortcut="d"]')).toBeVisible();
+  await page.keyboard.press('g');
+  await page.keyboard.press('d');
+  await expect(page).toHaveURL(/\/console\/corn\/live\/data/);
 });
 
 test('works on a phone: the menu opens as a drawer and nothing scrolls sideways', async ({ page }) => {
