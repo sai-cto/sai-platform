@@ -31,6 +31,8 @@ permissions (`brss.crew.use`, `brss.items.read`, `brss.items.write`) are switche
 ## Run
 
 ```bash
+npx tsx scripts/brss-import/export.ts      # on the Mac: full read-only export with the sf CLI (brss-prod)
+sh scripts/aws/import-brss.sh             # load it into the website's database (snapshot first)
 npx tsx scripts/brss-import/index.ts      # import data/brss/sf-export (gitignored) into the local DB
 npx tsx scripts/brss-import/report.ts     # rewrite docs/brss/migration-report.md
 npx vitest run tests/integration/brss-rules.test.ts tests/integration/brss-services.test.ts

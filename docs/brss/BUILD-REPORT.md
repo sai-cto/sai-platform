@@ -126,11 +126,9 @@ Data was read from production through the read-only Salesforce connector and imp
 ## 5. What's left before cutover (in order)
 
 1. **Hosting on AWS.** Review and merge the PR. The push to `main` runs the checks and deploys, which applies migrations `0032`/`0033` (BRSS tables only) to RDS. Take an RDS snapshot first. Then give the BRSS managers and crew their console accounts.
-2. **Final data re-sync.** Run on your Mac, where the `sf` CLI is signed in to `brss-prod`, with Salesforce frozen for the cutover:
-   - Export with the Bulk API into `data/brss/sf-export/`, including names, emails, phones, addresses and card last 4.
-   - Run `npx tsx scripts/brss-import/index.ts`, then `report.ts`.
-   - Check the reconciliation and load the result into the hosted database.
-   - **Needed:** a cutover date and a way to run the importer against RDS. It refuses non-local databases today, by design.
+2. **Final data re-sync.** Two commands on your Mac, where the `sf` CLI is signed in to `brss-prod` and AWS is set up (`aws sso login --profile sai`):
+   - `npx tsx scripts/brss-import/export.ts`: a full read-only export into `data/brss/sf-export/` (gitignored). It includes names, emails, phones, addresses, NetIDs, notes, and card brand, last 4 and Stripe ids.
+   - `sh scripts/aws/import-brss.sh`: takes an RDS snapshot, then loads the export into the website's BRSS data with the guarded importer, and prints counts only. Re-run both at cutover with Salesforce frozen; re-runs update records and never duplicate them.
 3. **Authorize.net payments.** Replace the "record payment" path (`services/orders.ts`) with a gateway call, and add saved cards, refunds and the $1 authorization. **Needed:** Authorize.net API login and transaction key (stored in AWS Secrets Manager, not code), plus a sandbox account for testing.
 4. **Emails.** Swap `deliver()` in `services/outbox.ts` for a real sender. Eight message templates exist today (booked, confirmed, moved, cancelled, no-show, reminder, receipt, storage ending); the rest of Salesforce's 24 emails, the reminder schedule and editable wording come in this step. **Needed:** a sender domain or address for BRSS, and an email provider (SES is already on the AWS account). SMS needs a Twilio account.
 5. **Customer booking website.** Rebuild the public pages, booking wizard and My Orders on top of the services. **Needed:** content and design sign-off. It is the largest remaining piece; until then customers keep booking on Salesforce, which would make a clean cutover impossible.

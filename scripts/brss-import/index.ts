@@ -13,7 +13,9 @@
  * What it touches: rows of the BRSS business, live mode, in the brss_* tables, and that
  * business's own rows in the shared `customers` table (one per imported customer). Nothing
  * else: no other business, no test mode, no shared table. It never talks to Salesforce.
- * Refuses any database that is not on this machine. Prints counts only, never customer details.
+ * Refuses any database that is not on this machine, except the website's own with
+ *   --target pilot --confirm-host <host>   (reads .env.pilot; run by scripts/aws/import-brss.sh)
+ * Prints counts only, never customer details.
  *
  * Writes data/brss/import-failures.ndjson and data/brss/import-counts.json (git-ignored).
  * Then run  npx tsx scripts/brss-import/report.ts  for docs/brss/migration-report.md.
@@ -23,7 +25,7 @@ import path from 'node:path';
 import { and, eq, getTableColumns, getTableName, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { loadEnv, requireEnv } from '../lib/env';
-import { assertLocalDatabase, COUNTS_FILE, exportDir, FAILURES_FILE, stableId } from './lib';
+import { arg, assertLocalDatabase, COUNTS_FILE, exportDir, FAILURES_FILE, stableId } from './lib';
 import { mapExports, type Row, type TableKey } from './map';
 
 const BUSINESS = 'brss';
@@ -32,7 +34,15 @@ const BATCH = 500;
 
 async function main() {
   loadEnv();
-  assertLocalDatabase(requireEnv('DATABASE_URL'));
+  const target = arg('--target');
+  if (target && target !== 'pilot') throw new Error('Refusing: the only --target is "pilot" (the website\'s database).');
+  if (target === 'pilot') {
+    // The website's database: the shared guard checks the pilot mark, the host the person typed,
+    // an encrypted connection, sai_app with row-level security, and that migrations are this code's.
+    const { connectPilotDatabase } = await import('../lib/pilot-target');
+    const { label } = await connectPilotDatabase(arg('--confirm-host'));
+    console.log(`Target: the website's database (${label}). Take a database snapshot first (scripts/aws/import-brss.sh does).`);
+  } else assertLocalDatabase(requireEnv('DATABASE_URL'));
   const dir = exportDir();
   if (!fs.existsSync(path.join(dir, 'Order.ndjson'))) throw new Error(`Refusing: no Salesforce exports in ${dir} (expected Order.ndjson and the others).`);
   const dryRun = process.argv.includes('--dry-run');
