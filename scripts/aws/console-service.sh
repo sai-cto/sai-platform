@@ -17,6 +17,20 @@ ORIGINS="$SITE_URL${WEBSITE_INTAKE_ORIGINS_VERCEL:+,$WEBSITE_INTAKE_ORIGINS_VERC
 EXISTING=$(aws ecs describe-services --cluster default --services sai-console \
   --query 'services[?status==`ACTIVE`].serviceArn' --output text 2>/dev/null || true)
 APP_URL="${APP_URL:-}"
+# The console's own address (APP_URL, e.g. https://console.studentagencies.com): once it differs
+# from the ECS Express endpoint, people who open the endpoint are sent to it
+# (src/core/console-address.ts). The endpoint itself keeps serving /api/… for the health check,
+# the scheduler, webhooks and the website form.
+REDIRECT_FROM=""
+if [ -n "$EXISTING" ] && [ -n "$APP_URL" ]; then
+  ENDPOINT=$(aws ecs describe-express-gateway-service --service-arn "$EXISTING" \
+    --query 'service.activeConfigurations[0].ingressPaths[0].endpoint' --output text 2>/dev/null || true)
+  ENDPOINT_HOST=$(printf '%s' "$ENDPOINT" | sed -e 's#^https://##' -e 's#/.*##')
+  APP_HOST=$(printf '%s' "$APP_URL" | sed -e 's#^https://##' -e 's#/.*##')
+  if [ -n "$ENDPOINT_HOST" ] && [ "$ENDPOINT_HOST" != None ] && [ "$ENDPOINT_HOST" != "$APP_HOST" ]; then
+    REDIRECT_FROM="$ENDPOINT_HOST"
+  fi
+fi
 
 # Optional secrets: passed to the app only once they exist (scripts/aws/set-secret.sh).
 secret_arn() { aws secretsmanager describe-secret --secret-id "sai/console/$1" --query ARN --output text 2>/dev/null || true; }
@@ -29,7 +43,7 @@ HHMC_MAIL_SECRET=$(secret_arn hhmc-mail-client-secret)
 ANET_SB_LOGIN=$(secret_arn authorizenet-sandbox-api-login-id); ANET_SB_KEY=$(secret_arn authorizenet-sandbox-transaction-key); ANET_SB_SIG=$(secret_arn authorizenet-sandbox-signature-key)
 ANET_LV_LOGIN=$(secret_arn authorizenet-live-api-login-id); ANET_LV_KEY=$(secret_arn authorizenet-live-transaction-key); ANET_LV_SIG=$(secret_arn authorizenet-live-signature-key)
 
-CONTAINER=$(HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
+CONTAINER=$(HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
   DB_SECRET="$(out DatabaseOwnerSecretArn)" LINK_SECRET="$(out LinkSigningSecretArn)" CRON_SECRET_ARN="$(out CronSecretArn)" \
   MS_SECRET="$(out MicrosoftClientSecretArn)" LOG_GROUP="$(out LogGroupName)" node -e '
 const e = process.env;
@@ -47,6 +61,8 @@ const env = {
   DB_HOST: e.DB_HOST, DB_NAME: "sai", DB_USER: "sai_owner",
   FILE_STORAGE_BUCKET: e.BUCKET, PORT: "3000",
   ...(e.APP_URL ? { APP_URL: e.APP_URL } : {}),
+  // Old addresses that send people to APP_URL (the ECS endpoint, once the console has its own name).
+  ...(e.REDIRECT_FROM ? { CONSOLE_REDIRECT_FROM: e.REDIRECT_FROM } : {}),
   // The customer link address (pay.<website domain>) and where its bare address goes. Set only
   // once that address works (docs/aws.md): links in emails then use it.
   ...(e.CUSTOMER_LINK_URL ? { CUSTOMER_LINK_URL: e.CUSTOMER_LINK_URL } : {}),

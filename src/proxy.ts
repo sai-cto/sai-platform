@@ -1,5 +1,7 @@
 /**
- * Runs before every request. Two jobs:
+ * Runs before every request. Three jobs:
+ *   0. On an old console address (CONSOLE_REDIRECT_FROM, src/core/console-address.ts): people
+ *      are sent to the same page on the console's address (APP_URL).
  *   1. On the customer link address (CUSTOMER_LINK_URL, src/core/links/customer-host.ts): only
  *      customer link pages and their assets; the bare address goes to the business's website;
  *      everything else is "not found".
@@ -8,6 +10,7 @@
  *      development, tests): accessGateEnabled() is false there.
  */
 import { NextResponse, type NextRequest } from 'next/server';
+import { consoleAddressDecision } from '@/core/console-address';
 import { requestHost } from '@/core/demo/pilot';
 import { ACCESS_COOKIE, accessCookieValid, accessGateEnabled, bypassesAccessGate } from '@/core/demo/demo';
 import { CUSTOMER_HOST_ROBOTS, customerHostDecision, customerLinkHost } from '@/core/links/customer-host';
@@ -15,6 +18,8 @@ import { CUSTOMER_HOST_ROBOTS, customerHostDecision, customerLinkHost } from '@/
 export function proxy(request: NextRequest) {
   const host = requestHost(request);
   const pathname = request.nextUrl.pathname;
+  const moved = consoleAddressDecision({ host, method: request.method, pathname, search: request.nextUrl.search });
+  if (moved.action === 'redirect') return NextResponse.redirect(moved.location, 307);
   if (pathname === '/robots.txt' && host.toLowerCase() === customerLinkHost()) {
     return new NextResponse(CUSTOMER_HOST_ROBOTS, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   }

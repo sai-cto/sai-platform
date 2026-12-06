@@ -101,7 +101,49 @@ AWS: the site is already HTTPS (ECS Express's load balancer and certificate), an
 the app needs (`sw.js` never cached, the manifest's content type) come from `next.config.ts`
 and the manifest route, which the load balancer passes through unchanged. If a CDN (CloudFront)
 is ever put in front of the console, it must pass `Cache-Control` from the app through and not
-cache `/sw.js`, `/app.webmanifest`, `/offline.html` or any page.
+cache `/sw.js`, `/app.webmanifest`, `/offline.html` or any page. The console's own address
+(below) is such a CloudFront, set up that way: it caches nothing.
+
+## The console's address (console.studentagencies.com)
+
+The console's own address is `https://console.studentagencies.com`: CloudFront (stack resource
+`ConsoleDistribution`) with its certificate, in front of the **same** ECS service. Same app, same
+database, same deploys: a push to `main` updates it as before. CloudFront caches nothing
+(Managed-CachingDisabled), passes every method, header and cookie, and tells the console the
+visitor's address in `X-Forwarded-Host`. The domain's DNS stays at GoDaddy (Microsoft 365 email
+uses it); only two records are added there.
+
+The ECS Express endpoint (`https://sa-….ecs.us-east-1.on.aws`) keeps running underneath: it is
+CloudFront's origin, the stack's `ConsoleUrl` (the scheduler calls it) and what the deploy's
+health check calls. **Never set `ConsoleUrl` to the new address** (CloudFront would call itself).
+People who open the endpoint are sent to the same page on the new address
+(src/core/console-address.ts, set by `console-service.sh` once `APP_URL` differs from the
+endpoint): pages only (GET), never `/api/…` (health check, scheduler, webhooks, the website's
+quote form keep working there) and never the installed app's own files. The redirect is
+temporary (307): browsers don't remember it, and removing `APP_URL` from `.env.aws` and running
+`console-service.sh` undoes it.
+
+Setting it up, from a Mac signed in to AWS (`aws sso login --profile sai`), repeating one command
+until it says "Done" (each run says what to do next, then stops):
+
+```bash
+scripts/aws/console-domain.sh console.studentagencies.com
+```
+
+1. It requests the certificate and prints a CNAME (`_….console` → `_….acm-validations.aws`) to add
+   at GoDaddy (Domain > DNS > Add New Record). AWS issues the certificate 5–30 minutes later.
+2. It adds CloudFront to the stack and prints a second CNAME (`console` → `d….cloudfront.net`).
+3. Once `https://console.studentagencies.com` answers: it asks you to add
+   `https://console.studentagencies.com/api/auth/microsoft/callback` as a Redirect URI of the
+   console's app registration in Microsoft Entra (keep the old one), then sets
+   `APP_URL=https://console.studentagencies.com` in `.env.aws`, updates the service's settings
+   (same version) and checks the old address now sends people to the new one.
+
+After the switch: everyone signs in once on the new address (sign-in is per address). Links in new
+emails use the new address; links in old emails still work (they are sent on to it). An app
+installed from the old address still opens and lands on the new address, but as a page from
+another site (on a computer, with a thin address bar): install it again from the new address
+("Install app"), and remove the old one ("Reinstall app" in the old app shows how).
 
 ## The website's own domain (hiredhandsmoving.com)
 
