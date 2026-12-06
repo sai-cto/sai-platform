@@ -1,6 +1,7 @@
 /**
  * Light / dark mode (src/core/theme.ts): picked in the console sidebar or at the foot of the
- * sign-in page, kept on this device across pages and reloads. Light is the default.
+ * sign-in page, kept on this device across pages and reloads (a cookie the server reads, so the
+ * page is drawn in it from the start). Light is the default.
  */
 import { expect, test } from '@playwright/test';
 import { SEED, loginAs } from './helpers';
@@ -42,11 +43,14 @@ test('"Match device" follows the device setting', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/login');
   await page.getByTestId('theme-toggle').getByRole('radio', { name: 'Match device' }).click();
-  await expect(html(page)).toHaveAttribute('data-theme', 'dark');
+  await expect(html(page)).toHaveAttribute('data-theme', 'system');
+  // The page is dark while the device is dark, and light again when the device switches.
+  expect(await page.evaluate(lightness)).toBeLessThan(60);
   await page.emulateMedia({ colorScheme: 'light' });
-  await expect(html(page)).toHaveAttribute('data-theme', 'light');
+  expect(await page.evaluate(lightness)).toBeGreaterThan(200);
   await page.reload();
-  await expect(html(page)).toHaveAttribute('data-theme', 'light');
+  await expect(html(page)).toHaveAttribute('data-theme', 'system');
+  expect(await page.evaluate(lightness)).toBeGreaterThan(200);
 });
 
 test('printing is always light', async ({ page }) => {
@@ -55,4 +59,14 @@ test('printing is always light', async ({ page }) => {
   await page.emulateMedia({ media: 'print' });
   const bodyLightness = await page.evaluate(lightness);
   expect(bodyLightness).toBeGreaterThan(200);
+});
+
+test('a customer link page that does not work keeps the choice, with nothing about the console', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByTestId('theme-toggle').getByRole('radio', { name: 'Dark' }).click();
+  await page.goto('/e/not-a-link');
+  await expect(page.getByTestId('link-not-found')).toBeVisible();
+  await expect(html(page)).toHaveAttribute('data-theme', 'dark');
+  expect(await page.evaluate(lightness)).toBeLessThan(60);
+  await expect(page.getByText(/console|sign in/i)).toHaveCount(0);
 });

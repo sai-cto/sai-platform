@@ -1,11 +1,13 @@
 import type { Metadata, Viewport } from 'next';
+import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
+import { THEME_COOKIE, parseThemePreference, themeColorFor } from '@/core/theme';
 import { ROLE_LABELS } from '@/core/rbac/roles';
 import { listAccessibleBusinesses } from '@/core/tenancy/context';
 import { logoutAction } from '@/server/auth-actions';
 import { stopActingAsAction } from '@/server/acting-as-actions';
 import { requirePlatformContext } from '@/server/session';
-import { APPLE_TOUCH_ICON, APP_MANIFEST_PATH, APP_THEME_COLOR, buildVersion } from '@/server/pwa';
+import { APPLE_TOUCH_ICON, APP_MANIFEST_PATH, buildVersion } from '@/server/pwa';
 import { AppRuntime } from '../_components/pwa';
 import { Shell } from './_components/shell';
 import { platformLinks, topLinks } from './_lib/nav';
@@ -22,12 +24,11 @@ export const metadata: Metadata = {
 };
 
 /** Full-screen on iPhone: the page reaches under the notch and home bar; globals.css (--safe-*) keeps content clear of them. */
-export const viewport: Viewport = {
-  width: 'device-width',
-  initialScale: 1,
-  viewportFit: 'cover',
-  themeColor: APP_THEME_COLOR,
-};
+export async function generateViewport(): Promise<Viewport> {
+  // The phone's status bar and the installed app's title bar match the light / dark choice.
+  const theme = parseThemePreference((await cookies()).get(THEME_COOKIE)?.value);
+  return { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: themeColorFor(theme) };
+}
 
 /**
  * The console frame. Everything it shows (links, businesses) is worked out on the server
