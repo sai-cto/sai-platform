@@ -9,7 +9,7 @@ import {
   applicationEntity, depositDeductionEntity, inspectionEntity, leaseEntity, leasePartyEntity, ledgerEntryEntity, personEntity, propertyEntity, showingEntity, unitEntity,
   unitTurnEntity, vendorEntity, workOrderEntity,
 } from './entities';
-import { dayInZone, leaseYearLabel, leaseYearStart } from './rules';
+import { addDays, dayInZone, leaseYearLabel, leaseYearStart } from './rules';
 
 const UNITS = [
   { name: 'A101', unitType: 'Studio', bedrooms: 0, rent: 189500 },
@@ -41,7 +41,7 @@ export async function seedDemoData(s: Scope): Promise<void> {
 
   // This year: five of the six apartments are let (the last is vacant); next year: three are signed.
   const current = await seedRecords(s, leaseEntity, units.slice(0, 5).map((unit, i) => ({ unitId: unit.id, status: i < 3 ? ('notice' as const) : ('current' as const), ...thisYear, moveIn: thisYear.startDate, rentCents: UNITS[i].rent, depositCents: UNITS[i].rent })));
-  const future = await seedRecords(s, leaseEntity, units.slice(0, 3).map((unit, i) => ({ unitId: unit.id, status: 'future' as const, ...nextYear, moveIn: nextYear.startDate, rentCents: UNITS[i].rent + 10000, depositCents: UNITS[i].rent + 10000 })));
+  const future = await seedRecords(s, leaseEntity, units.slice(0, 3).map((unit, i) => ({ unitId: unit.id, status: 'future' as const, ...nextYear, moveIn: nextYear.startDate, rentCents: UNITS[i].rent + 10000, depositCents: UNITS[i].rent + 10000, signing: i === 2 ? ('out_for_signing' as const) : ('signed' as const) })));
   const [past] = await seedRecords(s, leaseEntity, [{ unitId: units[5].id, status: 'past' as const, startDate: `${year - 1}-06-01`, endDate: `${year}-05-31`, leaseYear: leaseYearLabel(year - 1), moveIn: `${year - 1}-06-01`, moveOut: `${year}-05-31`, rentCents: UNITS[5].rent, depositCents: UNITS[5].rent }]);
 
   // Residents: one per lease, a roommate and a co-signer on the 2-bedroom.
@@ -53,8 +53,11 @@ export async function seedDemoData(s: Scope): Promise<void> {
     { leaseId: past.id, personId: people[10].id, role: 'resident' as const, isPrimary: true },
   ]);
 
-  // Ledger: rent charged for two months; one resident is a month behind.
-  const months = [`${year}-10-01`, `${year}-11-01`];
+  // Ledger: rent charged for last month and this month; one resident has not paid this month.
+  const today = dayInZone(new Date());
+  const thisMonth = `${today.slice(0, 7)}-01`;
+  const lastMonth = `${addDays(thisMonth, -1).slice(0, 7)}-01`;
+  const months = [lastMonth, thisMonth];
   await seedRecords(s, ledgerEntryEntity, current.flatMap((lease, i) => months.flatMap((day, m) => {
     const behind = i === 1 && m === 1;
     const charge = { leaseId: lease.id, unitId: lease.unitId, day, kind: 'charge' as const, account: 'Residential Rent Revenue', description: 'Rent', amountCents: lease.rentCents, paidCents: behind ? 0 : lease.rentCents };

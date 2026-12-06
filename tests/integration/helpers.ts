@@ -37,6 +37,8 @@ export const USERS = {
   brssNewHire: 'brss.newhire@sai.example',
   hhmcAdmin: 'hhmc.admin@sai.example',
   hhmcStaff: 'hhmc.staff@sai.example',
+  sareAdmin: 'sare.admin@sai.example',
+  sareStaff: 'sare.staff@sai.example',
   multi: 'multi@sai.example',
 } as const;
 
