@@ -118,7 +118,7 @@ function StepCard({ step, title, brandColor, muted = false, children }: { step: 
   return (
     <section className={`rounded-lg border-4 bg-white p-5 shadow-sm ${muted ? 'opacity-70' : ''}`} style={{ borderColor: muted ? '#d4d4d8' : brandColor }} aria-label={title}>
       <h2 className="mb-4 text-4xl leading-tight font-extrabold tracking-wide uppercase sm:text-5xl" data-testid={`step-${step}`}>
-        <span className="mr-3 inline-flex size-12 items-center justify-center rounded-full align-middle text-3xl text-white" style={{ backgroundColor: muted ? '#a1a1aa' : brandColor }}>{step}</span>
+        <span className="mr-3 inline-flex size-12 items-center justify-center rounded-full align-middle text-3xl text-on-accent" style={{ backgroundColor: muted ? '#a1a1aa' : brandColor }}>{step}</span>
         {title}
       </h2>
       {children}
@@ -212,7 +212,7 @@ async function EstimateReview({ ctx, basePath, searchParams, linkToken }: Portal
         </dl>
         {!(signed && paid) && !expired ? (
           <nav aria-label="On this page" className="mt-5 flex flex-wrap gap-3">
-            <a href={signed ? '#pay' : '#sign'} className="inline-flex min-h-14 items-center rounded-md px-5 text-xl font-extrabold tracking-wide text-white" style={{ backgroundColor: brand.color }}>{signed ? 'PLEASE PAY ↓' : 'PLEASE SIGN ↓'}</a>
+            <a href={signed ? '#pay' : '#sign'} className="inline-flex min-h-14 items-center rounded-md px-5 text-xl font-extrabold tracking-wide text-on-accent" style={{ backgroundColor: brand.color }}>{signed ? 'PLEASE PAY ↓' : 'PLEASE SIGN ↓'}</a>
             <a href="#price" className="inline-flex min-h-14 items-center rounded-md border-2 border-zinc-300 bg-white px-5 text-xl font-medium hover:bg-zinc-50">Price breakdown ↓</a>
           </nav>
         ) : null}

@@ -199,7 +199,7 @@ export async function PerformancePage({ ctx, basePath, searchParams }: PortalPag
               href={hrefWith(here, {}, { range: p })}
               aria-current={p === preset ? 'page' : undefined}
               data-testid={`range-${p}`}
-              className={cn('inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium sm:min-h-8', p === preset ? 'bg-[#B31B1B] text-white' : 'text-zinc-700 hover:bg-zinc-100')}
+              className={cn('inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium sm:min-h-8', p === preset ? 'bg-[#B31B1B] text-on-accent' : 'text-zinc-700 hover:bg-zinc-100')}
             >
               {RANGE_PRESET_LABELS[p]}
             </Link>

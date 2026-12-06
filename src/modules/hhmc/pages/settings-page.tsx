@@ -242,7 +242,7 @@ export async function SettingsPage({ ctx, searchParams, basePath }: PortalPagePr
         <div className="space-y-5">
           <Card title="Branding on estimates and invoices" description={<>Changed in {consoleSettings}.</>}>
             <div className="overflow-hidden rounded-md border border-zinc-200 text-sm">
-              <div className="px-4 py-3 text-white" style={{ backgroundColor: brand.color }}>{brand.header}</div>
+              <div className="px-4 py-3 text-on-accent" style={{ backgroundColor: brand.color }}>{brand.header}</div>
               <div className="space-y-1 px-4 py-3 text-zinc-600">
                 <p>{brand.contact || 'No company details yet.'}</p>
                 <p className="text-xs">{brand.footer}</p>
