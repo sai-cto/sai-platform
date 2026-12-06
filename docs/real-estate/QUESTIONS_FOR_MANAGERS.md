@@ -87,7 +87,8 @@ and totals only.
     (1,845), showings (296), applications (1,107, a third of them co-signers), screening, and
     e-signing. Five leases for next year are still "Pending" (sent, not countersigned). Do you run credit or background
     screening on students, or only require a co-signer? What do you want to see about a lease that
-    has been sent and not signed?
+    has been sent and not signed? Also: 404 applications are still open (128 new, 205 decision pending, 65 converting,
+    6 approved), many of them years old. Does anyone close applications, or does that not matter?
 22. **What do you send residents, and how?** Letters, bulk email, texting and the portal are all in
     AppFolio. Which do you use weekly (rent reminders, move-out instructions, building notices)?
     Emailing from the console comes later; tell us the three messages that matter most.
