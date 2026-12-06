@@ -123,6 +123,16 @@ function entityByKey(key: string): EntityDef {
 const soon = (hours: number) => new Date(Date.now() + hours * 60 * 60 * 1000);
 
 export const FIXTURES: Record<string, Fixture> = {
+  // Only a line posted in the console can be voided (archived) and restored; the demo ledger is all imported.
+  'sare.ledger_entry': async () => ({
+    day: new Date().toISOString().slice(0, 10),
+    kind: 'charge',
+    account: 'Key Fee',
+    description: 'Fixture charge',
+    amountCents: 1000,
+    paidCents: 0,
+    billingKey: `manual:fixture-${Math.random().toString(36).slice(2, 10)}`,
+  }),
   // HHMC saved cards exist only once a test saved one, so the registry-wide tests make their own.
   'hhmc.payment_method': async (s) => ({
     customerId: await customerId(s),

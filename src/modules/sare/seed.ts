@@ -7,7 +7,7 @@ import type { Scope } from '@/core/db/scope';
 import { customerEntity } from '@/core/records/core-entities';
 import { fakePerson, seedRecords, seededRandom } from '@/core/sandbox/seeding';
 import {
-  applicationEntity, depositDeductionEntity, inspectionEntity, leaseEntity, leasePartyEntity, ledgerEntryEntity, personEntity, propertyEntity, showingEntity, unitEntity,
+  applicationEntity, depositDeductionEntity, inspectionEntity, leaseEntity, leasePartyEntity, ledgerEntryEntity, personEntity, propertyEntity, recurringChargeEntity, showingEntity, unitEntity,
   unitTurnEntity, vendorEntity, workOrderEntity,
 } from './entities';
 import { addDays, dayInZone, leaseYearLabel, leaseYearStart } from './rules';
@@ -68,6 +68,9 @@ export async function seedDemoData(s: Scope): Promise<void> {
     const payment = { leaseId: lease.id, unitId: lease.unitId, day, kind: 'payment' as const, description: 'Online payment', amountCents: lease.rentCents, paymentType: 'eCheck' };
     return behind ? [charge] : [charge, payment];
   })));
+
+  // Recurring extras on two leases (fake): billed on the 1st with the rent.
+  await seedRecords(s, recurringChargeEntity, [3, 4].map((i) => ({ leaseId: current[i].id, account: 'Parking', description: 'Parking space', amountCents: 7500, fromMonth: thisMonth.slice(0, 7), toMonth: null })));
 
   const vendors = await seedRecords(s, vendorEntity, [
     { company: 'Example Plumbing', trade: 'Plumbing', phone: '607-555-0141', email: 'office@plumbing.example' },

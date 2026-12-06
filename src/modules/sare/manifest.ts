@@ -10,13 +10,16 @@ import { DashboardPage } from './pages/dashboard';
 import { LeasePage, LeasesPage, PeoplePage, PersonPage } from './pages/leases';
 import { ApplicationsPage, LeasingPage, ShowingsPage } from './pages/leasing';
 import { NewWorkOrderPage, VendorsPage, WorkOrderPage, WorkOrdersPage } from './pages/maintenance';
+import { BillingPage } from './pages/billing';
 import { DelinquencyPage, RentRollPage } from './pages/money';
 import { PropertiesPage, UnitPage } from './pages/properties';
 import { SettingsPage } from './pages/settings';
 import { TurnoverPage } from './pages/turnover';
 import { P, permissions } from './permissions';
 import { seedDemoData } from './seed';
+import { runMonthlyBillingInScope } from './services/billing';
 import { dashboardSummary } from './services/dashboard';
+import { settingsDefaults, settingsFields, settingsSchema } from './settings';
 
 export const sareModule = defineModule({
   key: 'sare',
@@ -27,7 +30,6 @@ export const sareModule = defineModule({
   plannedScope: [
     'Requirements to confirm with the Real Estate managers (docs/real-estate/QUESTIONS_FOR_MANAGERS.md)',
     'Rent payments through Authorize.net (now: ledgers are view-only, imported from AppFolio)',
-    'Monthly billing: recurring charges, utilities, late fees',
     'Emails and texts to residents; a resident portal for maintenance requests',
     'Lease documents and e-signing',
   ],
@@ -43,6 +45,7 @@ export const sareModule = defineModule({
         { label: 'Leases', path: 'leases' },
         { label: 'Rent roll', path: 'rent-roll' },
         { label: 'Delinquency', path: 'delinquency' },
+        { label: 'Billing', path: 'billing' },
         { label: 'Maintenance', path: 'maintenance' },
         { label: 'Leasing', path: 'leasing' },
         { label: 'Turnover', path: 'turnover' },
@@ -59,6 +62,7 @@ export const sareModule = defineModule({
         { path: 'leases/:id', title: 'Lease', permission: P.propertiesRead, component: LeasePage },
         { path: 'rent-roll', title: 'Rent roll', permission: P.moneyRead, component: RentRollPage },
         { path: 'delinquency', title: 'Delinquency', permission: P.moneyRead, component: DelinquencyPage },
+        { path: 'billing', title: 'Billing', permission: P.moneyRead, component: BillingPage },
         { path: 'maintenance', title: 'Maintenance', permission: P.maintenanceRead, component: WorkOrdersPage },
         { path: 'maintenance/new', title: 'New work order', permission: P.maintenanceWrite, component: NewWorkOrderPage },
         { path: 'maintenance/vendors', title: 'Vendors', permission: P.maintenanceRead, component: VendorsPage },
@@ -94,6 +98,10 @@ export const sareModule = defineModule({
   ],
 
   workItem: { label: 'Leases', entityKey: leaseEntity.key },
+  settings: { schema: settingsSchema, defaults: settingsDefaults, fields: settingsFields },
+  // Daily: this month's rent and recurring charges, and late fees, each only where a manager
+  // switched it on in Business settings (both off by default: AppFolio still bills).
+  scheduledTasks: [{ key: 'sare.monthly-billing', run: (s, now) => runMonthlyBillingInScope(s, now) }],
   seedDemoData,
   // Run from inside the app, as HHMC and BRSS are: one row of sections for everyone (the CTO
   // included), with Data and Activity log next to Settings, and Business settings and People and

@@ -37,6 +37,13 @@ export function fullName(person: { firstName: string; lastName: string }): strin
   return `${person.firstName} ${person.lastName}`.trim() || 'Unnamed';
 }
 
+/** Person id → their name. */
+export async function personNames(s: Scope, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await s.db.select({ id: sarePeople.id, firstName: sarePeople.firstName, lastName: sarePeople.lastName }).from(sarePeople).where(and(s.where(sarePeople), inArray(sarePeople.id, [...new Set(ids)])));
+  return new Map(rows.map((r) => [r.id, fullName(r)]));
+}
+
 /** Lease id → the name of the resident who holds the rent (plus "+2" for roommates). */
 export async function leaseNames(s: Scope, leaseIds: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();

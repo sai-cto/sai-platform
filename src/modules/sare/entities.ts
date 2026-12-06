@@ -14,6 +14,7 @@ import {
   sareLedgerEntries,
   sarePeople,
   sareProperties,
+  sareRecurringCharges,
   sareShowings,
   sareUnits,
   sareUnitTurns,
@@ -104,13 +105,27 @@ export const leasePartyEntity: EntityDef<typeof sareLeaseParties> = {
   searchColumns: ['role'],
 };
 
+/** Why a ledger line cannot be voided, or null when it can. */
+export function ledgerLineLocked(row: Record<string, unknown>): string | null {
+  if (!row.billingKey) return 'Only lines posted in the console can be voided; this one came from AppFolio.';
+  if (row.kind !== 'charge') return 'Only charges can be voided.';
+  if (Number(row.paidCents ?? 0) !== 0) return 'Part of this charge has been paid, so it cannot be voided. Add a credit instead.';
+  return null;
+}
+
 export const ledgerEntryEntity: EntityDef<typeof sareLedgerEntries> = {
   key: 'sare.ledger_entry',
   label: 'ledger entry',
   labelPlural: 'Ledger entries',
   table: sareLedgerEntries,
   readPermission: P.moneyRead,
-  writePermission: P.recordsWrite,
+  // Lines are imported from AppFolio or posted by the monthly billing (services/billing.ts).
+  writePermission: P.billingWrite,
+  // The void rules hold on every path, the Data tab included: only a charge posted in the console
+  // with nothing paid against it can be voided, and AppFolio's lines are never archived or restored.
+  archiveGuard: async (_s, row) => ledgerLineLocked(row),
+  restoreGuard: async (_s, row) => (row.billingKey ? null : 'This line came from AppFolio; the import keeps it as AppFolio has it.'),
+  immutableFields: ['billingKey', 'afKey'],
   titleOf: (row) => `${text(row.kind, 'Entry')} ${text(row.day, '')}`.trim(),
   listColumns: [
     { key: 'day', label: 'Date', format: 'date' },
@@ -119,6 +134,24 @@ export const ledgerEntryEntity: EntityDef<typeof sareLedgerEntries> = {
     { key: 'amountCents', label: 'Amount', format: 'money' },
   ],
   searchColumns: ['account', 'description', 'reference'],
+};
+
+export const recurringChargeEntity: EntityDef<typeof sareRecurringCharges> = {
+  key: 'sare.recurring_charge',
+  label: 'recurring charge',
+  labelPlural: 'Recurring charges',
+  table: sareRecurringCharges,
+  readPermission: P.moneyRead,
+  writePermission: P.billingWrite,
+  titleOf: (row) => text(row.description, 'Recurring charge'),
+  listColumns: [
+    { key: 'description', label: 'What for' },
+    { key: 'account', label: 'Account' },
+    { key: 'amountCents', label: 'Each month', format: 'money' },
+    { key: 'fromMonth', label: 'From' },
+    { key: 'toMonth', label: 'Until' },
+  ],
+  searchColumns: ['description', 'account'],
 };
 
 export const vendorEntity: EntityDef<typeof sareVendors> = {
@@ -241,6 +274,7 @@ export const ENTITIES = [
   leaseEntity,
   leasePartyEntity,
   ledgerEntryEntity,
+  recurringChargeEntity,
   vendorEntity,
   workOrderEntity,
   applicationEntity,

@@ -145,14 +145,41 @@ export const sareLedgerEntries = tenantTable(
     reference: text('reference'),
     /** Who the charge was to / who paid, as AppFolio shows it. */
     party: text('party'),
+    /**
+     * Lines the monthly billing posted: what was billed, e.g. "rent:<lease>:2027-01:<person>". Unique,
+     * archived lines included, so a run never posts the same charge twice, nor one a manager voided.
+     */
+    billingKey: text('billing_key'),
   },
   (t) => [
     afUnique('sare_ledger_entries', t),
+    uniqueIndex('sare_ledger_entries_billing_key').on(t.businessId, t.environment, t.billingKey),
     sameTenant('sare_ledger_entries_lease_fk', t, t.leaseId, sareLeases),
     sameTenant('sare_ledger_entries_unit_fk', t, t.unitId, sareUnits),
     sameTenant('sare_ledger_entries_person_fk', t, t.personId, sarePeople),
     index('sare_ledger_entries_lease_idx').on(t.businessId, t.environment, t.leaseId, t.day),
     index('sare_ledger_entries_unit_idx').on(t.businessId, t.environment, t.unitId, t.day),
+  ],
+);
+
+/**
+ * A charge (or, negative, a credit) a lease pays every month on top of the rent, posted by the
+ * monthly billing on the 1st: a commercial tenant's CAM charge, the eHub's rent credit, parking.
+ */
+export const sareRecurringCharges = tenantTable(
+  'sare_recurring_charges',
+  {
+    leaseId: uuid('lease_id').notNull(),
+    account: text('account').notNull(),
+    description: text('description').notNull(),
+    amountCents: integer('amount_cents').notNull(),
+    /** First and last month it is charged ('YYYY-MM'); no last month = while the lease lasts. */
+    fromMonth: text('from_month').notNull(),
+    toMonth: text('to_month'),
+  },
+  (t) => [
+    sameTenant('sare_recurring_charges_lease_fk', t, t.leaseId, sareLeases),
+    index('sare_recurring_charges_lease_idx').on(t.businessId, t.environment, t.leaseId),
   ],
 );
 

@@ -133,6 +133,11 @@ async function main() {
       const { pruned, kept } = await scoped(async (s) => {
         let n = 0;
         const withDeductions = new Set((await s.db.selectDistinct({ leaseId: schema.sareDepositDeductions.leaseId }).from(schema.sareDepositDeductions).where(and(eq(schema.sareDepositDeductions.businessId, businessId), eq(schema.sareDepositDeductions.environment, ENVIRONMENT)))).map((r) => r.leaseId));
+        // Leases billed in the console (a line posted here, or a recurring charge) are kept too: their history stays whole.
+        const L = schema.sareLedgerEntries;
+        const R = schema.sareRecurringCharges;
+        for (const r of await s.db.selectDistinct({ leaseId: L.leaseId }).from(L).where(and(eq(L.businessId, businessId), eq(L.environment, ENVIRONMENT), isNotNull(L.billingKey), isNotNull(L.leaseId)))) withDeductions.add(r.leaseId!);
+        for (const r of await s.db.selectDistinct({ leaseId: R.leaseId }).from(R).where(and(eq(R.businessId, businessId), eq(R.environment, ENVIRONMENT)))) withDeductions.add(r.leaseId);
         const currentLeases = new Set(mapped.rows.leases.map((row) => row.id));
         const keptLeases = [...withDeductions].filter((id) => !currentLeases.has(id));
         for (const [key, table] of [...tables].reverse()) {
@@ -150,7 +155,7 @@ async function main() {
         return { pruned: n, kept: keptLeases.length };
       });
       if (pruned) console.log(`Removed ${pruned} imported rows that are no longer in the exports.`);
-      if (kept) console.log(`Kept ${kept} imported lease(s) that are no longer in the exports because a deposit deduction is recorded on them: review them by hand.`);
+      if (kept) console.log(`Kept ${kept} imported lease(s) that are no longer in the exports because a deposit deduction or console billing is recorded on them: review them by hand.`);
     }
 
     // 3. Counts in the database now.

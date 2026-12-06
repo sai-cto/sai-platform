@@ -12,9 +12,11 @@ import { RowLink } from '@/ui/row-link';
 import { addDeductionAction, removeDeductionAction } from '../actions';
 import { P } from '../permissions';
 import { LEASE_FILTERS, PAGE_SIZE, getLeaseDetail, getPerson, listLeases, listPeople, pageOf } from '../services/leases';
+import { listRecurringCharges } from '../services/billing-adjustments';
 import { leaseLedger } from '../services/money';
 import { fullName } from '../services/portfolio';
 import { Chips, Fact, Facts, LEASE_STATUS_LABELS, LeaseStatusBadge, PageLink, ROLE_LABELS, SearchBox, Select, formatDay, hrefWith, yearText } from './parts';
+import { LeaseBillingCard, VoidLineButton } from './lease-billing';
 import { PartiesTable } from './properties';
 
 const FILTER_LABELS: Record<(typeof LEASE_FILTERS)[number], string> = { active: 'Living here now', notice: 'Moving out', future: 'Future', ending: 'Ending in 90 days', past: 'Past', all: 'All' };
@@ -89,9 +91,11 @@ const SIGNING_LABELS = { signed: 'Signed and countersigned', out_for_signing: 'O
 export async function LeasePage({ ctx, basePath, params }: PortalPageProps) {
   const seesMoney = can(ctx, P.moneyRead);
   const canDeduct = can(ctx, P.turnoverWrite);
-  const { detail, ledger } = await withScope(ctx, P.propertiesRead, async (s) => ({
+  const canBill = can(ctx, P.billingWrite);
+  const { detail, ledger, recurring } = await withScope(ctx, P.propertiesRead, async (s) => ({
     detail: await getLeaseDetail(s, params.id),
     ledger: seesMoney ? await leaseLedger(s, params.id) : null,
+    recurring: seesMoney ? await listRecurringCharges(s, params.id) : [],
   }));
   const { lease, unit, property, parties, deductions } = detail;
   const residents = parties.filter((p) => p.role === 'resident');
@@ -158,8 +162,10 @@ export async function LeasePage({ ctx, basePath, params }: PortalPageProps) {
         </Card>
       ) : null}
 
+      {seesMoney ? <LeaseBillingCard ctx={ctx} leaseId={lease.id} recurring={recurring} canBill={canBill} /> : null}
+
       {seesMoney && ledger ? (
-        <Card title="Ledger" description={`Charged ${formatMoney(ledger.chargedCents)} · received ${formatMoney(ledger.paidCents)} · ${formatNumber(ledger.lines.length)} entries. View only: imported from AppFolio.`} flush>
+        <Card title="Ledger" description={`Charged ${formatMoney(ledger.chargedCents)} · received ${formatMoney(ledger.paidCents)} · ${formatNumber(ledger.lines.length)} entries. AppFolio's lines are imported; a line posted here can be voided.`} flush>
           {ledger.lines.length === 0 ? (
             <EmptyState title="No charges or payments on this lease" />
           ) : (
@@ -173,6 +179,7 @@ export async function LeasePage({ ctx, basePath, params }: PortalPageProps) {
                     <Th className="text-right">Charge</Th>
                     <Th className="text-right">Payment</Th>
                     <Th className="text-right">Balance</Th>
+                    {canBill ? <Th><span className="sr-only">Void</span></Th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -186,6 +193,7 @@ export async function LeasePage({ ctx, basePath, params }: PortalPageProps) {
                         <Td className="text-right tabular-nums">{line.kind === 'charge' ? formatMoney(line.amountCents) : ''}</Td>
                         <Td className="text-right tabular-nums">{line.kind === 'payment' ? formatMoney(line.amountCents) : ''}</Td>
                         <Td className="text-right tabular-nums">{formatMoney(line.balanceCents)}</Td>
+                        {canBill ? <Td className="text-right"><VoidLineButton ctx={ctx} line={line} /></Td> : null}
                       </tr>
                     );
                   })}

@@ -25,6 +25,8 @@ export const P = {
   turnoverWrite: 'sare.turnover.write',
   /** Edit properties, units, residents and leases. */
   recordsWrite: 'sare.records.write',
+  /** Post rent, late fees, utility bills, charges and credits; void a posted line; recurring charges. */
+  billingWrite: 'sare.billing.write',
 } as const;
 
 export const permissions: PermissionDef[] = [
@@ -36,4 +38,5 @@ export const permissions: PermissionDef[] = [
   { key: P.leasingWrite, label: 'Change an application’s status', kind: 'write', defaultForStaff: false },
   { key: P.turnoverWrite, label: 'Record move-out deposit deductions', kind: 'write', defaultForStaff: false },
   { key: P.recordsWrite, label: 'Edit properties, units, residents and leases', kind: 'write', defaultForStaff: false },
+  { key: P.billingWrite, label: 'Post rent, late fees, utility bills, charges and credits', kind: 'write', defaultForStaff: false },
 ];
