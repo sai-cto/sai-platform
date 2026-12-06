@@ -31,8 +31,8 @@ test('a manager previews the estimate email, opens the PDF, sends it (Test mode:
   await expect(page.getByLabel('To')).toHaveValue(/@/);
   await expect(page.getByLabel('Subject')).not.toHaveValue('');
   const link = await page.getByTestId('customer-link').innerText();
-  expect(link).toMatch(/\/l\//);
-  await expect(page.getByLabel('Message')).toHaveValue(/\/l\//);
+  expect(link).toMatch(/\/e\/\d+-[A-Za-z0-9]{10}$/);
+  await expect(page.getByLabel('Message')).toHaveValue(/\/e\/\d+-[A-Za-z0-9]{10}/);
 
   // The estimate PDF opens from the preview.
   const pdfHref = await page.getByTestId('email-attachments').getByRole('link').first().getAttribute('href');
