@@ -171,7 +171,10 @@ test('reschedule and cancel inside 48 hours add the late fees', async ({ page })
   await page.getByTestId('reschedule').click();
   let dialog = page.locator('dialog[open]');
   await expect(dialog).toContainText(/late change/i);
-  await dialog.getByTestId('rs-day').fill(nyDay(2));
+  // Same day, last window: the cancel below is then always inside 48 hours, whatever the time
+  // of day the test runs (a day later at the same window was 55+ hours away just after midnight).
+  await dialog.getByTestId('rs-day').fill(nyDay(1));
+  await dialog.locator('#rs-window').selectOption('5 PM - 7 PM');
   await dialog.getByLabel(/Book anyway/).check();
   await dialog.getByRole('button', { name: 'Move' }).click();
   // Saved: the dialog closes (it stays open with the reason when refused).
