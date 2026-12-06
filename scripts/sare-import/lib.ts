@@ -40,6 +40,22 @@ export function assertLocalDatabase(rawUrl: string): void {
   if (url.pathname.replace(/^\//, '') === 'sai_test') throw new Error('Refusing: not the automated-test database.');
 }
 
+/**
+ * A second check, after connecting: SAI's hosted databases carry a mark (a comment on the database,
+ * put there by their deploy). A local development database has none. This catches a tunnel or a
+ * forwarded port that makes a hosted database look like one on this machine.
+ */
+export async function assertUnmarkedDatabase(rawUrl: string): Promise<void> {
+  const postgres = (await import('postgres')).default;
+  const sql = postgres(rawUrl, { max: 1, onnotice: () => {} });
+  try {
+    const [db] = await sql`select shobj_description(oid, 'pg_database') as note from pg_database where datname = current_database()`;
+    if (db?.note) throw new Error('Refusing: this database is marked as a hosted SAI database. The Real Estate import only loads a local development database.');
+  } finally {
+    await sql.end();
+  }
+}
+
 /** The row id for an AppFolio record: always the same for the same business, mode and key. */
 export function stableId(businessId: string, environment: string, key: string): string {
   const h = createHash('sha1').update(`sare-import:${businessId}:${environment}:${key}`).digest('hex');

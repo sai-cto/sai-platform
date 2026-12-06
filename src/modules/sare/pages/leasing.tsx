@@ -40,7 +40,7 @@ function LeasingTabs({ basePath, current }: { basePath: string; current: 'board'
 const SHOWS = ['open', 'undecided', 'leased', 'staying', 'all'] as const;
 type Show = (typeof SHOWS)[number];
 
-function BoardTable({ units, basePath, seesMoney, empty }: { units: UnitState[]; basePath: string; seesMoney: boolean; empty: string }) {
+function BoardTable({ units, basePath, seesMoney, seesPeople, empty, rowTestId = 'board-row' }: { units: UnitState[]; basePath: string; seesMoney: boolean; seesPeople: boolean; empty: string; rowTestId?: string }) {
   if (units.length === 0) return <EmptyState title={empty} />;
   return (
     <Table>
@@ -59,16 +59,16 @@ function BoardTable({ units, basePath, seesMoney, empty }: { units: UnitState[];
         {units.map(({ unit, active, activeName, next, nextName, pencilled }) => {
           const staying = next && active && next.id === active.id;
           return (
-            <RowLink key={unit.id} href={`${basePath}/units/${unit.id}`} testId="board-row">
+            <RowLink key={unit.id} href={`${basePath}/units/${unit.id}`} testId={rowTestId}>
               <Td><PageLink href={`${basePath}/units/${unit.id}`}>{unit.name}</PageLink></Td>
               <Td>{unit.unitType ?? bedBath(unit)}</Td>
-              <Td>{active ? (activeName ?? '—') : <span className="text-zinc-500">Vacant</span>}</Td>
+              <Td>{active ? (seesPeople ? (activeName ?? '—') : 'Occupied') : <span className="text-zinc-500">Vacant</span>}</Td>
               <Td className="whitespace-nowrap">{active?.endDate ? formatDay(active.endDate) : '—'}</Td>
               {seesMoney ? <Td className="text-right tabular-nums">{active ? formatMoney(active.rentCents) : '—'}</Td> : null}
               {seesMoney ? <Td className="text-right tabular-nums">{formatMoney(unit.marketRentCents)}</Td> : null}
               <Td>
                 {staying ? <Badge tone="green">Staying to {next.endDate ? formatDay(next.endDate) : 'open end'}</Badge> : null}
-                {next && !staying ? <>{nextName ?? 'Leased'} <Badge tone={next.signing === 'out_for_signing' ? 'amber' : 'blue'}>{next.signing === 'out_for_signing' ? 'Out for signing' : 'Leased'}</Badge>{seesMoney && next.rentCents ? <span className="ml-1 text-zinc-500 tabular-nums">{formatMoney(next.rentCents)}</span> : null}</> : null}
+                {next && !staying ? <>{seesPeople ? (nextName ?? 'Leased') : null} <Badge tone={next.signing === 'out_for_signing' ? 'amber' : 'blue'}>{next.signing === 'out_for_signing' ? 'Out for signing' : 'Leased'}</Badge>{seesMoney && next.rentCents ? <span className="ml-1 text-zinc-500 tabular-nums">{formatMoney(next.rentCents)}</span> : null}</> : null}
                 {!next && pencilled ? <Badge tone="amber">Future resident named, no lease yet</Badge> : null}
                 {!next && !pencilled ? <Badge tone={active?.status === 'current' ? 'amber' : 'red'}>{!active ? 'Vacant' : active.status === 'notice' ? 'Open' : 'Undecided'}</Badge> : null}
               </Td>
@@ -82,6 +82,8 @@ function BoardTable({ units, basePath, seesMoney, empty }: { units: UnitState[];
 
 export async function LeasingPage({ ctx, basePath, searchParams }: PortalPageProps) {
   const seesMoney = can(ctx, P.moneyRead);
+  // Residents' names belong to the properties permission; leasing alone shows the units.
+  const seesPeople = can(ctx, P.propertiesRead);
   const portfolio = await withScope(ctx, P.leasingRead, (s) => loadPortfolio(s));
   const apartments = portfolio.units.filter((u) => u.property.kind === 'residential');
   const commercialVacant = portfolio.units.filter((u) => u.property.kind === 'commercial' && !u.active);
@@ -113,11 +115,11 @@ export async function LeasingPage({ ctx, basePath, searchParams }: PortalPagePro
         <Chips current={show} items={SHOWS.map((key) => ({ key, label: titles[key], href: hrefWith(here, {}, { show: key }), count: lists[key].length }))} />
       </div>
       <Card title={titles[show]} description={hints[show]} flush>
-        <BoardTable units={lists[show]} basePath={basePath} seesMoney={seesMoney} empty="No apartments in this group" />
+        <BoardTable units={lists[show]} basePath={basePath} seesMoney={seesMoney} seesPeople={seesPeople} empty="No apartments in this group" />
       </Card>
       {commercialVacant.length > 0 ? (
         <Card title="Vacant commercial space" className="mt-4" flush>
-          <BoardTable units={commercialVacant} basePath={basePath} seesMoney={seesMoney} empty="" />
+          <BoardTable units={commercialVacant} basePath={basePath} seesMoney={seesMoney} seesPeople={seesPeople} empty="" rowTestId="commercial-row" />
         </Card>
       ) : null}
     </>

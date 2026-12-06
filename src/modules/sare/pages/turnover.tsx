@@ -16,8 +16,10 @@ const INSPECTIONS_SHOWN = 12;
 export async function TurnoverPage({ ctx, basePath, searchParams }: PortalPageProps) {
   const seesMoney = can(ctx, P.moneyRead);
   const here = `${basePath}/turnover`;
-  const show = searchParams.show === 'in' || searchParams.show === 'history' ? searchParams.show : 'out';
-  const { board, history, inspections } = await withScope(ctx, P.propertiesRead, async (s) => ({ board: await turnoverBoard(s), history: await turnHistory(s), inspections: await recentInspections(s, INSPECTIONS_SHOWN) }));
+  const wanted = searchParams.show === 'in' || searchParams.show === 'history' ? searchParams.show : 'out';
+  const seesMaintenance = can(ctx, P.maintenanceRead);
+  const { board, history, inspections } = await withScope(ctx, P.propertiesRead, async (s) => ({ board: await turnoverBoard(s), history: seesMaintenance ? await turnHistory(s) : [], inspections: seesMaintenance ? await recentInspections(s, INSPECTIONS_SHOWN) : [] }));
+  const show = wanted === 'history' && !seesMaintenance ? 'out' : wanted;
   const { portfolio, moveOuts, moveIns } = board;
   const deducted = moveOuts.reduce((sum, m) => sum + m.deductedCents, 0);
   const emptyOverSummer = moveOuts.filter((m) => !m.reRented).length;
@@ -29,10 +31,10 @@ export async function TurnoverPage({ ctx, basePath, searchParams }: PortalPagePr
         <NumberCard testId="turnover-outs" label="Apartments moving out" value={formatNumber(moveOuts.length)} hint={`${emptyOverSummer} with nobody signed to follow`} href={here} />
         <NumberCard testId="turnover-ins" label="Leases moving in" value={formatNumber(moveIns.length)} hint="future leases" href={hrefWith(here, {}, { show: 'in' })} />
         {seesMoney ? <NumberCard testId="turnover-deposits" label="Deposits held" value={formatMoney(board.depositsHeldCents)} hint={`${formatMoney(deducted)} in deductions recorded so far`} /> : null}
-        <NumberCard label="Turns last summer" value={formatNumber(history[0]?.turns ?? 0)} hint={history[0]?.avgDays != null ? `${history[0].avgDays} days on average` : undefined} href={hrefWith(here, {}, { show: 'history' })} />
+        {seesMaintenance ? <NumberCard label="Turns last summer" value={formatNumber(history[0]?.turns ?? 0)} hint={history[0]?.avgDays != null ? `${history[0].avgDays} days on average` : undefined} href={hrefWith(here, {}, { show: 'history' })} /> : null}
       </Section>
       <div className="mb-3">
-        <Chips current={show} items={[{ key: 'out', label: 'Moving out', href: here, count: moveOuts.length }, { key: 'in', label: 'Moving in', href: hrefWith(here, {}, { show: 'in' }), count: moveIns.length }, { key: 'history', label: 'Past summers and inspections', href: hrefWith(here, {}, { show: 'history' }) }]} />
+        <Chips current={show} items={[{ key: 'out', label: 'Moving out', href: here, count: moveOuts.length }, { key: 'in', label: 'Moving in', href: hrefWith(here, {}, { show: 'in' }), count: moveIns.length }, ...(seesMaintenance ? [{ key: 'history', label: 'Past summers and inspections', href: hrefWith(here, {}, { show: 'history' }) }] : [])]} />
       </div>
 
       {show === 'out' ? (

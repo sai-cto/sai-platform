@@ -1,7 +1,7 @@
 /** The dashboard's numbers. Every one is derived from the same portfolio the list pages show. */
 import { and, asc, gte, inArray, lte, notInArray, sql } from 'drizzle-orm';
 import type { Scope } from '@/core/db/scope';
-import { addDays, leaseYearRange } from '../rules';
+import { addDays, coversLeaseYear } from '../rules';
 import { sareApplications, sareLeases, sareShowings, sareWorkOrders } from '../schema';
 import { loadDelinquency, type Delinquency } from './money';
 import { loadPortfolio, type Portfolio, type UnitState } from './portfolio';
@@ -88,11 +88,10 @@ export async function dashboardSummary(s: Scope, options: { withMoney: boolean; 
   const byStatus: Record<string, number> = {};
   for (const row of openOrders) byStatus[row.status] = (byStatus[row.status] ?? 0) + row.n;
 
-  const range = leaseYearRange(nextYear);
-  const [[ending], [outs], [ins]] = await Promise.all([
+  // Move-outs: the same list the turnover board shows (apartments whose lease does not reach next lease year).
+  const moveOuts = residentialUnits.filter((u) => u.active && !coversLeaseYear(u.active, nextYear)).length;
+  const [[ending], [ins]] = await Promise.all([
     s.db.select({ n: sql<number>`count(*)::int` }).from(sareLeases).where(and(s.where(sareLeases), inArray(sareLeases.status, ['current', 'notice']), gte(sareLeases.endDate, today), lte(sareLeases.endDate, addDays(today, ENDING_SOON_DAYS)))),
-    // Leases that end before next lease year starts: these residents move out this spring.
-    s.db.select({ n: sql<number>`count(*)::int` }).from(sareLeases).where(and(s.where(sareLeases), inArray(sareLeases.status, ['current', 'notice']), gte(sareLeases.endDate, today), lte(sareLeases.endDate, addDays(range.from, 30)))),
     s.db.select({ n: sql<number>`count(*)::int` }).from(sareLeases).where(and(s.where(sareLeases), inArray(sareLeases.status, ['future']))),
   ]);
 
@@ -100,7 +99,7 @@ export async function dashboardSummary(s: Scope, options: { withMoney: boolean; 
   let showingsAhead = 0;
   if (options.withLeasing) {
     const [[apps], [shows]] = await Promise.all([
-      s.db.select({ n: sql<number>`count(*)::int` }).from(sareApplications).where(and(s.where(sareApplications), inArray(sareApplications.status, [...OPEN_APPLICATION_STATUSES]), gte(sareApplications.desiredMoveIn, today))),
+      s.db.select({ n: sql<number>`count(*)::int` }).from(sareApplications).where(and(s.where(sareApplications), inArray(sareApplications.status, [...OPEN_APPLICATION_STATUSES]))),
       s.db.select({ n: sql<number>`count(*)::int` }).from(sareShowings).where(and(s.where(sareShowings), gte(sareShowings.at, now))),
     ]);
     applicationsOpen = apps.n;
@@ -116,7 +115,7 @@ export async function dashboardSummary(s: Scope, options: { withMoney: boolean; 
     delinquency,
     workOrders: { open: openOrders.reduce((sum, r) => sum + r.n, 0), urgent: openOrders.filter((r) => r.priority === 'urgent').reduce((sum, r) => sum + r.n, 0), byStatus },
     endingSoon: ending.n,
-    moveOuts: outs.n,
+    moveOuts,
     moveIns: ins.n,
     applicationsOpen,
     showingsAhead,

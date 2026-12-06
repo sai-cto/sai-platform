@@ -4,6 +4,7 @@
  * Every table gets at least two rows (the automatic tests archive one and compare it with another).
  */
 import type { Scope } from '@/core/db/scope';
+import { customerEntity } from '@/core/records/core-entities';
 import { fakePerson, seedRecords, seededRandom } from '@/core/sandbox/seeding';
 import {
   applicationEntity, depositDeductionEntity, inspectionEntity, leaseEntity, leasePartyEntity, ledgerEntryEntity, personEntity, propertyEntity, showingEntity, unitEntity,
@@ -25,6 +26,9 @@ export async function seedDemoData(s: Scope): Promise<void> {
   const year = leaseYearStart(dayInZone(new Date()));
   const thisYear = { startDate: `${year}-06-01`, endDate: `${year + 1}-05-31`, leaseYear: leaseYearLabel(year) };
   const nextYear = { startDate: `${year + 1}-06-01`, endDate: `${year + 2}-05-31`, leaseYear: leaseYearLabel(year + 1) };
+
+  // The console's shared Customers list (People and access, the Data tab) expects a few fake people in every business.
+  await seedRecords(s, customerEntity, Array.from({ length: 5 }, (_, i) => ({ ...fakePerson(random, 101 + i), kind: 'person' as const })));
 
   const [residential, commercial] = await seedRecords(s, propertyEntity, [
     { name: 'Example Hall Residences', kind: 'residential', address: '1 Example St, Ithaca, NY' },

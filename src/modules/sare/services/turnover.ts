@@ -9,6 +9,7 @@ import { depositDeductionEntity } from '../entities';
 import { P } from '../permissions';
 import { coversLeaseYear } from '../rules';
 import { sareDepositDeductions, sareInspections, sareLeases, sareUnits, sareUnitTurns } from '../schema';
+import { requireId } from './leases';
 import { leaseNames, loadPortfolio, type Lease, type UnitState } from './portfolio';
 
 export type MoveOut = { state: UnitState; lease: Lease; deductedCents: number; reRented: boolean };
@@ -61,8 +62,10 @@ export function addDeduction(ctx: BusinessContext, leaseId: string, raw: unknown
   if (!parsed.success) throw new ValidationError(parsed.error.issues[0].message);
   const amountCents = Math.round(Number(parsed.data.amount.replace('$', '')) * 100);
   if (amountCents <= 0) throw new ValidationError('The amount must be more than zero.');
+  requireId(leaseId, 'lease');
   return withScope(ctx, P.turnoverWrite, async (s) => {
-    const [lease] = await s.db.select().from(sareLeases).where(and(s.where(sareLeases), eq(sareLeases.id, leaseId)));
+    // Lock the lease while the total is checked, so two people adding at once cannot pass the deposit together.
+    const [lease] = await s.db.select().from(sareLeases).where(and(s.where(sareLeases), eq(sareLeases.id, leaseId))).for('update');
     if (!lease) throw new NotFoundError('That lease was not found.');
     const [sum] = await s.db.select({ cents: sql<number>`coalesce(sum(${sareDepositDeductions.amountCents}), 0)::bigint` }).from(sareDepositDeductions).where(and(s.where(sareDepositDeductions), eq(sareDepositDeductions.leaseId, leaseId)));
     if (Number(sum.cents) + amountCents > lease.depositCents) throw new ValidationError('That would take the deductions above the deposit held. Anything beyond the deposit is a charge to the resident, which comes with payments in a later phase.');
@@ -71,5 +74,6 @@ export function addDeduction(ctx: BusinessContext, leaseId: string, raw: unknown
 }
 
 export function removeDeduction(ctx: BusinessContext, id: string) {
+  requireId(id, 'deduction');
   return withScope(ctx, P.turnoverWrite, (s) => archiveRecord(s, depositDeductionEntity, id));
 }

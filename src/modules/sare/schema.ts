@@ -200,6 +200,8 @@ export const sareWorkOrders = tenantTable(
     sameTenant('sare_work_orders_property_fk', t, t.propertyId, sareProperties),
     sameTenant('sare_work_orders_unit_fk', t, t.unitId, sareUnits),
     sameTenant('sare_work_orders_vendor_fk', t, t.vendorId, sareVendors),
+    // One work order per number (two people creating at once cannot both take the next number).
+    uniqueIndex('sare_work_orders_number').on(t.businessId, t.environment, t.number),
     index('sare_work_orders_status_idx').on(t.businessId, t.environment, t.status),
     index('sare_work_orders_unit_idx').on(t.businessId, t.environment, t.unitId),
   ],

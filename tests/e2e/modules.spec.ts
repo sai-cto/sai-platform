@@ -16,16 +16,19 @@ test('every business shows its module in the App tab', async ({ page }) => {
   }
 });
 
-test('Real Estate shows "pending requirements" and nothing else; unknown portal paths are "not found"', async ({ page }) => {
-  // (Hired Hands left the pending list in Phase 5; its portal is tested in hhmc.spec.ts.)
+test('unknown portal paths are "not found"; Real Estate opens on its dashboard in test mode', async ({ page }) => {
+  // (Hired Hands left the pending list in Phase 5, Real Estate when its first build was asked for:
+  // docs/real-estate/DECISIONS.md RE-2. Their portals are tested in hhmc.spec.ts and sare.spec.ts.)
   await loginAs(page, SEED.hhmcAdmin);
   expect((await page.request.get('/console/hhmc/live/app/moves')).status()).toBe(404);
   expect((await page.request.get('/console/hhmc/live/app/anything/else')).status()).toBe(404);
 
-  await loginAs(page, 'sare.admin@sai.example');
+  await loginAs(page, SEED.sareAdmin);
   await page.goto('/console/sare/sandbox/app');
   await expect(page.getByTestId('sandbox-banner')).toBeVisible();
-  await expect(page.getByRole('listitem').filter({ hasText: 'Pending requirements' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'App sections' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Real Estate', level: 1 })).toBeVisible();
+  expect((await page.request.get('/console/sare/live/app/anything/else')).status()).toBe(404);
 });
 
 test('the module registry and system health show every business as registered', async ({ page }) => {

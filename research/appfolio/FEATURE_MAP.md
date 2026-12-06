@@ -2,8 +2,9 @@
 
 Captured read-only on 2026-12-06 from the live AppFolio Property Manager account (signed in as the CTO
 user). Only navigation, report filters, column pickers and "Export as CSV" were used. Nothing was
-created, edited, sent or changed. Screenshots are in `research/appfolio/screens/` and stay on this machine
-(git-ignored: they show tenant names). Raw exports are in `data/appfolio-raw/` (git-ignored).
+created, edited, sent or changed. Sixteen screenshots of the key screens (dashboard, property, unit, tenant, work orders, vacancies, applications,
+renewals, receipts, inspections, unit turns, move-out, reports) are in `research/appfolio/screens/` and stay on
+this machine (git-ignored: they show tenant names). Raw exports are in `data/appfolio-raw/` (git-ignored).
 
 Counts below are what AppFolio showed on 2026-12-06.
 
@@ -15,7 +16,7 @@ Counts below are what AppFolio showed on 2026-12-06.
 | Units | 72 (8 commercial, 64 residential) | Rent Roll "Total 72 Units" |
 | Owners | 1 (Student Agencies Properties, Inc. owns all 3 properties 100%) | Owner Directory |
 | Tenants and co-signers, all time | 943 people: 617 past, 140 current, 81 notice, 105 future; 534 financially responsible, 408 co-signers | Tenant Directory (all) |
-| Lease history rows | 364 leases | Lease History, 2010–2028 |
+| Lease history rows | 364 leases (5 for 2027–28 still "Pending": sent, not countersigned) | Lease History, 2010–2028 |
 | Charges since 2015 | 9,112 | Charge Detail |
 | Receipts since 2015 | 6,281 (eCheck 4,057, card 2,095, check 29) | Receivables Activity |
 | Work orders, all time | 946 (869 completed, 72 canceled, 4 new, 1 waiting) | Work Order report |
@@ -97,6 +98,6 @@ Letters from templates, forms, two-way texting inbox, bulk email/text, notes wit
 | Parent guarantors | **Supported.** | 408 of 943 people are co-signers; 429 of 1,107 applications are co-signer applications. |
 | Summer turnover | **Supported.** | 213 of 224 unit turns start in May; inspections are move-in/move-out. |
 | Maintenance from tenants, routed to staff/vendors | **Partly.** | 802 of 946 work orders are resident requests, but only 6 ever had a vendor and 948 rows have no assignee in AppFolio: the work is done in-house and tracked loosely. |
-| Rent roll and delinquency at a glance | **Supported.** | Residential delinquency is $34,021 (9 units). A further $879k sits with the 5 commercial tenants at 409 College Ave (several are SAI affiliates). |
+| Rent roll and delinquency at a glance | **Supported.** | AppFolio's Delinquency report shows $34,020.96 for the apartments (10 accounts), of which $17,158.00 belongs to 4 people on leases that ended in 2022–2024 and were never closed out. A further $903,738.94 sits with the 5 commercial tenants at 409 College Ave (several are SAI affiliates). |
 | Owner statements for outside owners | **Not needed today.** | One owner: Student Agencies Properties owns all 3 properties. |
-| Showings, applications and vacancies for next year | **Supported.** | 7 units are on notice and not yet re-rented for 2027; 3 commercial spaces vacant. |
+| Showings, applications and vacancies for next year | **Supported.** | For June 2027: 22 apartments on notice are re-rented, 7 are on notice and not re-rented, 17 end in May with no notice and no renewal, 18 have leases running through 2027–28. 3 commercial spaces are vacant. |

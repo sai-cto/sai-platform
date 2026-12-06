@@ -359,6 +359,7 @@ CREATE INDEX "sare_vendors_scope_idx" ON "sare_vendors" USING btree ("business_i
 CREATE UNIQUE INDEX "sare_vendors_af_key" ON "sare_vendors" USING btree ("business_id","environment","af_key");--> statement-breakpoint
 CREATE INDEX "sare_work_orders_scope_idx" ON "sare_work_orders" USING btree ("business_id","environment");--> statement-breakpoint
 CREATE UNIQUE INDEX "sare_work_orders_af_key" ON "sare_work_orders" USING btree ("business_id","environment","af_key");--> statement-breakpoint
+CREATE UNIQUE INDEX "sare_work_orders_number" ON "sare_work_orders" USING btree ("business_id","environment","number");--> statement-breakpoint
 CREATE INDEX "sare_work_orders_status_idx" ON "sare_work_orders" USING btree ("business_id","environment","status");--> statement-breakpoint
 CREATE INDEX "sare_work_orders_unit_idx" ON "sare_work_orders" USING btree ("business_id","environment","unit_id");--> statement-breakpoint
 CREATE POLICY "sare_applications_read" ON "sare_applications" AS PERMISSIVE FOR SELECT TO "sai_app" USING (current_setting('app.scope', true) = 'platform' or (business_id = nullif(current_setting('app.business_id', true), '')::uuid and environment::text = current_setting('app.environment', true)));--> statement-breakpoint

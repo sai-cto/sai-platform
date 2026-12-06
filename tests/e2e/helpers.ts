@@ -10,6 +10,8 @@ export const SEED = {
   brssStaff: 'brss.staff@sai.example',
   brssNewHire: 'brss.newhire@sai.example',
   hhmcAdmin: 'hhmc.admin@sai.example',
+  sareAdmin: 'sare.admin@sai.example',
+  sareStaff: 'sare.staff@sai.example',
   multi: 'multi@sai.example',
 } as const;
 

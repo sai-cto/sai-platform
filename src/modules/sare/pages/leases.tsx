@@ -255,7 +255,7 @@ export async function PersonPage({ ctx, basePath, params }: PortalPageProps) {
       <PageHeader title={fullName(person)} description={`${leases.length} lease${leases.length === 1 ? '' : 's'}`} />
       <Card>
         <Facts>
-          <Fact label="Email">{person.email ? <a className="underline-offset-4 hover:underline" href={`mailto:${person.email}`}>{person.email}</a> : '—'}</Fact>
+          <Fact label="Email">{person.email ? <a className="underline-offset-4 hover:underline" href={`mailto:${encodeURIComponent(person.email)}`}>{person.email}</a> : '—'}</Fact>
           <Fact label="Phone">{formatPhone(person.phone) || '—'}</Fact>
         </Facts>
       </Card>

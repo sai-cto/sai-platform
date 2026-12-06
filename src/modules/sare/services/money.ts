@@ -4,6 +4,8 @@
  */
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Scope } from '@/core/db/scope';
+import { authorize } from '@/core/rbac/permissions';
+import { P } from '../permissions';
 import { isActive, type AgingBuckets } from '../rules';
 import { sareLeaseParties, sareLeases, sareLedgerEntries, sareProperties, sareUnits } from '../schema';
 import { leaseNames, loadBalances, mergeBalances, today, type Balance, type Lease } from './portfolio';
@@ -40,6 +42,7 @@ function groupOf(lease: Lease | null, kind: string | undefined): DebtGroup {
 
 /** Everyone with an unpaid balance today, largest first, with totals per group. */
 export async function loadDelinquency(s: Scope, day: string = today()): Promise<Delinquency> {
+  authorize(s.ctx, P.moneyRead);
   const perPerson = await loadBalances(s, day);
   const balances = mergeBalances(perPerson, (b) => `${b.leaseId ?? ''}|${b.unitId ?? ''}`).filter((b) => b.owedCents > 0);
   const leaseIds = [...new Set(balances.map((b) => b.leaseId).filter((id): id is string => !!id))];
@@ -79,6 +82,7 @@ export type LedgerLine = typeof sareLedgerEntries.$inferSelect & { balanceCents:
 
 /** One lease's charges and payments, oldest first, with a running balance (charges less payments). */
 export async function leaseLedger(s: Scope, leaseId: string): Promise<{ lines: LedgerLine[]; chargedCents: number; paidCents: number; owedTodayCents: number }> {
+  authorize(s.ctx, P.moneyRead);
   const entries = await s.db
     .select()
     .from(sareLedgerEntries)

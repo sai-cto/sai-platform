@@ -7,9 +7,11 @@
 import { describe, expect, it } from 'vitest';
 import { withScope } from '@/core/db/scope';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/core/errors';
+import { updateRecord } from '@/core/records/records';
+import { applicationEntity } from '@/modules/sare/entities';
 import { P } from '@/modules/sare/permissions';
 import { dashboardSummary, nextYearOf, occupancyOf } from '@/modules/sare/services/dashboard';
-import { getLeaseDetail, getPerson, getUnitDetail, listLeases, listPeople } from '@/modules/sare/services/leases';
+import { getLeaseDetail, getPerson, getUnitDetail, listLeases, listPeople, pageOf } from '@/modules/sare/services/leases';
 import { listApplications, listShowings, setApplicationStatus } from '@/modules/sare/services/leasing';
 import { createWorkOrder, getWorkOrder, listVendors, listWorkOrders, updateWorkOrder } from '@/modules/sare/services/maintenance';
 import { leaseLedger, loadDelinquency } from '@/modules/sare/services/money';
@@ -110,6 +112,25 @@ describe('sare: leases and people', () => {
   });
 });
 
+describe('sare: ids and page numbers from the URL', () => {
+  it('treats anything that is not an id as "not found", not as a server error', async () => {
+    const ctx = await admin();
+    await expect(withScope(ctx, P.propertiesRead, (s) => getLeaseDetail(s, 'not-an-id'))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(withScope(ctx, P.propertiesRead, (s) => getUnitDetail(s, "1' or '1'='1"))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(withScope(ctx, P.maintenanceRead, (s) => getWorkOrder(s, ''))).rejects.toBeInstanceOf(NotFoundError);
+    expect(() => removeDeduction(ctx, 'nope')).toThrow(NotFoundError);
+  });
+
+  it('reads a page number, and falls back to page 1 for nonsense or a huge number', () => {
+    expect(pageOf('3')).toBe(3);
+    expect(pageOf(undefined)).toBe(1);
+    expect(pageOf('0')).toBe(1);
+    expect(pageOf('-2')).toBe(1);
+    expect(pageOf('abc')).toBe(1);
+    expect(pageOf('1e21')).toBe(1);
+  });
+});
+
 describe('sare: money (view only)', () => {
   it('one resident owes this month: delinquency shows that lease and nothing else', async () => {
     const result = await withScope(await admin(), P.moneyRead, (s) => loadDelinquency(s));
@@ -182,6 +203,7 @@ describe('sare: maintenance', () => {
     const order = await createWorkOrder(ctx, { unitId: unit.id, description: 'Test: tap drips.', priority: 'normal', type: 'resident' });
     const blank = { assignee: '', vendorId: '', scheduledOn: '', statusNotes: '' };
     await expect(updateWorkOrder(ctx, order.id, { ...blank, status: 'scheduled' })).rejects.toThrow('Give the date');
+    await expect(async () => updateWorkOrder(ctx, order.id, { ...blank, status: 'scheduled', scheduledOn: '2026-02-30' })).rejects.toThrow('must be a real date');
     await expect(updateWorkOrder(ctx, order.id, { ...blank, status: 'assigned', vendorId: '00000000-0000-4000-8000-000000000000' })).rejects.toThrow('Choose a vendor');
     const [vendor] = await withScope(ctx, P.maintenanceRead, (s) => listVendors(s));
     const scheduled = await updateWorkOrder(ctx, order.id, { ...blank, status: 'scheduled', scheduledOn: today(), vendorId: vendor.id });
@@ -206,8 +228,25 @@ describe('sare: leasing', () => {
     expect(updated.status).toBe('approved');
     await setApplicationStatus(ctx, rows[0].application.id, 'decision_pending');
     await expect(async () => setApplicationStatus(ctx, rows[0].application.id, 'converted')).rejects.toThrow('Choose a status');
+    await expect(setApplicationStatus(ctx, '00000000-0000-4000-8000-000000000000', 'approved')).rejects.toBeInstanceOf(NotFoundError);
     const staffCtx = await staff();
     await expect(withScope(staffCtx, P.leasingRead, (s) => listApplications(s, { page: 1 }))).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('an application that has become a lease can no longer be decided', async () => {
+    const ctx = await admin();
+    const { rows } = await withScope(ctx, P.leasingRead, (s) => listApplications(s, { status: 'all', page: 1 }));
+    const id = rows[0].application.id;
+    await withScope(ctx, P.leasingWrite, (s) => updateRecord(s, applicationEntity, id, { status: 'converted' }));
+    await expect(setApplicationStatus(ctx, id, 'denied')).rejects.toThrow('already become a lease');
+    await withScope(ctx, P.leasingWrite, (s) => updateRecord(s, applicationEntity, id, { status: 'decision_pending' }));
+  });
+
+  it('the dashboard counts applications in progress the same way the Leasing page does', async () => {
+    const ctx = await admin();
+    const list = await withScope(ctx, P.leasingRead, (s) => listApplications(s, { page: 1 }));
+    const summary = await withScope(ctx, P.propertiesRead, (s) => dashboardSummary(s, { withMoney: false, withLeasing: true }));
+    expect(summary.applicationsOpen).toBe(list.openCount);
   });
 
   it('splits showings into those ahead and those past', async () => {
@@ -227,6 +266,14 @@ describe('sare: turnover and deposits', () => {
     expect(board.moveOuts.filter((m) => m.reRented)).toHaveLength(3);
     expect(board.moveIns).toHaveLength(3);
     expect(board.depositsHeldCents).toBe(sum(DEMO_RENTS));
+  });
+
+  it('the dashboard counts the same move-outs and move-ins as the board', async () => {
+    const ctx = await admin();
+    const board = await withScope(ctx, P.propertiesRead, (s) => turnoverBoard(s));
+    const summary = await withScope(ctx, P.propertiesRead, (s) => dashboardSummary(s, { withMoney: false, withLeasing: false }));
+    expect(summary.moveOuts).toBe(board.moveOuts.length);
+    expect(summary.moveIns).toBe(board.moveIns.length);
   });
 
   it('records a deduction, refuses one above the deposit, and removes one', async () => {

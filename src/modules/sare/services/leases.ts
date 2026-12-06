@@ -9,9 +9,20 @@ import { leaseNames, today } from './portfolio';
 
 export const PAGE_SIZE = 50;
 
+/** No list has more pages than this; a larger number in the URL is treated as page 1. */
+const MAX_PAGE = 10_000;
+
 export function pageOf(raw: string | undefined): number {
   const n = Number(raw);
-  return Number.isInteger(n) && n > 0 ? n : 1;
+  return Number.isInteger(n) && n > 0 && n <= MAX_PAGE ? n : 1;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** An id from a URL or a form: anything that is not an id is simply "not found". */
+export function requireId(id: string, what: string): string {
+  if (!UUID.test(id)) throw new NotFoundError(`That ${what} was not found.`);
+  return id;
 }
 
 export type Person = typeof sarePeople.$inferSelect;
@@ -32,6 +43,7 @@ export async function partiesOf(s: Scope, leaseIds: string[]): Promise<Map<strin
 }
 
 export async function getUnitDetail(s: Scope, unitId: string) {
+  requireId(unitId, 'unit');
   const [row] = await s.db.select({ unit: sareUnits, property: sareProperties }).from(sareUnits).innerJoin(sareProperties, eq(sareProperties.id, sareUnits.propertyId)).where(and(s.where(sareUnits), eq(sareUnits.id, unitId)));
   if (!row) throw new NotFoundError('That unit was not found.');
   const [leases, workOrders, turns, inspections] = await Promise.all([
@@ -49,6 +61,7 @@ export async function getUnitDetail(s: Scope, unitId: string) {
 }
 
 export async function getLeaseDetail(s: Scope, leaseId: string) {
+  requireId(leaseId, 'lease');
   const [row] = await s.db
     .select({ lease: sareLeases, unit: sareUnits, property: sareProperties })
     .from(sareLeases)
@@ -92,7 +105,7 @@ export async function listLeases(s: Scope, filter: LeaseFilter) {
       .innerJoin(sareUnits, eq(sareUnits.id, sareLeases.unitId))
       .innerJoin(sareProperties, eq(sareProperties.id, sareUnits.propertyId))
       .where(where)
-      .orderBy(desc(sareLeases.startDate), asc(sareUnits.name))
+      .orderBy(desc(sareLeases.startDate), asc(sareUnits.name), asc(sareLeases.id))
       .limit(PAGE_SIZE)
       .offset((filter.page - 1) * PAGE_SIZE),
     s.db.select({ n: sql<number>`count(*)::int` }).from(sareLeases).innerJoin(sareUnits, eq(sareUnits.id, sareLeases.unitId)).where(where),
@@ -114,7 +127,7 @@ export async function listPeople(s: Scope, filter: { q?: string; role?: string; 
   const roleWhere = filter.role === 'resident' || filter.role === 'cosigner' ? sql`exists (select 1 from ${sareLeaseParties} lp where lp.person_id = ${sarePeople.id} and lp.role = ${filter.role})` : undefined;
   const where = and(s.where(sarePeople), matching, roleWhere);
   const [people, [count]] = await Promise.all([
-    s.db.select().from(sarePeople).where(where).orderBy(asc(sarePeople.lastName), asc(sarePeople.firstName)).limit(PAGE_SIZE).offset((filter.page - 1) * PAGE_SIZE),
+    s.db.select().from(sarePeople).where(where).orderBy(asc(sarePeople.lastName), asc(sarePeople.firstName), asc(sarePeople.id)).limit(PAGE_SIZE).offset((filter.page - 1) * PAGE_SIZE),
     s.db.select({ n: sql<number>`count(*)::int` }).from(sarePeople).where(where),
   ]);
   const latest = await latestLeaseOf(s, people.map((p) => p.id));
@@ -143,6 +156,7 @@ async function latestLeaseOf(s: Scope, personIds: string[]): Promise<Map<string,
 }
 
 export async function getPerson(s: Scope, personId: string) {
+  requireId(personId, 'person');
   const [person] = await s.db.select().from(sarePeople).where(and(s.where(sarePeople), eq(sarePeople.id, personId)));
   if (!person) throw new NotFoundError('That person was not found.');
   const leases = (await leasesOfPeople(s, [personId])).get(personId) ?? [];

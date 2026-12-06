@@ -1,5 +1,5 @@
 /** Maintenance: the work order queue, one work order, and the vendors list. */
-import { and, asc, desc, eq, ilike, inArray, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { withScope, type Scope } from '@/core/db/scope';
 import { NotFoundError, ValidationError } from '@/core/errors';
@@ -9,7 +9,7 @@ import { workOrderEntity } from '../entities';
 import { P } from '../permissions';
 import { sareProperties, sareUnits, sareVendors, sareWorkOrders, type WorkOrderPriority, type WorkOrderStatus, type WorkOrderType } from '../schema';
 import { CLOSED_WORK_ORDER_STATUSES } from './dashboard';
-import { PAGE_SIZE } from './leases';
+import { PAGE_SIZE, requireId } from './leases';
 import { today } from './portfolio';
 
 export const WORK_ORDER_STATUSES: WorkOrderStatus[] = ['new', 'assigned', 'scheduled', 'waiting', 'work_done', 'completed', 'canceled'];
@@ -36,7 +36,7 @@ export async function listWorkOrders(s: Scope, filter: WorkOrderFilter) {
       .leftJoin(sareUnits, eq(sareUnits.id, sareWorkOrders.unitId))
       .leftJoin(sareVendors, eq(sareVendors.id, sareWorkOrders.vendorId))
       .where(where)
-      .orderBy(sql`case when ${sareWorkOrders.status} in ('completed', 'canceled') then 1 else 0 end`, sql`case ${sareWorkOrders.priority} when 'urgent' then 0 when 'normal' then 1 else 2 end`, desc(sareWorkOrders.requestedAt))
+      .orderBy(sql`case when ${sareWorkOrders.status} in ('completed', 'canceled') then 1 else 0 end`, sql`case ${sareWorkOrders.priority} when 'urgent' then 0 when 'normal' then 1 else 2 end`, sql`${sareWorkOrders.requestedAt} desc nulls last`, asc(sareWorkOrders.id))
       .limit(PAGE_SIZE)
       .offset((filter.page - 1) * PAGE_SIZE),
     s.db.select({ n: sql<number>`count(*)::int` }).from(sareWorkOrders).leftJoin(sareUnits, eq(sareUnits.id, sareWorkOrders.unitId)).where(where),
@@ -48,6 +48,7 @@ export async function listWorkOrders(s: Scope, filter: WorkOrderFilter) {
 }
 
 export async function getWorkOrder(s: Scope, id: string) {
+  requireId(id, 'work order');
   const [row] = await s.db
     .select({ order: sareWorkOrders, unitName: sareUnits.name, property: sareProperties.name })
     .from(sareWorkOrders)
@@ -104,7 +105,7 @@ const orderUpdate = z.object({
   status: z.enum(['new', 'assigned', 'scheduled', 'waiting', 'work_done', 'completed', 'canceled']),
   assignee: z.string().trim().max(200),
   vendorId: z.string().uuid().or(z.literal('')),
-  scheduledOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'The scheduled date must be a date').or(z.literal('')),
+  scheduledOn: z.string().date('The scheduled date must be a real date').or(z.literal('')),
   statusNotes: z.string().trim().max(2000),
 });
 

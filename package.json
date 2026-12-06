@@ -41,7 +41,8 @@
     "hhmc:numbers": "tsx scripts/hhmc-numbers.ts",
     "hhmc:sync-to-pilot": "tsx scripts/hhmc-sync/index.ts",
     "sare:import": "tsx scripts/sare-import/index.ts",
-    "sare:verify": "tsx scripts/sare-import/verify.ts"
+    "sare:verify": "tsx scripts/sare-import/verify.ts",
+    "sare:scrub": "python3 -I scripts/sare-import/scrub.py data/appfolio-raw"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1173.0",

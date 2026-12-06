@@ -25,6 +25,9 @@ const APPLICATION_STATUS: Record<string, string> = {
 };
 
 /** A group header ("-> Property …") or a totals row, not a record. */
+/** A unit's short name ("S401") must be at least this long to stand in for the full name. */
+const MIN_ALIAS_LENGTH = 3;
+
 const isGroup = (first: string) => first.startsWith('->');
 const isTotal = (first: string) => /^Total\b|^\d+ Units?$/.test(first);
 
@@ -81,10 +84,13 @@ export function mapExports(dir: string, businessId: string, environment: string,
   /** The unit a free-text cell names: an exact name, or the longest unit name inside it. */
   // Older reports call "409 College Ave Residences - Existing-S401" just "S401".
   const lookup = new Map<string, Row>(units);
+  const shortNames = new Map<string, Row[]>();
   for (const [name, unit] of units) {
     const short = name.slice(name.lastIndexOf('-') + 1).trim();
-    if (short && short !== name && !lookup.has(short)) lookup.set(short, unit);
+    if (short.length >= MIN_ALIAS_LENGTH && short !== name) shortNames.set(short, [...(shortNames.get(short) ?? []), unit]);
   }
+  // Only an unambiguous short name is used: one unit, and not already a unit's full name.
+  for (const [short, matches] of shortNames) if (matches.length === 1 && !lookup.has(short)) lookup.set(short, matches[0]);
   const unitNames = [...lookup.keys()].sort((a, b) => b.length - a.length);
   const findUnit = (text: string): Row | null => {
     const t = (text ?? '').trim();
@@ -105,7 +111,9 @@ export function mapExports(dir: string, businessId: string, environment: string,
     if (!tenant || !status) continue;
     if (!unit) { skip('tenant on a unit that is not in the unit directory'); continue; }
     const email = firstEmail(row['Emails']);
-    const personKey = `person:${nameKey(tenant)}|${email ?? ''}`;
+    // One person = one name and email. With no email, the unit keeps two same-named people apart;
+    // a name with no Latin letters is kept as written.
+    const personKey = `person:${nameKey(tenant) || tenant.toLowerCase()}|${email ?? `@${unit.name}`}`;
     if (!people.has(personKey)) {
       const named = row['First Name'] || row['Last Name'] ? { first: (row['First Name'] ?? '').trim(), last: (row['Last Name'] ?? '').trim() } : splitName(row['Company Name'] || tenant);
       people.set(personKey, { ...base(personKey), firstName: named.first, lastName: named.last, email, phone: firstPhone(row['Phone Numbers']) });

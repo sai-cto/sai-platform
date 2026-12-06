@@ -1,5 +1,5 @@
 {
-  "id": "b822ce7b-38e9-47f7-a78b-cc5e791666ab",
+  "id": "1e9cd2b9-bcdd-4012-a5f5-08b5258e9380",
   "prevId": "4f6dce44-1660-4872-9bdf-9c38459ce052",
   "version": "7",
   "dialect": "postgresql",
@@ -17853,6 +17853,33 @@
             },
             {
               "expression": "af_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sare_work_orders_number": {
+          "name": "sare_work_orders_number",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

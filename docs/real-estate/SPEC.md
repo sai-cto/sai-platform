@@ -33,7 +33,7 @@ side, and "lease year" (e.g. 2026–27, June to May) is a first-class filter eve
 
 ## Screens (built in this order)
 
-1. **Dashboard**: occupancy now; next year's leasing (units re-rented / still open for June);
+1. **Dashboard**: occupancy now; next year's leasing (leased, moving out and not re-rented, undecided);
    delinquency (residential vs commercial); open work orders; leases ending in the next 90 days;
    move-ins and move-outs coming up. Every number links to the list behind it.
 2. **Properties → units → unit**: each property's units with type, bed/bath, market rent, status
@@ -58,9 +58,9 @@ side, and "lease year" (e.g. 2026–27, June to May) is a first-class filter eve
 | `sare_properties` | A building or site | name, kind (residential / commercial), address |
 | `sare_units` | An apartment or commercial space | property, name, unit type, bedrooms, bathrooms, sqft, market rent, default deposit, is revenue |
 | `sare_people` | A resident, co-signer or other occupant | first/last name, email, phone |
-| `sare_leases` | AppFolio's "occupancy": one lease on one unit | unit, status (future, current, notice, past), lease year, start, end, move-in, move-out, rent, deposit, af key |
-| `sare_lease_parties` | Who is on a lease | lease, person, role (resident, co-signer, occupant), is primary (holds the rent), rent share (optional), co-signs for (person) |
-| `sare_ledger_entries` | Charges and receipts | lease, unit, date, kind (charge / payment), account, description, amount, paid amount, payment type, reference |
+| `sare_leases` | AppFolio's "occupancy": one lease on one unit | unit, status (future, current, notice, past), lease year, start, end, move-in, move-out, rent, deposit, lease document (signed / out for signing / on file / none), countersigned on, still-current-in-AppFolio flag |
+| `sare_lease_parties` | Who is on a lease | lease, person, role (resident, co-signer, occupant), is primary (holds the rent), rent share (optional), co-signs for (person), the person's own AppFolio status |
+| `sare_ledger_entries` | Charges and receipts | lease, unit, person charged or paying, date, kind (charge / payment), account, description, amount, paid amount, payment type, reference |
 | `sare_vendors` | Contractors | company, trade, phone, email, insurance expiry, do not use |
 | `sare_work_orders` | Maintenance | number, unit or property, type (resident / internal / unit turn), priority, status, description, vendor, assignee, requested on, scheduled, completed on, amount |
 | `sare_applications` | Rental applications | applicant, co-signer for, unit / unit type wanted, received, desired move-in, status, source, group ref |
@@ -83,9 +83,9 @@ same way).
 | Tenant Directory → Emails, Phone Numbers (first of each) | `sare_people.email`, `phone` |
 | Tenant Directory → Status (Future / Current / Notice / Past / Evict) | `sare_leases.status` |
 | Tenant Directory → Tenant Type (Financially Responsible / Co-signer / Other Occupant) | `sare_lease_parties.role` (resident / cosigner / occupant) |
-| Tenant Directory → Move-in, Lease To, Rent, Deposit (grouped by unit + status + lease end = one occupancy) | `sare_leases.move_in`, `end_date`, `rent_cents`, `deposit_cents` |
+| Tenant Directory → Lease From, Lease To, Move-in, Move-out, Rent, Deposit, Primary Tenant (people on one unit with the same lease from/to = one occupancy) | `sare_leases.start_date`, `end_date`, `move_in`, `move_out`, `rent_cents`, `deposit_cents`; `sare_lease_parties.is_primary` |
 | Rent Roll → Lease From / Lease To, Rent, Deposit, Move-out (current occupancy) | `sare_leases.start_date`, `end_date`, `rent_cents`, `deposit_cents`, `move_out` |
-| Lease History → Unit, Tenant Name, Lease Start, Lease End, Rent | past `sare_leases` |
+| Lease History → Rent, Security Deposit, Move Out, Status, Countersigned Date (matched by unit + lease start + end) | rent and deposit of past leases; `sare_leases.signing`, `countersigned_on` |
 | Charge Detail → Charge Date, Account Name, Charge Amount, Paid Amount, Charge Description, Unit | `sare_ledger_entries` (kind = charge) |
 | Receivables Activity → Receipt Date, Receipt Amount, Payment Type, Remarks, Reference, Unit | `sare_ledger_entries` (kind = payment) |
 | Delinquency → Amount Receivable, 0-30, 30+ | computed from ledger (shown beside AppFolio's figure while we migrate) |

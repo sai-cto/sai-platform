@@ -4,10 +4,12 @@
  *   npm run sare:import              load data/appfolio-raw/*.csv into Real Estate live mode
  *   npm run sare:import -- --dry-run show what would be written, write nothing
  *   npm run sare:import -- --dir <folder>
- *   npm run sare:import -- --prune   also remove imported rows that are no longer in the exports
+ *   npm run sare:import -- --no-prune  keep imported rows that are no longer in the exports
  *
  * Safe to run again: every imported row has a stable id and an af_key, and is inserted or updated
- * on (business, mode, af_key). Rows people made in the app are never touched. The first run removes
+ * on (business, mode, af_key). Imported rows that are no longer in the exports are removed (a lease's
+ * key includes its dates, so a corrected date makes a new row and the old one must go). Rows people
+ * made in the app are never touched. The first run removes
  * the fake demo rows the seed put in Real Estate live.
  *
  * It only ever writes sare_* tables, only for the Real Estate business, only in live mode, and only
@@ -18,7 +20,7 @@ import path from 'node:path';
 import { and, eq, getTableColumns, getTableName, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { loadEnv, requireEnv } from '../lib/env';
-import { arg, assertLocalDatabase, COUNTS_FILE, exportDir } from './lib';
+import { arg, assertLocalDatabase, assertUnmarkedDatabase, COUNTS_FILE, exportDir } from './lib';
 import { mapExports, type Row, type TableKey } from './map';
 
 const BUSINESS = 'sare';
@@ -29,6 +31,7 @@ async function main() {
   loadEnv();
   if (arg('--target')) throw new Error('Refusing: the Real Estate import has no remote target. It only loads the local database.');
   assertLocalDatabase(requireEnv('DATABASE_URL'));
+  await assertUnmarkedDatabase(requireEnv('DATABASE_URL'));
   const dir = exportDir();
   if (!fs.existsSync(path.join(dir, 'unit_directory.csv'))) throw new Error(`Refusing: no AppFolio exports in ${dir} (expected unit_directory.csv and the others).`);
   const dryRun = process.argv.includes('--dry-run');
@@ -37,6 +40,7 @@ async function main() {
   const { withScope, txOf } = await import('../../src/core/db/scope');
   const { closeDb } = await import('../../src/core/db/client');
   const { logActivity } = await import('../../src/core/audit/log');
+  const { customers } = await import('../../src/core/db/schema/tenant');
   const schema = await import('../../src/modules/sare/schema');
   const { P } = await import('../../src/modules/sare/permissions');
   type Scope = import('../../src/core/db/scope').Scope;
@@ -101,6 +105,13 @@ async function main() {
         const rows = await tx.delete(t).where(and(eq(t.businessId, businessId), eq(t.environment, ENVIRONMENT), made, isNull(t.createdBy))).returning({ id: t.id });
         n += rows.length;
       }
+      // The demo seed's fake people in the shared customers list (reserved example addresses, made by the seed): archived, not deleted.
+      const fake = await tx
+        .update(customers)
+        .set({ archivedAt: new Date() })
+        .where(and(eq(customers.businessId, businessId), eq(customers.environment, ENVIRONMENT), isNull(customers.externalRef), isNull(customers.createdBy), isNull(customers.archivedAt), sql`${customers.email} ~* '@([a-z0-9-]+\\.)*example\\.(com|org|net)$'`))
+        .returning({ id: customers.id });
+      if (fake.length) console.log(`Archived ${fake.length} fake demo customers (Real Estate live only).`);
       return n;
     });
     if (removed) console.log(`Removed ${removed} fake demo rows from Real Estate live.`);
@@ -116,22 +127,31 @@ async function main() {
       });
     });
 
-    // 2b. --prune: remove imported rows that are no longer in the exports (children first). Rows made in the app are kept.
-    if (process.argv.includes('--prune')) {
-      const pruned = await scoped(async (s) => {
+    // 2b. Remove imported rows that are no longer in the exports (children first), so a lease whose
+    // dates were corrected in AppFolio does not stay behind as a second copy. Rows made in the app are
+    // never removed, and an imported lease that has a deposit deduction recorded on it is kept.
+    if (!process.argv.includes('--no-prune')) {
+      const { pruned, kept } = await scoped(async (s) => {
         let n = 0;
+        const withDeductions = new Set((await s.db.selectDistinct({ leaseId: schema.sareDepositDeductions.leaseId }).from(schema.sareDepositDeductions).where(and(eq(schema.sareDepositDeductions.businessId, businessId), eq(schema.sareDepositDeductions.environment, ENVIRONMENT)))).map((r) => r.leaseId));
+        const currentLeases = new Set(mapped.rows.leases.map((row) => row.id));
+        const keptLeases = [...withDeductions].filter((id) => !currentLeases.has(id));
         for (const [key, table] of [...tables].reverse()) {
           sareOnly(table);
           const t = table as unknown as typeof schema.sareUnits;
           const keep = new Set(mapped.rows[key].map((row) => row.afKey));
-          const existing = await s.db.select({ id: t.id, afKey: t.afKey }).from(t).where(and(eq(t.businessId, businessId), eq(t.environment, ENVIRONMENT), isNotNull(t.afKey)));
-          const gone = existing.filter((row) => !keep.has(row.afKey!)).map((row) => row.id);
+          const existing = await s.db.select().from(t).where(and(eq(t.businessId, businessId), eq(t.environment, ENVIRONMENT), isNotNull(t.afKey)));
+          const gone = existing
+            .filter((row) => !keep.has(row.afKey!))
+            .filter((row) => !(key === 'leases' && keptLeases.includes(row.id)) && !(key === 'parties' && keptLeases.includes((row as unknown as { leaseId: string }).leaseId)))
+            .map((row) => row.id);
           for (let i = 0; i < gone.length; i += BATCH) await txOf(s).delete(t).where(and(eq(t.businessId, businessId), eq(t.environment, ENVIRONMENT), inArray(t.id, gone.slice(i, i + BATCH))));
           n += gone.length;
         }
-        return n;
+        return { pruned: n, kept: keptLeases.length };
       });
-      console.log(`Pruned ${pruned} imported rows that are no longer in the exports.`);
+      if (pruned) console.log(`Removed ${pruned} imported rows that are no longer in the exports.`);
+      if (kept) console.log(`Kept ${kept} imported lease(s) that are no longer in the exports because a deposit deduction is recorded on them: review them by hand.`);
     }
 
     // 3. Counts in the database now.
