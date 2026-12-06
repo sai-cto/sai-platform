@@ -7,6 +7,7 @@
  * Fake data only (example.com, 555 numbers, made-up addresses).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { linkTokenOf } from './link-token';
 import { withScope } from '@/core/db/scope';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { P } from '@/modules/hhmc/permissions';
@@ -286,7 +287,7 @@ describe('a 16 ft or 26 ft truck, nothing reserved (TRUCK-1)', () => {
     for (const size of ['26', '26', '16']) {
       const job = await newCustomerJob(ctx, { moveDate: moveDay, truckSize: size });
       const est = await sendEstimate(ctx, job.id);
-      { const c = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]); await signEstimateByLink(c, { consent: true, initials: { valuation: 'RR', terms: 'RR', booklets: 'RR' }, signatureName: 'Robin Route', ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
+      { const c = await buildLinkContext(await linkTokenOf(await customerLinkFor(ctx, est.id))); await signEstimateByLink(c, { consent: true, initials: { valuation: 'RR', terms: 'RR', booklets: 'RR' }, signatureName: 'Robin Route', ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
       await bookJob(ctx, job.id);
       ids.push(job.id);
     }
@@ -322,7 +323,7 @@ describe('mileage once the price is settled', () => {
     const job = await newCustomerJob(ctx);
     await refreshMileage(ctx, job.id);
     const est = await sendEstimate(ctx, job.id);
-    { const c = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]); await signEstimateByLink(c, { consent: true, initials: { valuation: 'RR', terms: 'RR', booklets: 'RR' }, signatureName: 'Robin Route', ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
+    { const c = await buildLinkContext(await linkTokenOf(await customerLinkFor(ctx, est.id))); await signEstimateByLink(c, { consent: true, initials: { valuation: 'RR', terms: 'RR', booklets: 'RR' }, signatureName: 'Robin Route', ip: null, userAgent: null }); await payDepositByLink(c, { attemptKey: `dep${tag()}` }); }
     vi.unstubAllGlobals();
     fakeGoogle([300], [300]);
     await expect(refreshMileage(ctx, job.id, { force: true })).rejects.toThrow(/price is settled/);

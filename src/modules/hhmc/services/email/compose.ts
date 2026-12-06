@@ -176,7 +176,7 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
     const job = await loadJob(s, e.jobId);
     const customer = await loadCustomer(s, job.customerId);
     const snap = e.snapshot;
-    const link = estimateLink(s, e);
+    const link = await estimateLink(s, e);
     const expired = !e.signedAt && e.expiresAt !== null && e.expiresAt.getTime() <= now.getTime();
     if (expired) throw new ValidationError('This estimate has expired: send a new version first.');
     const deposit = computeDeposit(e, snap.depositBp, { byCard: false, convenienceFeeBp: snap.convenienceFeeBp });
@@ -259,7 +259,7 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
   const job = await loadJob(s, invoice.jobId);
   const customer = await loadCustomer(s, invoice.customerId);
   const balance = Math.max(balanceOf(invoice), 0);
-  const link = balance > 0 ? invoiceLink(s, invoice, now) : null;
+  const link = balance > 0 ? await invoiceLink(s, invoice, now) : null;
   const values = {
     ...common(s.ctx, customer, job),
     invoiceNumber: invoice.invoiceNumber,

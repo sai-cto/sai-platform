@@ -1,16 +1,33 @@
 /**
- * Runs before every request. Its one job: on the hosted demo site, the shared access password
- * (DEMO_ACCESS_PASSWORD) is required before anything else — pages, customer links, sign-in.
- * Off everywhere else (local development, tests): accessGateEnabled() is false there.
+ * Runs before every request. Two jobs:
+ *   1. On the customer link address (CUSTOMER_LINK_URL, src/core/links/customer-host.ts): only
+ *      customer link pages and their assets; the bare address goes to the business's website;
+ *      everything else is "not found".
+ *   2. On the hosted demo site, the shared access password (DEMO_ACCESS_PASSWORD) is required
+ *      before anything else — pages, customer links, sign-in. Off everywhere else (local
+ *      development, tests): accessGateEnabled() is false there.
  */
 import { NextResponse, type NextRequest } from 'next/server';
+import { requestHost } from '@/core/demo/pilot';
 import { ACCESS_COOKIE, accessCookieValid, accessGateEnabled, bypassesAccessGate } from '@/core/demo/demo';
+import { CUSTOMER_HOST_ROBOTS, customerHostDecision, customerLinkHost } from '@/core/links/customer-host';
 
 export function proxy(request: NextRequest) {
-  if (!accessGateEnabled() || bypassesAccessGate(request.nextUrl.pathname)) return NextResponse.next();
+  const host = requestHost(request);
+  const pathname = request.nextUrl.pathname;
+  if (pathname === '/robots.txt' && host.toLowerCase() === customerLinkHost()) {
+    return new NextResponse(CUSTOMER_HOST_ROBOTS, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  }
+  const decision = customerHostDecision(host, pathname);
+  if (decision.action === 'redirect') return NextResponse.redirect(decision.location, 301);
+  if (decision.action === 'not-found') {
+    return new NextResponse('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+  }
+
+  if (!accessGateEnabled() || bypassesAccessGate(pathname)) return NextResponse.next();
   if (accessCookieValid(request.cookies.get(ACCESS_COOKIE)?.value)) return NextResponse.next();
   const target = new URL('/access', request.url);
-  target.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search);
+  target.searchParams.set('next', pathname + request.nextUrl.search);
   // Server actions and other non-GET requests are refused outright rather than redirected.
   if (request.method !== 'GET' && request.method !== 'HEAD') return new NextResponse('Access password required.', { status: 401 });
   return NextResponse.redirect(target);

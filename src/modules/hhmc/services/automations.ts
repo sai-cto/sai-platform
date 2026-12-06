@@ -261,7 +261,7 @@ async function processRow(s: Scope, row: QueueRow, now: Date): Promise<'sent' | 
     balanceDue: invoice
       ? money(balanceDueCents(baseTotalCents(invoice), invoice.depositReceivedCents, invoice.paidCents))
       : '',
-    link: estimate ? estimateLink(s, estimate) : invoice ? invoiceLink(s, invoice, now) : '',
+    link: estimate ? await estimateLink(s, estimate) : invoice ? await invoiceLink(s, invoice, now) : '',
   };
   if (row.paymentId) {
     const payment = await one(s.db.select().from(payments).where(and(s.where(payments, 'include'), eq(payments.id, row.paymentId))));

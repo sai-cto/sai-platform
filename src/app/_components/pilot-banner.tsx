@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 
 export function PilotBanner({ text }: { text: string }) {
   const pathname = usePathname();
-  if (pathname?.startsWith('/l/')) return null;
+  if (pathname && /^\/(l|e|i)\//.test(pathname)) return null;
   return (
     <div
       role="note"

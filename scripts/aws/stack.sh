@@ -5,6 +5,8 @@
 #   SITE_DOMAIN=hiredhandsmoving.com scripts/aws/stack.sh   (1: DNS zone, still pointing at Shopify)
 #   SITE_CERTIFICATE=true scripts/aws/stack.sh           (2: after GoDaddy uses the zone's nameservers)
 #   SITE_LIVE=true scripts/aws/stack.sh                  (3: switch day; SITE_LIVE=false goes back)
+# Customer links' address (docs/aws.md "Customer links' address"), kept unless given again:
+#   PAY_DOMAIN=pay.hiredhandsmoving.com PAY_CERTIFICATE_ARN=arn:… PAY_VALIDATION_NAME=_x.pay… PAY_VALIDATION_VALUE=_y.acm-validations.aws. scripts/aws/stack.sh
 set -eu
 export AWS_PROFILE="${AWS_PROFILE:-sai}" AWS_REGION="${AWS_REGION:-us-east-1}"
 cd "$(dirname "$0")/../.."
@@ -34,6 +36,10 @@ previous() {
 SITE_DOMAIN="${SITE_DOMAIN:-$(previous SiteDomain)}"
 SITE_CERTIFICATE="${SITE_CERTIFICATE:-$(previous SiteCertificate)}"
 SITE_LIVE="${SITE_LIVE:-$(previous SiteLive)}"
+PAY_DOMAIN="${PAY_DOMAIN:-$(previous PayDomain)}"
+PAY_CERTIFICATE_ARN="${PAY_CERTIFICATE_ARN:-$(previous PayCertificateArn)}"
+PAY_VALIDATION_NAME="${PAY_VALIDATION_NAME:-$(previous PayValidationName)}"
+PAY_VALIDATION_VALUE="${PAY_VALIDATION_VALUE:-$(previous PayValidationValue)}"
 
 aws cloudformation deploy \
   --stack-name sai-console \
@@ -42,6 +48,7 @@ aws cloudformation deploy \
   --no-fail-on-empty-changeset \
   --parameter-overrides VpcId="$VPC" SubnetIds="$SUBNETS" CreateGitHubOidcProvider="$OIDC" GitHubRepo="sai-cto@42077112/sai-platform@1452250496" ConsoleUrl="${CONSOLE_URL:-}" \
     SiteDomain="$SITE_DOMAIN" SiteCertificate="${SITE_CERTIFICATE:-false}" SiteLive="${SITE_LIVE:-false}" \
+    PayDomain="$PAY_DOMAIN" PayCertificateArn="$PAY_CERTIFICATE_ARN" PayValidationName="$PAY_VALIDATION_NAME" PayValidationValue="$PAY_VALIDATION_VALUE" \
   --tags project=sai-console
 
 aws cloudformation describe-stacks --stack-name sai-console --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' --output text

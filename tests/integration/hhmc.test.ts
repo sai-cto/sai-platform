@@ -4,6 +4,7 @@
  * The pricing examples of ref §4.2 are in hhmc-pricing.test.ts.
  */
 import { and, eq } from 'drizzle-orm';
+import { linkTokenOf } from './link-token';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appointments, notifications, payments } from '@/core/db/schema';
 import { withScope } from '@/core/db/scope';
@@ -78,9 +79,7 @@ async function exampleAJob(ctx: BusinessContext) {
   return { lead, job };
 }
 
-function tokenOf(link: string) {
-  return link.split('/l/')[1];
-}
+const tokenOf = linkTokenOf;
 
 async function queueOf(ctx: BusinessContext, jobId: string) {
   return withScope(ctx, P.jobsRead, (s) =>
@@ -154,7 +153,7 @@ describe('the whole life of one move', () => {
 
     // The customer opens the link → Viewed.
     const link = await customerLinkFor(ctx, estimate.id);
-    const customer = await buildLinkContext(tokenOf(link));
+    const customer = await buildLinkContext(await tokenOf(link));
     expect(customer.role).toBe('customer_link');
     const opened = await openEstimateByLink(customer);
     expect(opened.estimate.status).toBe('viewed');
@@ -211,7 +210,7 @@ describe('the whole life of one move', () => {
     // The customer pays the balance from the invoice link → Paid → job Closed.
     const invoiceCtx = await withScope(ctx, P.invoicesRead, async (s) => {
       const { invoiceLink } = await import('@/modules/hhmc/services/common');
-      return buildLinkContext(tokenOf(invoiceLink(s, invoice)));
+      return buildLinkContext(await tokenOf(await invoiceLink(s, invoice)));
     });
     const seen = await openInvoiceByLink(invoiceCtx);
     expect(seen.invoice.invoiceNumber).toBe(invoice.invoiceNumber);
@@ -273,7 +272,7 @@ describe('estimates', () => {
     await voidEstimate(ctx, v1.id, 'Wrong date');
     expect((await loadJobAs(ctx, job.id)).stage).toBe('qualified');
     const v2 = await sendEstimate(ctx, job.id);
-    const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, v2.id)));
+    const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, v2.id)));
     await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     await expect(voidEstimate(ctx, v2.id, 'x')).rejects.toThrow(/signed estimate cannot be voided/);
     await expect(sendEstimate(ctx, job.id)).rejects.toThrow(/already has a signed estimate/);
@@ -283,7 +282,7 @@ describe('estimates', () => {
     const ctx = await admin();
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
-    const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
+    const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, est.id)));
     const sig = { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null };
     await expect(signEstimateByLink(customer, { ...sig, initials: { ...sig.initials, valuation: '' } })).rejects.toThrow(/Initial the "Valuation/);
     await expect(signEstimateByLink(customer, { ...sig, initials: { ...sig.initials, booklets: '' } })).rejects.toThrow(/Initial the "Consumer information/);
@@ -305,7 +304,7 @@ describe('automations', () => {
     const ctx = await admin();
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
-    const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
+    const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     expect((await queueOf(ctx, job.id)).filter((r) => r.trigger === 'estimate_sent').every((r) => r.q.status === 'cancelled')).toBe(true);
     // A drip queued after signing (e.g. by an older version of the rules) is cancelled by booking.
@@ -420,7 +419,7 @@ describe('jobs, booking and the schedule', () => {
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
     await expect(bookJob(ctx, job.id)).rejects.toThrow(/must sign/);
-    const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
+    const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     // Confirmed only once the deposit is paid (managers' feedback round 1).
     await expect(bookJob(ctx, job.id)).rejects.toThrow(/deposit .* is not paid/);
@@ -478,7 +477,7 @@ describe('invoices', () => {
     await addQuoteLine(ctx, job.id, { section: 'transportation_labor', name: '2 Men', unit: 'hour', qty: '1', rate: '195' });
     const est = await sendEstimate(ctx, job.id);
     expect(est.totalCents).toBe(19500);
-    const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
+    const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     const dep = await payDepositByLink(customer, { attemptKey: `t${tag()}` });
     expect(dep.ok && dep.payment.amountCents).toBe(3900);
@@ -537,7 +536,7 @@ describe('permissions and separation', () => {
     // A sandbox move uses the mock provider and stays in the sandbox.
     const s = await exampleAJob(sandbox);
     const sEst = await sendEstimate(sandbox, s.job.id);
-    const sCustomer = await buildLinkContext(tokenOf(await customerLinkFor(sandbox, sEst.id)));
+    const sCustomer = await buildLinkContext(await tokenOf(await customerLinkFor(sandbox, sEst.id)));
     await signEstimateByLink(sCustomer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Sandbox', ip: null, userAgent: null });
     const dep = await payDepositByLink(sCustomer, { attemptKey: `t${tag()}` });
     expect(dep.ok).toBe(true);
@@ -554,7 +553,7 @@ describe('customer links (src/core/links)', () => {
     const ctx = await admin();
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
-    const token = tokenOf(await customerLinkFor(ctx, est.id));
+    const token = await tokenOf(await customerLinkFor(ctx, est.id));
     expect(verifyLink(token).s).toBe(est.id);
     const [body, sig] = token.split('.');
     const swapped = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, 'base64url').toString()), s: job.id })).toString('base64url');
@@ -599,7 +598,7 @@ describe('review gate round 1: regressions', () => {
   async function signedJob(ctx: BusinessContext) {
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
-    const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
+    const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, est.id)));
     return { job, est, customer };
   }
 
@@ -652,7 +651,7 @@ describe('review gate round 1: regressions', () => {
     const { job } = await exampleAJob(ctx);
     await setQuoteOptions(ctx, job.id, { serviceTaxOn: false });
     const est = await sendEstimate(ctx, job.id);
-    const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
+    const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, sig);
     const dep = await payDepositByLink(customer, { attemptKey: `t${tag()}x` });
     expect(dep.ok && dep.payment.amountCents).toBe(13650); // 20% of $682.50, no fee
@@ -706,7 +705,7 @@ describe('review gate round 2: regressions', () => {
     const ctx = await admin();
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
-    const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
+    const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, est.id)));
     await Promise.allSettled([markLost(ctx, job.id, 'Gone'), signEstimateByLink(customer, sig)]);
     const [row] = await withScope(ctx, P.jobsRead, (s) => s.db.select().from(hhmcEstimates).where(and(s.where(hhmcEstimates), eq(hhmcEstimates.id, est.id))));
     const stage = (await loadJobAs(ctx, job.id)).stage;
@@ -720,7 +719,7 @@ describe('review gate round 2: regressions', () => {
     const ctx = await admin();
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
-    const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
+    const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, sig);
     await payDepositByLink(customer, { attemptKey: `t${tag()}d` });
     await bookJob(ctx, job.id);
@@ -740,7 +739,7 @@ describe('review gate round 2: regressions', () => {
     const ctx = await admin();
     const { job } = await exampleAJob(ctx);
     const v1 = await sendEstimate(ctx, job.id);
-    const oldCustomer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, v1.id)));
+    const oldCustomer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, v1.id)));
     await Promise.allSettled([sendEstimate(ctx, job.id), openEstimateByLink(oldCustomer)]);
     const rows = await withScope(ctx, P.jobsRead, (s) => s.db.select().from(hhmcEstimates).where(and(s.where(hhmcEstimates), eq(hhmcEstimates.jobId, job.id))));
     expect(rows.filter((r) => ['sent', 'viewed', 'signed'].includes(r.status)).length).toBeLessThanOrEqual(1);
@@ -750,10 +749,11 @@ describe('review gate round 2: regressions', () => {
     const ctx = await admin();
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
-    const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
+    const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, sig);
     const link = await customerLinkFor(ctx, est.id);
-    expect(() => verifyLink(tokenOf(link), new Date(Date.now() + 60 * DAY))).not.toThrow();
+    const token = await tokenOf(link);
+    expect(() => verifyLink(token, new Date(Date.now() + 60 * DAY))).not.toThrow();
   });
 
   it('customer-link actions call only link services (never a staff service with the link context)', async () => {
@@ -775,7 +775,7 @@ describe('review gate round 3: regressions', () => {
     const ctx = await admin();
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
-    const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
+    const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     await payDepositByLink(customer, { attemptKey: `t${tag()}d` });
     await bookJob(ctx, job.id);
@@ -805,7 +805,7 @@ describe('FEE-0: no card fee (NYSDOT Case 30181)', () => {
     expect(q.quote.convenienceFeeOn).toBe(false);
     expect(q.totals.convenienceFeeCents).toBe(0);
     const est = await sendEstimate(ctx, job.id);
-    const customer = await buildLinkContext(tokenOf(await customerLinkFor(ctx, est.id)));
+    const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null });
     const { recordDeposit } = await import('@/modules/hhmc/services/estimates');
     const cash = await recordDeposit(ctx, est.id, { method: 'cash', attemptKey: `c${tag()}x` });

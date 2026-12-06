@@ -41,6 +41,24 @@ Parameters:
     Type: String
     AllowedValues: ['true', 'false']
     Default: 'false'
+  # Customer links' own address (pay.<website domain>), in front of the console: CloudFront with
+  # its certificate, serving customer link pages only (the app refuses everything else there).
+  #   PayDomain + PayCertificateArn – the address and its issued ACM certificate (us-east-1);
+  #   PayValidationName/Value       – the certificate's DNS check record, kept in SiteZone.
+  PayDomain:
+    Type: String
+    Default: ''
+    Description: The customer link address (pay.hiredhandsmoving.com), or empty.
+  PayCertificateArn:
+    Type: String
+    Default: ''
+    Description: An issued ACM certificate for PayDomain in us-east-1, or empty.
+  PayValidationName:
+    Type: String
+    Default: ''
+  PayValidationValue:
+    Type: String
+    Default: ''
 
 Conditions:
   HasConsoleUrl: !Not [!Equals [!Ref ConsoleUrl, '']]
@@ -48,6 +66,9 @@ Conditions:
   HasSiteDomain: !Not [!Equals [!Ref SiteDomain, '']]
   HasSiteCert: !And [!Condition HasSiteDomain, !Equals [!Ref SiteCertificate, 'true']]
   SiteIsLive: !And [!Condition HasSiteCert, !Equals [!Ref SiteLive, 'true']]
+  HasPayCert: !And [!Condition HasConsoleUrl, !Not [!Equals [!Ref PayDomain, '']], !Not [!Equals [!Ref PayCertificateArn, '']]]
+  PayRecordInZone: !And [!Condition HasSiteDomain, !Condition HasPayCert]
+  PayValidationInZone: !And [!Condition HasSiteDomain, !Not [!Equals [!Ref PayValidationName, '']]]
 
 Resources:
   # ---------- Network: the database accepts connections only from the app's tasks ----------
@@ -568,6 +589,61 @@ Resources:
               StringEquals:
                 AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${SiteDistribution}'
 
+
+  # ---------- Customer links' address (PayDomain): CloudFront in front of the console ----------
+  # Nothing is cached (every page is per customer). The console sees the visitor's address in
+  # X-Forwarded-Host and serves only customer link pages there (src/core/links/customer-host.ts).
+  PayDistribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: HasPayCert
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Customer links (pay subdomain) in front of the SAI Console
+        Aliases: [!Ref PayDomain]
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        ViewerCertificate:
+          AcmCertificateArn: !Ref PayCertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: console
+            DomainName: !Select [2, !Split ['/', !Ref ConsoleUrl]]
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+              OriginReadTimeout: 60
+            OriginCustomHeaders:
+              - { HeaderName: X-Forwarded-Host, HeaderValue: !Ref PayDomain }
+        DefaultCacheBehavior:
+          TargetOriginId: console
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # Managed-AllViewerExceptHostHeader
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03 # Managed-SecurityHeadersPolicy (HSTS …)
+  PayRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: PayRecordInZone
+    Properties:
+      HostedZoneId: !Ref SiteZone
+      Name: !Ref PayDomain
+      Type: CNAME
+      TTL: '300'
+      ResourceRecords: [!GetAtt PayDistribution.DomainName]
+  PayValidationRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: PayValidationInZone
+    Properties:
+      HostedZoneId: !Ref SiteZone
+      Name: !Ref PayValidationName
+      Type: CNAME
+      TTL: '3600'
+      ResourceRecords: [!Ref PayValidationValue]
+
 Outputs:
   DatabaseHost: { Value: !GetAtt Database.Endpoint.Address }
   DatabaseOwnerSecretArn: { Value: !Ref DatabaseOwnerSecret }
@@ -590,3 +666,7 @@ Outputs:
     Condition: HasSiteDomain
     Description: Put these four at the domain's registrar (GoDaddy) to use the Route 53 zone.
     Value: !Join [', ', !GetAtt SiteZone.NameServers]
+  PayDistributionDomain:
+    Condition: HasPayCert
+    Description: Where the customer link address points (CNAME at the DNS host).
+    Value: !GetAtt PayDistribution.DomainName

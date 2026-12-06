@@ -56,7 +56,8 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(page.getByText('Estimate prepared', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Copy link' }).click();
   const link = await page.getByLabel('Customer link').inputValue();
-  expect(link).toMatch(/\/l\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+  // Short and branded: "/e/<estimate number>-<10-character code>", nothing personal in it.
+  expect(link).toMatch(/\/e\/\d+-[A-Za-z0-9]{10}$/);
   const linkPath = new URL(link).pathname;
 
   // The customer, with no account.
@@ -64,6 +65,7 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await customer.goto(linkPath);
   // One page: the move, the estimate, the full T&C, then sign and pay.
   await expect(customer.getByRole('heading', { name: 'Your move' })).toBeVisible();
+  await expect(customer.getByTestId('secure-checkout')).toBeVisible();
   await expect(customer.getByText('$682.50').first()).toBeVisible();
   await expect(customer.getByLabel('Terms and Conditions')).toBeVisible();
   await expect(customer.getByText(/credit card fee/i)).toHaveCount(0);
@@ -140,6 +142,7 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   // The customer pays from the invoice's payment link.
   await page.getByRole('button', { name: 'Copy payment link' }).click();
   const invoicePath = new URL(await page.getByLabel('Customer link').inputValue()).pathname;
+  expect(invoicePath).toMatch(/^\/i\/\d+-[A-Za-z0-9]{10}$/);
   await customer.goto(invoicePath);
   await expect(customer.getByTestId('sign-and-pay-button')).toHaveText('Pay $253.50');
   await expect(customer.getByText('Use my card on file: Visa •••• 4242 ($253.50)')).toBeVisible();

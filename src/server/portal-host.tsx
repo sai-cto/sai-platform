@@ -21,12 +21,14 @@ export async function PortalHost({
   segments,
   searchParams,
   basePath,
+  linkToken,
 }: {
   ctx: BusinessContext;
   portal: PortalDef;
   segments: string[];
   searchParams: Record<string, string | string[] | undefined>;
   basePath: string;
+  linkToken?: string;
 }) {
   const match = matchRoute(portal, segments);
   if (!match || !ctx.permissions.has(match.route.permission)) notFound();
@@ -45,7 +47,7 @@ export async function PortalHost({
   // Module pages are async server components, i.e. plain async functions. Calling the page
   // here (instead of leaving it for React to render later) means a page that finds nothing,
   // or is refused by the core, becomes a normal "not found" instead of a server error.
-  const props: PortalPageProps = { ctx, params: match.params, searchParams: flatSearch, basePath };
+  const props: PortalPageProps = { ctx, params: match.params, searchParams: flatSearch, basePath, linkToken };
   const content = await guarded(async () =>
     (Page as (p: PortalPageProps) => ReactNode | Promise<ReactNode>)(props),
   );

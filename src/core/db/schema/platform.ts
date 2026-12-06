@@ -16,6 +16,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -270,6 +271,57 @@ export const paymentReferences = pgTable(
     pgPolicy('payment_references_insert', {
       for: 'insert',
       to: appRole,
+      withCheck: sql`business_id = nullif(current_setting('app.business_id', true), '')::uuid and environment::text = current_setting('app.environment', true)`,
+    }),
+  ],
+);
+
+/**
+ * Short customer links (src/core/links/short.ts): "/e/1042-k7Qp9xRm2a" stands for one signed
+ * link token. The code is the secret (unguessable, never derived from the number); the number is
+ * only there so the customer recognises the link. One row per business, mode, purpose and record:
+ * a document keeps the same short link, and its expiry only ever moves later.
+ * Read by code before the business is known (platform scope, read only); written and updated only
+ * for the business and mode the link belongs to. No DELETE policy.
+ */
+export const customerShortLinks = pgTable(
+  'customer_short_links',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    code: text('code').notNull(),
+    /** One letter naming the kind of page: "e" estimate, "i" invoice. */
+    kind: text('kind').notNull(),
+    /** The document number's digits, shown in the link. Not a secret and not a key. */
+    number: text('number').notNull(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id),
+    environment: environmentEnum('environment').notNull(),
+    purpose: text('purpose').notNull(),
+    subjectId: uuid('subject_id').notNull(),
+    /** The signed link token (src/core/links/links.ts) the short link opens. */
+    token: text('token').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('customer_short_links_code').on(t.code),
+    uniqueIndex('customer_short_links_subject').on(t.businessId, t.environment, t.purpose, t.subjectId),
+    pgPolicy('customer_short_links_read', {
+      for: 'select',
+      to: appRole,
+      using: sql`current_setting('app.scope', true) = 'platform' or (business_id = nullif(current_setting('app.business_id', true), '')::uuid and environment::text = current_setting('app.environment', true))`,
+    }),
+    pgPolicy('customer_short_links_insert', {
+      for: 'insert',
+      to: appRole,
+      withCheck: sql`business_id = nullif(current_setting('app.business_id', true), '')::uuid and environment::text = current_setting('app.environment', true)`,
+    }),
+    pgPolicy('customer_short_links_update', {
+      for: 'update',
+      to: appRole,
+      using: sql`business_id = nullif(current_setting('app.business_id', true), '')::uuid and environment::text = current_setting('app.environment', true)`,
       withCheck: sql`business_id = nullif(current_setting('app.business_id', true), '')::uuid and environment::text = current_setting('app.environment', true)`,
     }),
   ],

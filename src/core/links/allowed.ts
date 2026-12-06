@@ -12,3 +12,9 @@ export const LINK_ALLOWED_CORE_PERMISSIONS = [
   'files.write',
   'scheduling.read',
 ] as const;
+
+/**
+ * Letters a short customer link may start with ("/e/1042-…"). Each has its own page under
+ * src/app/<letter>; a module's link purpose picks one (LinkPurposeDef.shortLink).
+ */
+export const SHORT_LINK_KINDS = ['e', 'i'] as const;

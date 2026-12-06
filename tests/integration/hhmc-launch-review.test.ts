@@ -13,6 +13,7 @@
  *    Public quote form: "How did you hear about us?" and the note are optional.
  */
 import { and, eq } from 'drizzle-orm';
+import { linkTokenOf } from './link-token';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appointments, paymentReconciliations, payments, refunds } from '@/core/db/schema';
 import { txOf, withScope } from '@/core/db/scope';
@@ -38,7 +39,7 @@ const read = <T,>(ctx: BusinessContext, fn: Parameters<typeof withScope<T>>[2]) 
 const jobNow = (ctx: BusinessContext, id: string) => read(ctx, async (s) => (await s.db.select().from(hhmcJobs).where(and(s.where(hhmcJobs), eq(hhmcJobs.id, id))))[0]);
 const paymentsOf = (ctx: BusinessContext, subjectId: string) => read(ctx, (s) => s.db.select().from(payments).where(and(s.where(payments), eq(payments.subjectId, subjectId))));
 const notesOf = (ctx: BusinessContext, jobId: string) => read(ctx, async (s) => (await s.db.select().from(hhmcNotes).where(and(s.where(hhmcNotes), eq(hhmcNotes.jobId, jobId)))).map((n) => n.body).join('\n'));
-const linkOf = async (ctx: BusinessContext, estimateId: string) => buildLinkContext((await customerLinkFor(ctx, estimateId)).split('/l/')[1]);
+const linkOf = async (ctx: BusinessContext, estimateId: string) => buildLinkContext(await linkTokenOf(await customerLinkFor(ctx, estimateId)));
 const appointmentsOf = (ctx: BusinessContext, jobId: string) =>
   read(ctx, async (s) => {
     const days = await jobDaysOf(s, jobId);

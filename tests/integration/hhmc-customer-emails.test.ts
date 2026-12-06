@@ -135,7 +135,7 @@ describe('the estimate preview', () => {
     expect(d.cc).toBe('');
     expect(d.subject).toMatch(/Hired Hands estimate/);
     expect(d.body).toMatch(/^Hi \S+,/);
-    expect(d.link).toMatch(/\/l\//);
+    expect(d.link).toMatch(/\/e\/\d+-[A-Za-z0-9]{10}$/);
     expect(d.body).toContain(d.link!);
     expect(d.rule).toEqual({ mode: 'live' });
     expect(d.attachments.map((a) => a.which)).toContain('estimate');
@@ -319,7 +319,7 @@ describe('invoice email', () => {
     const { invoice, job } = await invoicedJob(ctx);
     expect(invoice.status).toBe('draft');
     const d = await emailDraft(ctx, 'invoice', invoice.id);
-    expect(d.link).toMatch(/\/l\//);
+    expect(d.link).toMatch(/\/i\/\d+-[A-Za-z0-9]{10}$/);
     expect(d.body).toContain(d.link!);
     expect(d.attachments.map((a) => a.which)).toEqual(['invoice']);
     const pdf = await draftAttachment(ctx, 'invoice', invoice.id, 'invoice');

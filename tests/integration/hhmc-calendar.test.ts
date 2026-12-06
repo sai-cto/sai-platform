@@ -5,6 +5,7 @@
  * converting a lead never puts a move on the calendar. Lost and cancelled jobs never appear.
  */
 import { describe, expect, it } from 'vitest';
+import { linkTokenOf } from './link-token';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { P } from '@/modules/hhmc/permissions';
 import { bookJob, unconfirmMovesWithoutDeposit } from '@/modules/hhmc/services/booking';
@@ -54,7 +55,7 @@ async function newJob(ctx: BusinessContext) {
 
 async function signed(ctx: BusinessContext, jobId: string) {
   const est = await sendEstimate(ctx, jobId);
-  const customer = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]);
+  const customer = await buildLinkContext(await linkTokenOf(await customerLinkFor(ctx, est.id)));
   await signEstimateByLink(customer, { consent: true, initials: { valuation: 'CC', terms: 'CC', booklets: 'CC' }, signatureName: 'Casey Calendar', ip: null, userAgent: null });
   await payDepositByLink(customer, { attemptKey: `t${tag()}` });
   return est;
@@ -88,7 +89,7 @@ describe('calendar: confirmed moves only', () => {
     const est = await sendEstimate(ctx, job.id);
     expect(await eventsOf(ctx, job.id)).toEqual([]);
 
-    const customer = await buildLinkContext((await customerLinkFor(ctx, est.id)).split('/l/')[1]);
+    const customer = await buildLinkContext(await linkTokenOf(await customerLinkFor(ctx, est.id)));
     await signEstimateByLink(customer, { consent: true, initials: { valuation: 'CC', terms: 'CC', booklets: 'CC' }, signatureName: 'Casey Calendar', ip: null, userAgent: null });
     expect(await eventsOf(ctx, job.id)).toEqual([]);
     // Signed but the deposit is not paid: it cannot be confirmed yet.

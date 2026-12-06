@@ -4,6 +4,7 @@
  * A recording channel stands in for Amazon SES.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { linkTokenOf } from './link-token';
 import { and, eq } from 'drizzle-orm';
 import { withScope } from '@/core/db/scope';
 import { consoleEmailChannel, setEmailChannel, type NotificationChannel } from '@/core/notifications/notifications';
@@ -111,7 +112,7 @@ async function bookedJob(ctx: BusinessContext, moveInDays: number) {
   const catalog = await withScope(ctx, P.catalogRead, (s) => s.db.select().from(hhmcCatalogItems).where(s.where(hhmcCatalogItems)));
   await addQuoteLine(ctx, job.id, { section: 'transportation_labor', catalogItemId: catalog.find((c) => c.name === '2 Men')!.id, qty: '2.5' });
   const estimate = await sendEstimate(ctx, job.id);
-  const customer = await buildLinkContext((await customerLinkFor(ctx, estimate.id)).split('/l/')[1]);
+  const customer = await buildLinkContext(await linkTokenOf(await customerLinkFor(ctx, estimate.id)));
   await signEstimateByLink(customer, { consent: true, initials: { valuation: 'RW', terms: 'RW', booklets: 'RW' }, signatureName: 'Riley Workflow', ip: null, userAgent: null });
   await payDepositByLink(customer, { attemptKey: `t${tag()}d` });
   await bookJob(ctx, job.id, new Date(), { allowNoTruck: true });

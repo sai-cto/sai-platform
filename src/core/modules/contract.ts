@@ -109,6 +109,8 @@ export type PortalPageProps = {
   searchParams: Record<string, string | undefined>;
   /** Prefix for links inside the portal, e.g. "/console/<business>/live/app". */
   basePath: string;
+  /** On a customer link's page: the signed link token behind it (src/core/links). */
+  linkToken?: string;
 };
 
 export type RouteDef = {
@@ -163,6 +165,13 @@ export type LinkPurposeDef = {
    * before signing). Returns null for a name it does not serve; runs with the link's context.
    */
   files?: (ctx: BusinessContext, name: string) => Promise<LinkFile | null>;
+  /**
+   * The short form of this link (src/core/links/short.ts): "/<kind>/<number>-<code>". `kind` is
+   * one lowercase letter with its own page under src/app (e.g. "e" estimate, "i" invoice);
+   * `number` gives the record's document number, run with the link's context (used when an old
+   * long link is opened and redirected to its short link).
+   */
+  shortLink?: { kind: string; number: (ctx: BusinessContext, subjectId: string) => Promise<string | null> };
 };
 
 /** A file served to a customer link (inline, never cached). */

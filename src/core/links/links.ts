@@ -21,6 +21,7 @@ import { NotFoundError, ValidationError } from '../errors';
 import { isUuid } from '../ids';
 import type { LinkFile } from '../modules/contract';
 import { getModule } from '../modules/registry';
+import { saveShortLinkFor } from './short';
 import type { BusinessContext, Environment } from '../tenancy/context';
 
 /** What a link context carries on top of a normal one. */
@@ -165,4 +166,25 @@ export async function openLinkFile(token: string, name: string): Promise<LinkFil
   const file = purpose?.files ? await purpose.files(ctx, name) : null;
   if (!file) throw new NotFoundError();
   return file;
+}
+
+/**
+ * The short link ("e/1042-k7Qp9xRm2a") for a valid long token, creating it if needed: an old
+ * link already sent is redirected here. Null when the purpose has no short form or the record's
+ * number cannot be read. Anything wrong with the token is "not found", as for the link itself.
+ */
+export async function shortLinkForToken(token: string): Promise<string | null> {
+  const ctx = await buildLinkContext(token);
+  const purpose = findPurpose(ctx.business.moduleKey, ctx.link.purpose);
+  if (!purpose?.shortLink) return null;
+  const documentNumber = await purpose.shortLink.number(ctx, ctx.link.subjectId);
+  if (documentNumber === null) return null;
+  return saveShortLinkFor(ctx.business.id, ctx.environment, {
+    kind: purpose.shortLink.kind,
+    documentNumber,
+    purpose: ctx.link.purpose,
+    subjectId: ctx.link.subjectId,
+    token,
+    expiresAt: ctx.link.expiresAt,
+  });
 }

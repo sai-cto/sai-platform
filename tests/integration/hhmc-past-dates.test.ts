@@ -4,6 +4,7 @@
  * already happened, with a required reason that is kept in the notes and the activity log.
  */
 import { and, eq } from 'drizzle-orm';
+import { linkTokenOf } from './link-token';
 import { describe, expect, it } from 'vitest';
 import { ForbiddenError } from '@/core/errors';
 import { buildLinkContext } from '@/core/links/links';
@@ -90,7 +91,7 @@ describe('no bookings in the past', () => {
   it("a customer cannot pay a deposit online for a move date that has passed (nothing is charged)", async () => {
     const ctx = await gm();
     const { estimate } = await signedJob(ctx, pastDay());
-    const customer = await buildLinkContext((await customerLinkFor(ctx, estimate.id)).split('/l/')[1]);
+    const customer = await buildLinkContext(await linkTokenOf(await customerLinkFor(ctx, estimate.id)));
     await expect(payDepositByLink(customer, { attemptKey: `t${tag()}` })).rejects.toThrow(/move date on this estimate has passed/);
   });
 });

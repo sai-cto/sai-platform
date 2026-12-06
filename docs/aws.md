@@ -125,6 +125,30 @@ Quote forms from the domain are accepted once `WEBSITE_INTAKE_ORIGINS_EXTRA` in 
 and `console-service.sh` has run. The site's images and the user-agreement PDF live in
 `hiredhands-site/images` and `files/`: nothing loads from Shopify, so the store can be closed.
 
+## Customer links' address (pay.hiredhandsmoving.com)
+
+Customer links look like `https://pay.hiredhandsmoving.com/e/1042-k7Qp9xRm2a` (estimate 1042) and
+`…/i/2210-m3Tz8aQw4e` (invoice 2210): the document number and a 10-character random code
+(src/core/links/short.ts). The code is the secret; nothing personal is in the link. Old long links
+(`/l/<token>`) keep working and redirect to the short link.
+
+`pay.` is CloudFront (stack resource `PayDistribution`) in front of the console. CloudFront passes
+the visitor's address in `X-Forwarded-Host`; on that address the console serves only customer link
+pages, their files and assets, sends the bare address to the website, and answers "not found" to
+everything else (src/core/links/customer-host.ts, run in src/proxy.ts). Nothing is cached.
+
+Setting it up (once):
+1. Request the certificate in us-east-1 (DNS validation) for `pay.hiredhandsmoving.com`.
+2. Add its check record, and `pay` → the distribution, at whichever DNS host the domain uses
+   (GoDaddy until its nameservers are switched; the stack also keeps both in the Route 53 zone).
+3. Once the certificate is issued:
+   `PAY_DOMAIN=pay.hiredhandsmoving.com PAY_CERTIFICATE_ARN=… PAY_VALIDATION_NAME=… PAY_VALIDATION_VALUE=… scripts/aws/stack.sh`
+   (the output `PayDistributionDomain` is the CNAME target).
+4. When `https://pay.hiredhandsmoving.com/e/…` opens a link, put in `.env.aws`
+   `CUSTOMER_LINK_URL=https://pay.hiredhandsmoving.com` and
+   `CUSTOMER_LINK_HOME_URL=https://hiredhandsmoving.com`, then run `scripts/aws/console-service.sh <sha>`.
+   From then on new links use the pay address. Removing the two lines goes back to the console's address.
+
 ## Signing in to AWS
 
 Nobody uses the root user day to day. Sign in at the AWS access portal

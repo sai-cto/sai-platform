@@ -6,6 +6,7 @@
  * reconciliation, who may see saved payment details, old Stripe history, and the e-sign record.
  */
 import crypto from 'node:crypto';
+import { linkTokenOf } from './link-token';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listBusinessActivity } from '@/core/audit/read';
@@ -53,7 +54,7 @@ afterAll(() => {
 });
 
 const BILLING = { firstName: 'Parity', lastName: 'Tester', address: '1 Main St', city: 'Ithaca', state: 'NY', zip: '14850' };
-const linkCtx = async (link: string) => buildLinkContext(link.split('/l/')[1]);
+const linkCtx = async (link: string) => buildLinkContext(await linkTokenOf(link));
 const estimateLinkCtx = async (ctx: BusinessContext, estimateId: string) => linkCtx(await customerLinkFor(ctx, estimateId));
 
 async function one<T>(ctx: BusinessContext, fn: Parameters<typeof withScope<T>>[2]) {

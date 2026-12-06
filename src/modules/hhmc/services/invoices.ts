@@ -385,7 +385,7 @@ export async function sendInvoice(ctx: BusinessContext, invoiceId: string, now: 
         balanceDue: money(Math.max(balance, 0)),
         balanceDueByCard: money(cardBalanceOf(updated)),
         dueDate: updated.dueDate,
-        link: balance > 0 ? invoiceLink(s, updated, now) : '',
+        link: balance > 0 ? await invoiceLink(s, updated, now) : '',
       });
       await sendHhmcNotification(s, { recipient: customer.email, subject: email.subject, body: email.body, subjectType: invoiceEntity.key, subjectId: invoiceId });
     }
@@ -532,7 +532,7 @@ export async function invoiceLinkFor(ctx: BusinessContext, invoiceId: string, no
     const invoice = await loadInvoice(s, invoiceId);
     if (invoice.status !== 'sent' && invoice.status !== 'partially_paid')
       throw new ValidationError('Only a sent invoice with a balance has a payment link.');
-    return invoiceLink(s, invoice, now);
+    return await invoiceLink(s, invoice, now);
   });
 }
 
@@ -603,4 +603,17 @@ export async function invoicesOfJob(s: Scope, jobId: string) {
     .from(hhmcInvoices)
     .where(and(s.where(hhmcInvoices), eq(hhmcInvoices.jobId, jobId)))
     .orderBy(desc(hhmcInvoices.createdAt));
+}
+
+/** The invoice's number, for its short link (an old long link being redirected). Link only. */
+export async function invoiceNumberByLink(ctx: BusinessContext, invoiceId: string): Promise<string | null> {
+  if (!linkFor(ctx, PURPOSE.invoice, invoiceId)) return null;
+  return withScope(ctx, P.customerInvoice, async (s) => {
+    const [row] = await s.db
+      .select({ number: hhmcInvoices.invoiceNumber })
+      .from(hhmcInvoices)
+      .where(and(s.where(hhmcInvoices, 'include'), eq(hhmcInvoices.id, invoiceId)))
+      .limit(1);
+    return row?.number ?? null;
+  });
 }

@@ -5,6 +5,7 @@
  * than fixed totals, plus one known move whose rows it looks for.
  */
 import { describe, expect, it } from 'vitest';
+import { linkTokenOf } from './link-token';
 import { withScope } from '@/core/db/scope';
 import { ForbiddenError } from '@/core/errors';
 import { buildLinkContext } from '@/core/links/links';
@@ -121,7 +122,7 @@ async function knownMove(ctx: BusinessContext) {
   await addQuoteLine(ctx, job.id, { section: 'transportation_labor', catalogItemId: men.id, qty: '2.5' });
   await setQuoteOptions(ctx, job.id, { serviceTaxOn: false });
   const estimate = await sendEstimate(ctx, job.id);
-  const customer = await buildLinkContext((await customerLinkFor(ctx, estimate.id)).split('/l/')[1]);
+  const customer = await buildLinkContext(await linkTokenOf(await customerLinkFor(ctx, estimate.id)));
   await openEstimateByLink(customer);
   await signEstimateByLink(customer, { consent: true, initials: { valuation: 'DD', terms: 'DD', booklets: 'DD' }, signatureName: 'Dana Dashboard', ip: null, userAgent: null });
   const deposit = await payDepositByLink(customer, { attemptKey: `d${tag()}x` });

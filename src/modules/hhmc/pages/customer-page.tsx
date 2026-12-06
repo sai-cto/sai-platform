@@ -80,6 +80,10 @@ function Shell({ business, title, brand, children }: { business: string; title: 
             <p className="text-xl font-semibold">{brand?.header ?? business}</p>
             <p className="text-xl text-zinc-700" data-testid="customer-company">A division of Student Agencies Inc.</p>
             {brand?.contact ? <p className="text-xl text-zinc-700">{brand.contact}</p> : null}
+            <p className="mt-1 inline-flex items-center gap-1.5 text-base font-medium text-emerald-800" data-testid="secure-checkout">
+              <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="size-4"><path fillRule="evenodd" d="M10 1a4.5 4.5 0 0 0-4.5 4.5V9H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-.5V5.5A4.5 4.5 0 0 0 10 1Zm3 8V5.5a3 3 0 1 0-6 0V9h6Z" clipRule="evenodd" /></svg>
+              Secure checkout
+            </p>
           </div>
         </div>
         <h1 className="text-3xl leading-tight font-bold tracking-tight">{title}</h1>
@@ -129,7 +133,7 @@ function billingOf(s: { customerName: string; originAddress: string | null }) {
   return { ...splitName(s.customerName), address: origin[0] ?? '', city: origin.length > 2 ? origin[origin.length - 2] : '', state: stateZip?.[1] ?? '', zip: stateZip?.[2] ?? '' };
 }
 
-async function EstimateReview({ ctx, basePath, searchParams }: PortalPageProps) {
+async function EstimateReview({ ctx, basePath, searchParams, linkToken }: PortalPageProps) {
   const preview = searchParams.preview === '1';
   const { estimate: e, settings, expired, termsPdf } = await openEstimateByLink(ctx, new Date(), { markViewed: !preview });
   const s = e.snapshot;
@@ -256,7 +260,7 @@ async function EstimateReview({ ctx, basePath, searchParams }: PortalPageProps) 
             <div id="sign" className="scroll-mt-4">
               <StepCard step={1} title="Please sign" brandColor={brand.color}>
                 <p className="mb-4 text-xl">Read the estimate and the terms above. Tick the box, put your initials in each box, type your full name, then press <strong>SIGN</strong>.</p>
-                <SignAndPay key="sign" token={tokenFrom(basePath)} mode={mode} anet={null} sign={sign} kind="deposit" debitTotalCents={deposit.depositCents} creditTotalCents={deposit.totalDueCents} feeLabel={null} billing={billingOf(s)} savedCard={null} brandColor={brand.color} preview={preview} />
+                <SignAndPay key="sign" token={tokenOf({ linkToken, basePath })} mode={mode} anet={null} sign={sign} kind="deposit" debitTotalCents={deposit.depositCents} creditTotalCents={deposit.totalDueCents} feeLabel={null} billing={billingOf(s)} savedCard={null} brandColor={brand.color} preview={preview} />
               </StepCard>
             </div>
           )}
@@ -269,7 +273,7 @@ async function EstimateReview({ ctx, basePath, searchParams }: PortalPageProps) 
                     <SignedCopyLink basePath={basePath} />
                   </div>
                   <p className="mb-4 text-xl">{`Pay the deposit: ${formatMoney(deposit.depositCents)} (${settings.depositPercent}% of the price). Then press `}<strong>PAY DEPOSIT</strong>.</p>
-                  <SignAndPay key="pay" token={tokenFrom(basePath)} mode={mode} anet={anet} sign={null} kind="deposit" debitTotalCents={deposit.depositCents} creditTotalCents={deposit.totalDueCents} feeLabel={null} billing={billingOf(s)} savedCard={null} brandColor={brand.color} preview={preview} />
+                  <SignAndPay key="pay" token={tokenOf({ linkToken, basePath })} mode={mode} anet={anet} sign={null} kind="deposit" debitTotalCents={deposit.depositCents} creditTotalCents={deposit.totalDueCents} feeLabel={null} billing={billingOf(s)} savedCard={null} brandColor={brand.color} preview={preview} />
                   <p className="mt-4 text-xl text-zinc-600">Once the deposit is paid, our office confirms your move date with you.</p>
                 </>
               ) : (
@@ -322,12 +326,12 @@ function SignedCopyLink({ basePath }: { basePath: string }) {
   );
 }
 
-/** The token is the last part of the base path: "/l/<token>". */
-function tokenFrom(basePath: string): string {
-  return basePath.split('/').pop() ?? '';
+/** The signed token behind the page's link (short "/e/1042-…" or long "/l/<token>"). */
+function tokenOf(props: Pick<PortalPageProps, 'linkToken' | 'basePath'>): string {
+  return props.linkToken ?? props.basePath.split('/').pop() ?? '';
 }
 
-async function InvoicePay({ ctx, basePath, searchParams }: PortalPageProps) {
+async function InvoicePay({ ctx, basePath, searchParams, linkToken }: PortalPageProps) {
   const preview = searchParams.preview === '1';
   const { invoice, lines } = await openInvoiceByLink(ctx);
   const balance = balanceOf(invoice);
@@ -365,7 +369,7 @@ async function InvoicePay({ ctx, basePath, searchParams }: PortalPageProps) {
       ) : (
         <StepCard step={1} title="Please pay" brandColor={brand.color}>
           <SignAndPay
-            token={tokenFrom(basePath)}
+            token={tokenOf({ linkToken, basePath })}
             mode={mode}
             anet={anet}
             sign={null}

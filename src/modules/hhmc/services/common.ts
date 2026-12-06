@@ -6,6 +6,7 @@ import { NotFoundError } from '@/core/errors';
 import { isUuid } from '@/core/ids';
 import { siteUrl } from '@/core/demo/pilot';
 import { signLink } from '@/core/links/links';
+import { customerLinkBase, saveShortLink } from '@/core/links/short';
 import { customerName } from '@/core/records/core-entities';
 import { formatMoney } from '@/ui/format';
 import { renderTemplate } from '../rules';
@@ -129,20 +130,32 @@ export function appUrl(): string {
 }
 
 export const PURPOSE = { estimate: 'hhmc.estimate', invoice: 'hhmc.invoice' } as const;
+/** The letter each customer link's short form starts with (src/core/links/short.ts). */
+export const SHORT_KIND = { estimate: 'e', invoice: 'i' } as const;
 
-/** The customer's link to review and sign an estimate. Valid until the estimate expires. */
-export function estimateLink(s: Scope, estimate: { id: string; expiresAt: Date | null; signedAt?: Date | null }): string {
+/**
+ * The customer's link to review and sign an estimate: "<CUSTOMER_LINK_URL>/e/1042-k7Qp9xRm2a"
+ * (src/core/links/short.ts). Valid until the estimate expires, or 90 days after signing.
+ */
+export async function estimateLink(
+  s: Scope,
+  estimate: { id: string; estimateNumber: string; expiresAt: Date | null; signedAt?: Date | null },
+): Promise<string> {
   // A signed estimate's link stays usable for 90 days after signing (to pay the deposit).
   const base = estimate.expiresAt ?? new Date(Date.now() + 30 * 24 * 3600 * 1000);
   const afterSigning = estimate.signedAt ? estimate.signedAt.getTime() + 90 * 24 * 3600 * 1000 : 0;
   const expiresAt = new Date(Math.max(base.getTime(), afterSigning));
-  return `${appUrl()}/l/${signLink(s.ctx, { purpose: PURPOSE.estimate, subjectId: estimate.id, expiresAt })}`;
+  const token = signLink(s.ctx, { purpose: PURPOSE.estimate, subjectId: estimate.id, expiresAt });
+  const path = await saveShortLink(s, { kind: SHORT_KIND.estimate, documentNumber: estimate.estimateNumber, purpose: PURPOSE.estimate, subjectId: estimate.id, token, expiresAt });
+  return `${customerLinkBase(appUrl())}/${path}`;
 }
 
-/** The customer's link to pay an invoice. Valid for 90 days. */
-export function invoiceLink(s: Scope, invoice: { id: string }, now: Date = new Date()): string {
+/** The customer's link to pay an invoice ("…/i/2210-m3Tz8aQw4e"). Valid for 90 days. */
+export async function invoiceLink(s: Scope, invoice: { id: string; invoiceNumber: string }, now: Date = new Date()): Promise<string> {
   const expiresAt = new Date(now.getTime() + 90 * 24 * 3600 * 1000);
-  return `${appUrl()}/l/${signLink(s.ctx, { purpose: PURPOSE.invoice, subjectId: invoice.id, expiresAt })}`;
+  const token = signLink(s.ctx, { purpose: PURPOSE.invoice, subjectId: invoice.id, expiresAt });
+  const path = await saveShortLink(s, { kind: SHORT_KIND.invoice, documentNumber: invoice.invoiceNumber, purpose: PURPOSE.invoice, subjectId: invoice.id, token, expiresAt });
+  return `${customerLinkBase(appUrl())}/${path}`;
 }
 
 export const money = (cents: number) => formatMoney(cents);

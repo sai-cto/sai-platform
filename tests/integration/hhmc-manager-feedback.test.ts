@@ -4,6 +4,7 @@
  * their own tests (hhmc-service-type.test.ts, hhmc-calendar.test.ts).
  */
 import { eq } from 'drizzle-orm';
+import { linkTokenOf } from './link-token';
 import { describe, expect, it } from 'vitest';
 import { withScope } from '@/core/db/scope';
 import { NotFoundError } from '@/core/errors';
@@ -87,7 +88,7 @@ describe('the full Terms & Conditions PDF on the estimate link', () => {
   const pdfBytes = (label: string) => new TextEncoder().encode(`%PDF-1.4\n% fake terms for tests: ${label}\n%%EOF\n`);
   const signedTermsOf = (ctx: BusinessContext, id: string) =>
     withScope(ctx, 'hhmc.jobs.read', async (s) => (await s.db.select().from(hhmcEstimates).where(eq(hhmcEstimates.id, id)))[0]);
-  const tokenOf = async (ctx: BusinessContext, estimateId: string) => (await customerLinkFor(ctx, estimateId)).split('/l/')[1];
+  const tokenOf = async (ctx: BusinessContext, estimateId: string) => await linkTokenOf(await customerLinkFor(ctx, estimateId));
 
   it('without a PDF the signing record says so (test mode has none)', async () => {
     const ctx = await gm('sandbox');

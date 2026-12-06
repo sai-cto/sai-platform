@@ -6,7 +6,7 @@ import { getTableName } from 'drizzle-orm';
 import { MODULES } from '@/modules/registry';
 import type { EntityDef, ModuleManifest } from './contract';
 import { CORE_ACTIONS } from '../rbac/actions';
-import { LINK_ALLOWED_CORE_PERMISSIONS } from '../links/allowed';
+import { LINK_ALLOWED_CORE_PERMISSIONS, SHORT_LINK_KINDS } from '../links/allowed';
 import { CORE_ENTITIES } from '../records/core-entities';
 
 export function getModules(): ModuleManifest[] {
@@ -30,6 +30,7 @@ export function findEntity(moduleKey: string | null, entityKey: string): EntityD
 /** Problems that would make the registry unsafe to run with. Checked by a test and by system health. */
 export function validateRegistry(): string[] {
   const problems: string[] = [];
+  const shortKinds = new Map<string, string>();
   const seen = new Set<string>();
   const coreActionKeys = new Set(CORE_ACTIONS.map((a) => a.key));
   const entityKeys = new Set<string>(CORE_ENTITIES.map((e) => e.key));
@@ -83,6 +84,13 @@ export function validateRegistry(): string[] {
         problems.push(`Link purpose "${purpose.key}" must start with "${mod.key}.".`);
       if (!mod.portals.customer)
         problems.push(`Module ${mod.key} has link purposes but no customer portal to show them.`);
+      if (purpose.shortLink) {
+        const kind = purpose.shortLink.kind;
+        if (!(SHORT_LINK_KINDS as readonly string[]).includes(kind))
+          problems.push(`Link purpose "${purpose.key}" uses short link kind "${kind}", which has no page (${SHORT_LINK_KINDS.join(', ')}).`);
+        else if (shortKinds.has(kind)) problems.push(`Short link kind "${kind}" is used by both "${shortKinds.get(kind)}" and "${purpose.key}".`);
+        shortKinds.set(kind, purpose.key);
+      }
       for (const permission of purpose.permissions) {
         if (!permissionKeys.has(permission) && !linkCore.has(permission))
           problems.push(

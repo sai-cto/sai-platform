@@ -264,7 +264,7 @@ async function emailEstimate(
     estimateTitle: estimate.snapshot.title,
     estimateNumber: estimate.estimateNumber,
     estimateTotal: money(baseTotalCents(estimate)),
-    link: estimateLink(s, estimate),
+    link: await estimateLink(s, estimate),
   });
   return sendHhmcNotification(s, {
     recipient: customer.email,
@@ -325,7 +325,7 @@ export async function customerLinkFor(ctx: BusinessContext, estimateId: string) 
   return withScope(ctx, P.estimatesWrite, async (s) => {
     const estimate = await loadEstimate(s, estimateId);
     if (!isLiveEstimate(estimate.status)) throw new ValidationError('A void estimate has no link.');
-    return estimateLink(s, estimate);
+    return await estimateLink(s, estimate);
   });
 }
 
@@ -563,5 +563,18 @@ export async function bookingOutcomeByLink(ctx: BusinessContext): Promise<Bookin
     const booked = job.stage === 'booked' || job.stage === 'completed' || job.stage === 'closed';
     const days = booked ? (await jobDaysOf(s, job.id)).map((d) => ({ date: d.dayDate, startTime: d.startTime })) : [];
     return { booked, cancelled: job.stage === 'cancelled' || job.stage === 'lost', days, arrivalWindow: job.arrivalWindow };
+  });
+}
+
+/** The estimate's number, for its short link (an old long link being redirected). Link only. */
+export async function estimateNumberByLink(ctx: BusinessContext, estimateId: string): Promise<string | null> {
+  if (!linkFor(ctx, PURPOSE.estimate, estimateId)) return null;
+  return withScope(ctx, P.customerEstimate, async (s) => {
+    const [row] = await s.db
+      .select({ number: hhmcEstimates.estimateNumber })
+      .from(hhmcEstimates)
+      .where(and(s.where(hhmcEstimates, 'include'), eq(hhmcEstimates.id, estimateId)))
+      .limit(1);
+    return row?.number ?? null;
   });
 }

@@ -47,6 +47,10 @@ const env = {
   DB_HOST: e.DB_HOST, DB_NAME: "sai", DB_USER: "sai_owner",
   FILE_STORAGE_BUCKET: e.BUCKET, PORT: "3000",
   ...(e.APP_URL ? { APP_URL: e.APP_URL } : {}),
+  // Customer links' own address (pay.<website domain>) and where its bare address goes. Set only
+  // once that address works (docs/aws.md): links in emails then use it.
+  ...(e.CUSTOMER_LINK_URL ? { CUSTOMER_LINK_URL: e.CUSTOMER_LINK_URL } : {}),
+  ...(e.CUSTOMER_LINK_HOME_URL ? { CUSTOMER_LINK_HOME_URL: e.CUSTOMER_LINK_HOME_URL } : {}),
   ...(anet ? { PAYMENT_PROVIDER: "authorizenet" } : {}),
   ...(anetLive ? { AUTHORIZENET_LIVE_ENABLED: "true" } : {}),
   ...(hhmcMail ? { HHMC_MAIL_PROVIDER: "graph", HHMC_MAIL_CLIENT_ID: e.HHMC_MAIL_CLIENT_ID, HHMC_MAIL_FROM: e.HHMC_MAIL_FROM || "hiredhands@studentagencies.com", HHMC_TEST_EMAIL_TO: e.HHMC_TEST_EMAIL_TO } : {}),

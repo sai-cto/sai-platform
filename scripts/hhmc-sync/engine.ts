@@ -32,6 +32,7 @@ export const SYNC_KEY = 'hhmc.pilotSync';
 export const NOT_COPIED: Record<string, string> = {
   files: 'file bytes live on the laptop; the hosting keeps no files',
   hhmc_signature_records: 'customers sign on the website only; these legal records are append-only and never copied or replaced',
+  customer_short_links: 'each database makes its own short customer links when a link is sent or opened; codes are never copied',
 };
 /** Columns holding a user id (no foreign key): mapped by email, null when the target lacks the user. */
 const USER_COLUMNS = ['created_by', 'updated_by', 'archived_by', 'actor_user_id'];

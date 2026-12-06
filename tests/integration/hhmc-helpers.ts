@@ -1,5 +1,6 @@
 /** Builders for HHMC integration tests: a lead, a signed estimate, a booked move. Fake data only. */
 import { buildLinkContext } from '@/core/links/links';
+import { linkTokenOf } from './link-token';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { addJobDay, bookJob } from '@/modules/hhmc/services/booking';
 import { customerLinkFor, recordDeposit, sendEstimate, signEstimateByLink } from '@/modules/hhmc/services/estimates';
@@ -35,7 +36,7 @@ export async function newJob(ctx: BusinessContext, moveDate?: string) {
 export async function signedJob(ctx: BusinessContext, moveDate?: string) {
   const job = await newJob(ctx, moveDate);
   const estimate = await sendEstimate(ctx, job.id);
-  const customer = await buildLinkContext((await customerLinkFor(ctx, estimate.id)).split('/l/')[1]);
+  const customer = await buildLinkContext(await linkTokenOf(await customerLinkFor(ctx, estimate.id)));
   await signEstimateByLink(customer, { consent: true, initials: { valuation: 'PT', terms: 'PT', booklets: 'PT' }, signatureName: 'Parity Tester', ip: null, userAgent: null });
   return { job, estimate };
 }

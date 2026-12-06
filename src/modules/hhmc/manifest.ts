@@ -5,7 +5,9 @@
  */
 import { defineModule } from '@/core/modules/contract';
 import { termsPdfByLink } from './services/terms-pdf';
-import { signedCopyByLink } from './services/estimates';
+import { estimateNumberByLink, signedCopyByLink } from './services/estimates';
+import { invoiceNumberByLink } from './services/invoices';
+import { SHORT_KIND } from './services/common';
 import { formatMoney, formatNumber } from '@/ui/format';
 import { entities, jobEntity } from './entities';
 import { ContactPage, ContactsPage } from './pages/contacts';
@@ -114,10 +116,13 @@ export const hhmcModule = defineModule({
       permissions: [P.customerEstimate, P.jobsRead, P.jobsWrite, P.estimatesWrite, P.catalogRead, CORE.customersRead, CORE.paymentsRead, CORE.paymentsWrite, CORE.notificationsWrite, CORE.filesRead, CORE.filesWrite],
       // The full Terms & Conditions PDF, readable before signing; the signed copy after.
       files: async (ctx, name) => (await termsPdfByLink(ctx, name)) ?? (await signedCopyByLink(ctx, name)),
+      // Short form "/e/1042-k7Qp9xRm2a" (src/core/links/short.ts).
+      shortLink: { kind: SHORT_KIND.estimate, number: estimateNumberByLink },
     },
     {
       key: 'hhmc.invoice',
       permissions: [P.customerInvoice, P.invoicesRead, P.invoicesWrite, P.jobsRead, P.jobsWrite, P.catalogRead, CORE.customersRead, CORE.paymentsRead, CORE.paymentsWrite, CORE.notificationsWrite],
+      shortLink: { kind: SHORT_KIND.invoice, number: invoiceNumberByLink },
     },
   ],
 
