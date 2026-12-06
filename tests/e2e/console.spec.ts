@@ -14,8 +14,9 @@ test.describe('each role sees exactly its own navigation', () => {
       await loginAs(page, email);
       for (const label of PLATFORM_LINKS) await expect(page.getByTestId('nav-platform').first().getByRole('link', { name: label })).toBeVisible();
       await expect(sidebar(page).getByRole('link', { name: 'Executive view' })).toBeVisible();
-      await page.goto('/console/brss');
-      await expect(page).toHaveURL(/\/console\/brss\/live\/app/);
+      // SARE keeps the console tabs (HHMC and BRSS run their admin inside the app).
+      await page.goto('/console/sare');
+      await expect(page).toHaveURL(/\/console\/sare\/live\/app/);
       expect(await tabLabels(page)).toEqual(ALL_TABS);
     }
   });
@@ -24,7 +25,7 @@ test.describe('each role sees exactly its own navigation', () => {
     await loginAs(page, SEED.executive);
     await expect(sidebar(page).getByRole('link', { name: 'Executive view' })).toBeVisible();
     await expect(page.getByTestId('nav-platform')).toHaveCount(0);
-    await page.goto('/console/brss');
+    await page.goto('/console/sare');
     expect(await tabLabels(page)).toEqual(['Overview', 'Data', 'Activity log']);
     await expect(page.getByRole('group', { name: 'Data mode' })).toHaveCount(0);
     await page.goto('/console/brss/live/data/core.customer');
@@ -45,8 +46,9 @@ test.describe('each role sees exactly its own navigation', () => {
     await expect(page.getByRole('button', { name: 'Archive' }).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Export CSV' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Delete permanently' })).toHaveCount(0);
-    // Settings are visible but read-only for a business admin.
-    await page.goto('/console/brss/settings');
+    // Settings are visible but read-only for the admin of a business whose module keeps the console tabs.
+    await loginAs(page, 'sare.admin@sai.example');
+    await page.goto('/console/sare/settings');
     await expect(page.getByText('Only the tech team can change them')).toBeVisible();
     await expect(page.getByRole('button', { name: /Turn (on|off)/ })).toHaveCount(0);
   });

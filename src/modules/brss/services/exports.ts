@@ -27,7 +27,7 @@ type Table = { label: string; entityType: string; header: string[]; rows: unknow
 async function build(s: Scope, list: ExportList, q: Record<string, string | undefined>): Promise<Table> {
   switch (list) {
     case 'orders': {
-      const { rows } = await queryOrders(s, { q: q.q, status: q.status, type: q.type, unpaid: q.unpaid === '1', tests: q.tests === '1', stored: q.stored === '1', limit: LIMIT });
+      const { rows } = await queryOrders(s, { q: q.q, status: q.status, type: q.type, unpaid: q.unpaid === '1', tests: q.tests === '1', stored: q.stored === '1', from: q.from, to: q.to, limit: LIMIT });
       return {
         label: 'Orders',
         entityType: 'brss.order',

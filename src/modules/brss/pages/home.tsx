@@ -6,12 +6,15 @@ import Link from 'next/link';
 import type { PortalPageProps } from '@/core/modules/contract';
 import { formatMoney, formatPhone, telHref } from '@/ui/format';
 import { Stat } from '@/ui/layout';
+import { can } from '@/core/rbac/permissions';
 import { cn } from '@/ui/cn';
 import { APPOINTMENT_TYPE_LABELS, ORDER_TYPE_LABELS } from '../constants';
+import { P } from '../permissions';
 import { addDays, formatLongDay } from '../rules';
 import { isManager, today } from '../services/common';
 import { visitsOn } from '../services/crew';
 import { dashboard } from '../services/manager';
+import { HomeTabs } from './performance';
 import { AppointmentStatusBadge, BrssBanner, Empty, Loadable, Section, TestBadge, TypeDot } from './parts';
 
 export async function HomePage(props: PortalPageProps) {
@@ -33,6 +36,7 @@ export async function HomePage(props: PortalPageProps) {
           </>
         }
       />
+      {can(ctx, P.reportsRead) ? <HomeTabs basePath={basePath} current="dashboard" /> : null}
       <Loadable load={() => dashboard(ctx)} what="the dashboard">
         {(d) => (
           <div className="space-y-6" data-testid="brss-dashboard">

@@ -11,10 +11,11 @@ import { ENTITIES, orderEntity } from './entities';
 import { AppointmentPage, AppointmentsPage, CalendarPage } from './pages/appointments';
 import { CustomerPage, CustomersPage } from './pages/customers';
 import { HomePage, TodayVisits } from './pages/home';
+import { PerformancePage } from './pages/performance';
 import { FindItemPage, ItemPage, ItemsPage } from './pages/items';
 import { HousingPage, IssuesPage, MovePage, MovesPage, OutboxMessagePage, OutboxPage, ReportsPage } from './pages/manager';
 import { NewOrderPage, OrderPage, OrdersPage } from './pages/orders';
-import { PricesPage, SettingsPage } from './pages/settings';
+import { PricesPage, SETTINGS_AREAS, SettingsPage } from './pages/settings';
 import { VisitPage } from './pages/visit';
 import { P, permissions } from './permissions';
 import { addDays } from './rules';
@@ -61,6 +62,7 @@ export const brssModule = defineModule({
       // prettier-ignore
       routes: [
         { path: '', title: 'Home', permission: P.crewUse, component: HomePage },
+        { path: 'performance', title: 'Performance', permission: P.reportsRead, component: PerformancePage },
         { path: 'today', title: 'Today', permission: P.crewUse, component: TodayVisits },
         { path: 'visits/:id', title: 'Visit', permission: P.crewUse, component: VisitPage },
         { path: 'find-item', title: 'Find item', permission: P.itemsWrite, component: FindItemPage },
@@ -132,4 +134,9 @@ export const brssModule = defineModule({
   staffExports,
   workItem: { label: 'Orders', entityKey: orderEntity.key },
   seedDemoData,
+  // Run from inside the app, as HHMC is: one row of sections for everyone (the CTO included),
+  // with Data and Activity log next to Settings, and Business settings and People and access
+  // as areas of Settings. Business admins may change the module settings (not the portals).
+  adminInApp: true,
+  settingsAreas: SETTINGS_AREAS.map((a) => ({ key: a.key, label: a.label })),
 });

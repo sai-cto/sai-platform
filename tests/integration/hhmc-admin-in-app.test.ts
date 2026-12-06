@@ -71,7 +71,8 @@ describe('everyone else', () => {
   });
 
   it("another business's admin keeps the old rule (its module does not run its admin in the app)", async () => {
-    const ctx = await ctxFor(USERS.brssAdmin, 'brss');
+    // BRSS runs its admin in the app too (Dec 2026); SARE keeps the console tabs.
+    const ctx = await ctxFor('sare.admin@sai.example', 'sare');
     expect(ctx.permissions.has('business.settings.write')).toBe(false);
     expect(adminSectionLinks(ctx)).toEqual([]);
     await forbidden(updateModuleSettings(ctx, {}));
@@ -83,8 +84,8 @@ describe('everyone else', () => {
     expect(businessTabs(hhmc).map((t) => t.key)).toEqual(['app']);
     expect(staffSectionLinks(hhmc, {}).map((l) => l.label)).toEqual(expect.arrayContaining(['Data', 'Activity log', 'Settings']));
     // Other businesses still have the console tabs.
-    const brss = await ctxFor(USERS.superAdmin, 'brss');
-    expect(businessTabs(brss).map((t) => t.key)).toEqual(expect.arrayContaining(['overview', 'people', 'data', 'activity', 'settings']));
+    const other = await ctxFor(USERS.superAdmin, 'sare');
+    expect(businessTabs(other).map((t) => t.key)).toEqual(expect.arrayContaining(['overview', 'people', 'data', 'activity', 'settings']));
     expect((await platformCtxFor(USERS.superAdmin)).permissions.has('platform.settings.write')).toBe(true);
   });
 });

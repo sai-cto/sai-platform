@@ -61,13 +61,17 @@ export function activeLines(s: Scope, orderId: string): Promise<OrderLine[]> {
   return s.db.select().from(brssOrderItems).where(and(s.where(brssOrderItems), eq(brssOrderItems.orderId, orderId))).orderBy(asc(brssOrderItems.createdAt), asc(brssOrderItems.id));
 }
 
-export type OrderFilters = { q?: string; status?: string; type?: string; unpaid?: boolean; tests?: boolean; stored?: boolean; page?: number; limit?: number };
+export type OrderFilters = { q?: string; status?: string; type?: string; unpaid?: boolean; tests?: boolean; stored?: boolean; from?: string; to?: string; page?: number; limit?: number };
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 function orderConditions(s: Scope, f: OrderFilters): SQL | undefined {
   const conditions: (SQL | undefined)[] = [s.where(brssOrders)];
   if (!f.tests) conditions.push(eq(brssOrders.isTest, false));
   if (f.status && (ORDER_STATUSES as string[]).includes(f.status)) conditions.push(eq(brssOrders.status, f.status as OrderStatus));
   if (f.type && (ORDER_TYPES as string[]).includes(f.type)) conditions.push(sql`${brssOrders.types} @> ${JSON.stringify([f.type])}::jsonb`);
+  // Placed between (inclusive), as on the Performance page.
+  if (f.from && DAY.test(f.from)) conditions.push(sql`${brssOrders.orderDate} >= ${f.from}::date`);
+  if (f.to && DAY.test(f.to)) conditions.push(sql`${brssOrders.orderDate} <= ${f.to}::date`);
   if (f.unpaid) conditions.push(sql`${brssOrders.unpaidItems} > 0`, sql`${brssOrders.status} <> 'cancelled'`);
   if (f.stored) conditions.push(sql`${brssOrders.types} @> '["storage"]'::jsonb`, isNull(brssOrders.deliveredOn), isNull(brssOrders.itemsDiscardedOn), inArray(brssOrders.status, ['open', 'activated']), sql`${brssOrders.storageEffectiveDate} is not null`);
   const term = f.q?.trim();

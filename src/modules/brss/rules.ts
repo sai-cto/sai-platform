@@ -5,7 +5,7 @@
  * one case per rule with the same figures as the Salesforce tests.
  */
 import { CLOSED_APPOINTMENT_STATUSES, OFF_CAMPUS_BUILDINGS, TIME_WINDOWS, TIME_ZONE } from './constants';
-import type { AppointmentStatus, AppointmentType, ArticleStatus, ArticleType, OrderStatus, OrderType } from './schema';
+import type { AppointmentStatus, AppointmentType, ArticleStatus, ArticleType, LineKind, OrderStatus, OrderType } from './schema';
 
 // ---- money -----------------------------------------------------------------------------------
 
@@ -610,3 +610,123 @@ export function matchBuilding(raw: string, buildings: string[]): { building: str
   if (starts.length === 1) return { building: starts[0], problem: null };
   return { building: null, problem: starts.length > 1 ? `Building "${raw}" matches ${starts.length} buildings.` : `Building "${raw}" is not on the building list.` };
 }
+
+// ---- performance: date ranges, buckets and service groups -------------------------------------
+
+export const RANGE_PRESETS = ['this_week', 'this_month', 'last_month', 'this_year', 'last_12_months', 'all'] as const;
+export type RangePreset = (typeof RANGE_PRESETS)[number];
+export const RANGE_PRESET_LABELS: Record<RangePreset, string> = {
+  this_week: 'This week',
+  this_month: 'This month',
+  last_month: 'Last month',
+  this_year: 'This year',
+  last_12_months: 'Last 12 months',
+  all: 'All time',
+};
+/** Inclusive days (yyyy-mm-dd); null = open end. */
+export type DayRange = { from: string | null; to: string | null };
+
+const firstOfMonth = (day: string, monthsBack = 0) => {
+  const [y, m] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 - monthsBack, 1)).toISOString().slice(0, 10);
+};
+const lastOfMonth = (day: string) => {
+  const [y, m] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+};
+
+/** The presets, as HHMC's Performance has them: weeks run Monday to Sunday; months and years run to their last day. */
+export function presetRange(preset: RangePreset, today: string): DayRange {
+  switch (preset) {
+    case 'this_week': {
+      const weekday = new Date(`${today}T12:00:00Z`).getUTCDay(); // 0 = Sunday
+      const from = addDays(today, -((weekday + 6) % 7));
+      return { from, to: addDays(from, 6) };
+    }
+    case 'this_month':
+      return { from: firstOfMonth(today), to: lastOfMonth(today) };
+    case 'last_month': {
+      const from = firstOfMonth(today, 1);
+      return { from, to: lastOfMonth(from) };
+    }
+    case 'this_year':
+      return { from: `${today.slice(0, 4)}-01-01`, to: `${today.slice(0, 4)}-12-31` };
+    case 'last_12_months':
+      return { from: firstOfMonth(today, 11), to: lastOfMonth(today) };
+    case 'all':
+      return { from: null, to: null };
+  }
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** ?range=<preset>, or ?from=&to= (a custom range); nothing valid = this month. */
+export function parseRange(q: { range?: string; from?: string; to?: string }, today: string): { range: DayRange; preset: RangePreset | null } {
+  const preset = RANGE_PRESETS.find((p) => p === q.range);
+  if (preset) return { range: presetRange(preset, today), preset };
+  const from = q.from && DAY.test(q.from) ? q.from : null;
+  const to = q.to && DAY.test(q.to) ? q.to : null;
+  if (!from && !to) return { range: presetRange('this_month', today), preset: 'this_month' };
+  return from && to && from > to ? { range: { from: to, to: from }, preset: null } : { range: { from, to }, preset: null };
+}
+
+/** The same range one year earlier (for "vs last year"); null for all time. */
+export function yearEarlier(range: DayRange): DayRange | null {
+  if (!range.from || !range.to) return null;
+  const back = (d: string) => {
+    const [y, m, day] = d.split('-').map(Number);
+    const last = new Date(Date.UTC(y - 1, m, 0)).getUTCDate();
+    return `${y - 1}-${String(m).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`;
+  };
+  return { from: back(range.from), to: back(range.to) };
+}
+
+export type Bucket = 'day' | 'month' | 'year';
+/** Days for up to 5 weeks, months for up to 3 years, else years. */
+export function bucketFor(range: DayRange, firstDay: string | null, today: string): Bucket {
+  const from = range.from ?? firstDay;
+  const to = range.to ?? today;
+  if (!from) return 'year';
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;
+  return days <= 35 ? 'day' : days <= 3 * 366 ? 'month' : 'year';
+}
+
+/** Every bucket key in the range (yyyy-mm-dd, yyyy-mm or yyyy), so empty periods show as zero. */
+export function bucketKeys(bucket: Bucket, from: string, to: string): string[] {
+  const keys: string[] = [];
+  if (bucket === 'day') for (let d = from; d <= to && keys.length < 400; d = addDays(d, 1)) keys.push(d);
+  else if (bucket === 'month') {
+    let [y, m] = from.split('-').map(Number);
+    const end = to.slice(0, 7);
+    while (keys.length < 400) {
+      const key = `${y}-${String(m).padStart(2, '0')}`;
+      if (key > end) break;
+      keys.push(key);
+      m += 1;
+      if (m === 13) [y, m] = [y + 1, 1];
+    }
+  } else for (let y = Number(from.slice(0, 4)); y <= Number(to.slice(0, 4)); y++) keys.push(String(y));
+  return keys;
+}
+
+/** What a charge line is for, on the Performance page. */
+export const SERVICES = ['storage', 'shipping', 'supplies', 'packing', 'fees'] as const;
+export type Service = (typeof SERVICES)[number];
+export const SERVICE_LABELS: Record<Service, string> = { storage: 'Storage', shipping: 'Shipping', supplies: 'Supplies', packing: 'Packing', fees: 'Fees and other' };
+const SERVICE_BY_KIND: Record<LineKind, Service> = {
+  storage: 'storage',
+  overdue_storage: 'storage',
+  insurance: 'storage',
+  ship_home: 'shipping',
+  ship_cornell: 'shipping',
+  flat_rate_shipping: 'shipping',
+  prearrival: 'shipping',
+  supplies: 'supplies',
+  supplies_delivery: 'supplies',
+  packing: 'packing',
+  peak_fee: 'fees',
+  late_reschedule: 'fees',
+  late_cancel: 'fees',
+  no_show: 'fees',
+  manual: 'fees',
+};
+export const serviceOf = (kind: LineKind): Service => SERVICE_BY_KIND[kind] ?? 'fees';

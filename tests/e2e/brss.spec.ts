@@ -4,7 +4,7 @@
  * pages or exports. Screenshots of every main screen go to docs/screenshots/brss/.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { SEED, loginAs } from './helpers';
+import { SEED, loginAs, tabLabels } from './helpers';
 
 const APP = '/console/brss/live/app';
 const SHOTS = 'docs/screenshots/brss';
@@ -233,13 +233,48 @@ test('crew see only Today and Find item; manager pages and exports are refused',
   const nav = page.locator('nav').filter({ hasText: 'Home' }).first();
   await expect(nav).not.toContainText('Orders');
   await expect(nav).not.toContainText('Settings');
-  for (const path of ['orders', 'orders/new', 'settings', 'prices', 'reports', 'customers', 'calendar', 'housing']) {
+  for (const path of ['orders', 'orders/new', 'settings', 'prices', 'reports', 'performance', 'customers', 'calendar', 'housing']) {
     const res = await page.goto(`${APP}/${path}`);
     expect(res?.status(), path).toBe(404);
   }
   const csv = await page.goto('/console/brss/live/app-export/orders');
   expect(csv?.status()).toBeGreaterThanOrEqual(400);
   void request;
+});
+
+test('one row of sections for the CTO and managers, as in HHMC', async ({ page }) => {
+  for (const email of [SEED.superAdmin, SEED.brssAdmin]) {
+    await loginAs(page, email);
+    await page.goto('/console/brss');
+    await expect(page).toHaveURL(/\/console\/brss\/live\/app/);
+    expect(await tabLabels(page), email).toEqual(['App']);
+    const sections = page.locator('nav').filter({ hasText: 'Calendar' }).first();
+    await expect(sections.getByRole('link', { name: 'Data', exact: true })).toBeVisible();
+    await expect(sections.getByRole('link', { name: 'Activity log', exact: true })).toBeVisible();
+    await page.goto(`${APP}/settings`);
+    await expect(page.getByRole('link', { name: 'People and access' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Business settings' })).toBeVisible();
+  }
+});
+
+test('Performance: revenue by range, by service and by order type, adding up', async ({ page }) => {
+  await loginAs(page, SEED.brssAdmin);
+  await page.goto(APP);
+  await page.getByTestId('home-tabs').getByRole('link', { name: 'Performance' }).click();
+  await expect(page.getByTestId('brss-performance')).toBeVisible();
+  await expect(page.getByTestId('range-this_month')).toHaveAttribute('aria-current', 'page');
+  for (const range of ['this_week', 'this_year', 'last_12_months', 'all'] as const) {
+    await page.getByTestId(`range-${range}`).click();
+    await expect(page.getByTestId(`range-${range}`)).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('perf-collected-value')).toHaveText(/^\$/);
+  }
+  // The service lines, tax, discounts and tips reconcile to "Charged on orders placed".
+  await expect(page.getByTestId('services-reconciled')).toHaveText((await page.getByTestId('perf-charged-value').textContent())!);
+  await expect(page.getByTestId('service-storage')).toBeVisible();
+  // A number opens the orders behind it.
+  await page.getByTestId('perf-orders').click();
+  await expect(page).toHaveURL(/\/orders/);
+  await expect(page.getByTestId('order-row').first()).toBeVisible();
 });
 
 test('screenshots of the main screens (1440 and 390)', async ({ page }) => {
@@ -261,7 +296,9 @@ test('screenshots of the main screens (1440 and 390)', async ({ page }) => {
     ['housing-import', 'housing'],
     ['price-list', 'prices'],
     ['settings', 'settings'],
-    ['settings-blocked-dates', 'settings?tab=blocked'],
+    ['settings-blocked-dates', 'settings?area=blocked'],
+    ['performance', 'performance?range=all'],
+    ['performance-this-year', 'performance?range=this_year'],
   ];
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });

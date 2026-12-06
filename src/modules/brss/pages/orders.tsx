@@ -44,7 +44,7 @@ import { AppointmentStatusBadge, Check, Empty, ExportButton, Fact, Facts, hrefWi
 
 export function OrdersPage({ ctx, basePath, searchParams }: PortalPageProps) {
   const page = pageOf(searchParams.page);
-  const filters = { q: searchParams.q, status: searchParams.status, type: searchParams.type, unpaid: searchParams.unpaid === '1', tests: searchParams.tests === '1', stored: searchParams.stored === '1', page };
+  const filters = { q: searchParams.q, status: searchParams.status, type: searchParams.type, unpaid: searchParams.unpaid === '1', tests: searchParams.tests === '1', stored: searchParams.stored === '1', from: searchParams.from, to: searchParams.to, page };
   const here = `${basePath}/orders`;
   return (
     <div className="space-y-4">
@@ -80,6 +80,12 @@ export function OrdersPage({ ctx, basePath, searchParams }: PortalPageProps) {
             </option>
           ))}
         </Select>
+        <label className="flex items-center gap-1 text-sm">
+          Placed from <input type="date" name="from" defaultValue={searchParams.from ?? ''} className={`${inputClass} w-40`} data-testid="orders-from" />
+        </label>
+        <label className="flex items-center gap-1 text-sm">
+          to <input type="date" name="to" defaultValue={searchParams.to ?? ''} className={`${inputClass} w-40`} data-testid="orders-to" />
+        </label>
         <label className="flex items-center gap-1 text-sm">
           <input type="checkbox" name="unpaid" value="1" defaultChecked={filters.unpaid} /> Unpaid
         </label>

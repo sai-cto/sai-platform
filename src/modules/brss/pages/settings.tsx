@@ -3,11 +3,13 @@
  * trucks. And the PRICE LIST: products and fees, zip → FedEx zone, and zone × weight rates.
  */
 import type { PortalPageProps } from '@/core/modules/contract';
+import { adminSettingsLinks } from '@/core/modules/portal';
 import { ActionForm } from '@/ui/action-form';
 import { Badge } from '@/ui/badge';
 import { ConfirmButton } from '@/ui/confirm-button';
 import { formatDay, formatMoney } from '@/ui/format';
 import { Field, inputClass, PageHeader, Table, Td, Th } from '@/ui/layout';
+import { SectionAreasNav } from '@/ui/section-nav';
 import {
   addBlockedDateAction,
   createProductAction,
@@ -28,7 +30,8 @@ import { SWITCHES, type BrssSettings } from '../settings';
 import { DialogButton } from './dialog-button';
 import { Check, Empty, hrefWith, Loadable, Note, Section, Select } from './parts';
 
-const TABS = [
+/** The areas of Settings (also the manifest's settingsAreas), followed by the console's Business settings and People and access. */
+export const SETTINGS_AREAS = [
   { key: 'general', label: 'Rules and switches' },
   { key: 'blocked', label: 'Blocked dates' },
   { key: 'trucks', label: 'Trucks' },
@@ -56,14 +59,21 @@ function NumberField({ s, k, label, help, dollars }: { s: BrssSettings; k: keyof
 }
 
 export async function SettingsPage({ ctx, basePath, searchParams }: PortalPageProps) {
-  const tab = TABS.find((t) => t.key === searchParams.tab)?.key ?? 'general';
+  const tab = SETTINGS_AREAS.find((t) => t.key === (searchParams.area ?? searchParams.tab))?.key ?? 'general';
   const here = `${basePath}/settings`;
   const slug = ctx.business.slug;
   const mode = ctx.environment;
   return (
     <div className="max-w-4xl space-y-4">
       <PageHeader title="Settings" description="Values migrated from Salesforce. Every change is in the activity log. Fee amounts are on the Price list." />
-      <Tabs here={here} active={tab} tabs={TABS} />
+      <SectionAreasNav
+        label="Settings areas"
+        links={[
+          ...SETTINGS_AREAS.map((a) => ({ label: a.label, href: `${here}?area=${a.key}`, active: a.key === tab })),
+          // Business settings and People and access, run from the app (adminInApp), as in HHMC.
+          ...adminSettingsLinks(ctx).map((l) => ({ label: l.label, href: l.href, active: false })),
+        ]}
+      />
       {tab === 'general' ? (
         <Loadable load={() => getSettings(ctx)} what="the settings">
           {(s) => (
