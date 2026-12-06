@@ -74,7 +74,7 @@ test('manager creates a storage order, books a pickup; crew process it; delivery
 
   // Pickup today: inside the minimum notice, so only "Book anyway" lets the manager book it.
   await page.getByTestId('book-appointment').click();
-  let dialog = page.locator('dialog[open]');
+  const dialog = page.locator('dialog[open]');
   await dialog.getByTestId('ap-day').fill(nyDay());
   await dialog.getByTestId('ap-region').selectOption('North Campus');
   await dialog.getByTestId('ap-building').selectOption('Risley');
