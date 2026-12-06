@@ -1,0 +1,289 @@
+/**
+ * BRSS end to end (live mode, seeded demo data): a manager creates and books orders, the crew
+ * works the visit on a phone, fees and shipping rules apply, and crew cannot reach manager
+ * pages or exports. Screenshots of every main screen go to docs/brss/screenshots/.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { SEED, loginAs } from './helpers';
+
+const APP = '/console/brss/live/app';
+const SHOTS = 'docs/brss/screenshots';
+
+function nyDay(offset = 0): string {
+  const now = new Date(Date.now() + offset * 86_400_000);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+async function confirm(page: Page, trigger: string | RegExp, label: string | RegExp) {
+  await page.getByRole('button', { name: trigger }).first().click();
+  await page.getByRole('alertdialog').getByRole('button', { name: label }).click();
+}
+
+/** A new storage (or other) order for a new customer; returns the order page URL. */
+async function newOrder(page: Page, opts: { last: string; types: string[]; term?: string; zip?: string; supplies?: number; supply?: RegExp }) {
+  await page.goto(`${APP}/orders/new`);
+  const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Create order' }) });
+  await form.getByLabel('First name').fill('Testy');
+  await form.getByLabel('Last name').fill(opts.last);
+  await form.getByLabel('Email').fill(`${opts.last.toLowerCase()}@example.com`);
+  for (const t of opts.types) await page.getByTestId(`type-${t}`).check();
+  if (opts.term) await page.getByTestId('storage-term').selectOption(opts.term);
+  if (opts.zip) {
+    await page.getByText('Ship to Home address').click();
+    await page.getByTestId('ship-zip').fill(opts.zip);
+  }
+  if (opts.supplies != null) {
+    await page.getByText('Supplies (supplies orders only)').click();
+    await page.getByLabel(opts.supply ?? /Bubble Wrap/).fill(String(opts.supplies));
+  }
+  await page.getByRole('button', { name: 'Create order' }).click();
+}
+
+async function book(page: Page, type: string, day: string, override = true) {
+  await page.getByTestId('book-appointment').click();
+  const dialog = page.locator('dialog[open]');
+  await dialog.getByTestId('ap-type').selectOption(type);
+  await dialog.getByTestId('ap-day').fill(day);
+  await dialog.getByTestId('ap-region').selectOption('North Campus');
+  await dialog.getByTestId('ap-building').selectOption('Risley');
+  if (override) await dialog.getByTestId('ap-override').check();
+  await dialog.getByRole('button', { name: 'Book' }).click();
+}
+
+test.describe.configure({ mode: 'serial' });
+
+// The first pages after the test server starts are compiled on demand: warm them up so the
+// first sign-in does not run out of time.
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(240_000);
+  const page = await browser.newPage();
+  await page.goto('/login', { timeout: 180_000 });
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: /brss\.admin@sai\.example/ }).click();
+  await page.waitForURL(/\/console/, { timeout: 180_000 });
+  for (const path of ['', '/orders/new', '/visits/00000000-0000-0000-0000-000000000000']) await page.goto(`${APP}${path}`, { timeout: 180_000 });
+  await page.close();
+});
+
+test('manager creates a storage order, books a pickup; crew process it; delivery after pickup; Delivered', async ({ page }) => {
+  await loginAs(page, SEED.brssAdmin);
+  await newOrder(page, { last: 'Storer', types: ['storage'], term: '4' });
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]+$/);
+  const orderUrl = page.url();
+  await expect(page.getByRole('heading', { name: /^Order \d{8}$/ })).toBeVisible();
+
+  // Pickup today: inside the minimum notice, so only "Book anyway" lets the manager book it.
+  await page.getByTestId('book-appointment').click();
+  let dialog = page.locator('dialog[open]');
+  await dialog.getByTestId('ap-day').fill(nyDay());
+  await dialog.getByTestId('ap-region').selectOption('North Campus');
+  await dialog.getByTestId('ap-building').selectOption('Risley');
+  await dialog.getByRole('button', { name: 'Book' }).click();
+  await expect(dialog.getByRole('alert')).toContainText(/notice|earliest|days/i);
+  await dialog.getByTestId('ap-override').check();
+  await dialog.getByRole('button', { name: 'Book' }).click();
+  await expect(page.getByTestId('order-timeline')).toContainText('Pickup');
+
+  // A delivery before the pickup is refused.
+  await page.reload();
+  await book(page, 'delivery', nyDay(-3));
+  await expect(page.locator('dialog[open]').getByRole('alert')).toContainText(/pickup/i);
+  await page.reload();
+
+  // ---- the crew, on a phone ----
+  await page.setViewportSize({ width: 390, height: 844 });
+  await loginAs(page, SEED.brssStaff);
+  await page.goto(APP);
+  await expect(page.getByTestId('visit-list')).toBeVisible();
+  await page.getByTestId('visit-card').filter({ hasText: 'Risley' }).filter({ hasText: 'Pickup' }).last().click();
+  await expect(page.getByTestId('crew-visit')).toBeVisible();
+
+  // Add two identical boxes.
+  await page.getByTestId('item-weight').fill('20');
+  await page.getByTestId('item-length').fill('12');
+  await page.getByTestId('item-width').fill('12');
+  await page.getByTestId('item-height').fill('12');
+  await page.getByTestId('item-quantity').fill('2');
+  await page.getByRole('button', { name: 'Add items' }).click();
+  await expect(page.getByTestId('visit-items').locator('li')).toHaveCount(2);
+
+  // Payment is refused until the packing question is answered.
+  await expect(page.getByTestId('later-phase-payments')).toContainText('later phase');
+  await page.getByTestId('pay-method').selectOption('cash');
+  await page.getByRole('button', { name: 'Record payment and complete' }).click();
+  await expect(page.getByTestId('step-finish').getByRole('alert')).toContainText('packing question');
+  await page.getByTestId('packing-no').check();
+  await page.getByRole('button', { name: 'Save answer' }).click();
+  await expect(page.getByTestId('step-packing')).toContainText('Answered: No');
+
+  // Locations.
+  const locations = page.getByTestId('step-locations');
+  await locations.getByLabel('Warehouse', { exact: true }).selectOption('Mecklenburg');
+  await locations.getByLabel('Section', { exact: true }).selectOption('Boxes');
+  await locations.getByLabel('Row', { exact: true }).selectOption('C');
+  await locations.getByLabel('Pallet', { exact: true }).fill('7');
+  await locations.getByRole('button', { name: 'Save location' }).click();
+  await expect(page.getByTestId('visit-items')).toContainText('Mecklenburg');
+
+  // Charges: two storage lines and tax.
+  await expect(page.getByTestId('due-lines').locator('tbody tr')).toHaveCount(2);
+  const due = await page.getByTestId('due-total').innerText();
+  expect(due).toMatch(/\$\d/);
+  await page.screenshot({ path: `${SHOTS}/crew-visit-pickup-390.png`, fullPage: true });
+
+  // Record payment; a double tap records once.
+  await page.getByTestId('pay-method').selectOption('cash');
+  const pay = page.getByRole('button', { name: 'Record payment and complete' });
+  await pay.dblclick();
+  await expect(page.getByTestId('visit-locked')).toBeVisible();
+  await expect(page.getByTestId('nothing-due')).toBeVisible();
+
+  // ---- back to the manager: one payment, storage started, schedule the delivery ----
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await loginAs(page, SEED.brssAdmin);
+  await page.goto(orderUrl);
+  await expect(page.getByTestId('order-payments').locator('tr')).toHaveCount(1);
+  await expect(page.getByTestId('order-balance')).toHaveText('$0.00');
+  await expect(page.getByText('Storage starts', { exact: true }).locator('..')).toContainText(/\d{4}/);
+  await book(page, 'delivery', nyDay(1));
+  await expect(page.getByTestId('order-timeline')).toContainText('Delivery');
+  await page.screenshot({ path: `${SHOTS}/manager-order-1440.png`, fullPage: true });
+
+  // The manager opens the delivery in the crew view and marks it Delivered.
+  await page.getByTestId('order-timeline').locator('li').filter({ hasText: 'Delivery' }).getByRole('link', { name: 'Crew view' }).click();
+  await expect(page.getByTestId('crew-visit')).toBeVisible();
+  await confirm(page, /^Delivered$/, /^Delivered$/);
+  await expect(page.getByTestId('visit-locked')).toBeVisible();
+  await page.goto(orderUrl);
+  await expect(page.getByText('Delivered', { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId('order-history')).toBeVisible();
+});
+
+test('reschedule and cancel inside 48 hours add the late fees', async ({ page }) => {
+  await loginAs(page, SEED.brssAdmin);
+  await newOrder(page, { last: 'Latefee', types: ['storage'], term: '4' });
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]+$/);
+  const orderUrl = page.url();
+  await book(page, 'pickup', nyDay(1));
+  await page.getByTestId('order-timeline').getByRole('link', { name: 'Open' }).first().click();
+  await expect(page.getByTestId('appointment-page')).toBeVisible();
+
+  await page.getByTestId('reschedule').click();
+  let dialog = page.locator('dialog[open]');
+  await expect(dialog).toContainText(/late change/i);
+  await dialog.getByTestId('rs-day').fill(nyDay(2));
+  await dialog.getByLabel(/Book anyway/).check();
+  await dialog.getByRole('button', { name: 'Move' }).click();
+  // Saved: the dialog closes (it stays open with the reason when refused).
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+
+  await page.reload();
+  await page.getByTestId('cancel-appointment').click();
+  dialog = page.locator('dialog[open]');
+  await dialog.getByRole('button', { name: 'Cancel appointment' }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.getByTestId('appointment-page')).toContainText('Cancelled');
+
+  await page.goto(orderUrl);
+  const lines = page.getByTestId('order-lines');
+  await expect(lines).toContainText('$25.00');
+  await expect(lines).toContainText('$65.00');
+});
+
+test('a Ship to Home order gets its zone from the zip and a non-zero shipping price', async ({ page }) => {
+  await loginAs(page, SEED.brssAdmin);
+  await newOrder(page, { last: 'Shipper', types: ['ship_to_home'], zip: '10001' });
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]+$/);
+  await expect(page.getByText('FedEx zone', { exact: true }).locator('..')).toContainText('2');
+  await book(page, 'pickup', nyDay());
+  await page.getByTestId('order-timeline').getByRole('link', { name: 'Crew view' }).first().click();
+  await page.getByTestId('item-weight').fill('30');
+  await page.getByTestId('item-length').fill('18');
+  await page.getByTestId('item-width').fill('18');
+  await page.getByTestId('item-height').fill('16');
+  await page.getByRole('button', { name: 'Add items' }).click();
+  await expect(page.getByTestId('due-lines')).toContainText('Ship to Home, zone 2');
+  const total = await page.getByTestId('due-total').innerText();
+  expect(Number(total.replace(/[^0-9.]/g, ''))).toBeGreaterThan(0);
+});
+
+test('a supplies order must reach the $20 minimum (with the $15 delivery fee)', async ({ page }) => {
+  await loginAs(page, SEED.brssAdmin);
+  // Nothing chosen: refused.
+  await newOrder(page, { last: 'Supplier', types: ['supplies'], supplies: 0 });
+  await expect(page.locator('form [role="alert"]')).toBeVisible();
+  // One $3 tape + $15 delivery = $18: under the minimum.
+  await newOrder(page, { last: 'Supplier', types: ['supplies'], supplies: 1, supply: /Tape/ });
+  await expect(page.locator('form [role="alert"]')).toContainText(/\$20/);
+  // One $7.69 bubble wrap + $15 delivery = $22.69: accepted.
+  await newOrder(page, { last: 'Supplier', types: ['supplies'], supplies: 1 });
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]+$/);
+  const lines = page.getByTestId('order-lines');
+  await expect(lines).toContainText('Bubble Wrap');
+  await expect(lines).toContainText('$7.69');
+  await expect(lines).toContainText('$15.00');
+});
+
+test('crew see only Today and Find item; manager pages and exports are refused', async ({ page, request }) => {
+  await loginAs(page, SEED.brssStaff);
+  await page.goto(APP);
+  const nav = page.locator('nav').filter({ hasText: 'Home' }).first();
+  await expect(nav).not.toContainText('Orders');
+  await expect(nav).not.toContainText('Settings');
+  for (const path of ['orders', 'orders/new', 'settings', 'prices', 'reports', 'customers', 'calendar', 'housing']) {
+    const res = await page.goto(`${APP}/${path}`);
+    expect(res?.status(), path).toBe(404);
+  }
+  const csv = await page.goto('/console/brss/live/app-export/orders');
+  expect(csv?.status()).toBeGreaterThanOrEqual(400);
+  void request;
+});
+
+test('screenshots of the main screens (1440 and 390)', async ({ page }) => {
+  await loginAs(page, SEED.brssAdmin);
+  const screens: [string, string][] = [
+    ['dashboard', ''],
+    ['calendar', 'calendar'],
+    ['orders', 'orders'],
+    ['new-order', 'orders/new'],
+    ['appointments', 'appointments'],
+    ['customers', 'customers'],
+    ['items', 'items'],
+    ['items-missing-location', 'items?missing=1'],
+    ['campus-moves', 'moves'],
+    ['reports-storage', 'reports?report=storage'],
+    ['reports-paid', 'reports?report=paid'],
+    ['outbox', 'outbox'],
+    ['issues', 'issues'],
+    ['housing-import', 'housing'],
+    ['price-list', 'prices'],
+    ['settings', 'settings'],
+    ['settings-blocked-dates', 'settings?tab=blocked'],
+  ];
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    for (const [name, path] of screens) {
+      await page.goto(`${APP}/${path}`);
+      await expect(page.getByTestId('brss-loading')).toHaveCount(0);
+      await expect(page.getByTestId('brss-error')).toHaveCount(0);
+      await page.screenshot({ path: `${SHOTS}/manager-${name}-${width}.png`, fullPage: true });
+    }
+    await page.goto(`${APP}/orders`);
+    await page.getByTestId('order-row').first().click();
+    await page.screenshot({ path: `${SHOTS}/manager-order-detail-${width}.png`, fullPage: true });
+    await page.goto(`${APP}/appointments`);
+    await page.getByTestId('appointment-row').first().click();
+    await page.screenshot({ path: `${SHOTS}/manager-appointment-${width}.png`, fullPage: true });
+  }
+  await loginAs(page, SEED.brssStaff);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.goto(APP);
+    await page.screenshot({ path: `${SHOTS}/crew-today-${width}.png`, fullPage: true });
+    await page.getByTestId('visit-card').first().click();
+    await expect(page.getByTestId('crew-visit')).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/crew-visit-${width}.png`, fullPage: true });
+    await page.goto(`${APP}/find-item?q=A-9`);
+    await page.screenshot({ path: `${SHOTS}/crew-find-item-${width}.png`, fullPage: true });
+  }
+});
