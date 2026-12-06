@@ -7,6 +7,8 @@
 #   SITE_LIVE=true scripts/aws/stack.sh                  (3: switch day; SITE_LIVE=false goes back)
 # Customer links' address (docs/aws.md "Customer links' address"), kept unless given again:
 #   PAY_DOMAIN=pay.hiredhandsmoving.com PAY_CERTIFICATE_ARN=arn:… PAY_VALIDATION_NAME=_x.pay… PAY_VALIDATION_VALUE=_y.acm-validations.aws. scripts/aws/stack.sh
+# The console's own address (docs/aws.md "The console's address"; scripts/aws/console-domain.sh runs this):
+#   CONSOLE_DOMAIN=console.studentagencies.com CONSOLE_CERTIFICATE_ARN=arn:… scripts/aws/stack.sh
 set -eu
 export AWS_PROFILE="${AWS_PROFILE:-sai}" AWS_REGION="${AWS_REGION:-us-east-1}"
 cd "$(dirname "$0")/../.."
@@ -40,6 +42,8 @@ PAY_DOMAIN="${PAY_DOMAIN:-$(previous PayDomain)}"
 PAY_CERTIFICATE_ARN="${PAY_CERTIFICATE_ARN:-$(previous PayCertificateArn)}"
 PAY_VALIDATION_NAME="${PAY_VALIDATION_NAME:-$(previous PayValidationName)}"
 PAY_VALIDATION_VALUE="${PAY_VALIDATION_VALUE:-$(previous PayValidationValue)}"
+CONSOLE_DOMAIN="${CONSOLE_DOMAIN:-$(previous ConsoleDomain)}"
+CONSOLE_CERTIFICATE_ARN="${CONSOLE_CERTIFICATE_ARN:-$(previous ConsoleCertificateArn)}"
 
 aws cloudformation deploy \
   --stack-name sai-console \
@@ -49,6 +53,7 @@ aws cloudformation deploy \
   --parameter-overrides VpcId="$VPC" SubnetIds="$SUBNETS" CreateGitHubOidcProvider="$OIDC" GitHubRepo="sai-cto@42077112/sai-platform@1452250496" ConsoleUrl="${CONSOLE_URL:-}" \
     SiteDomain="$SITE_DOMAIN" SiteCertificate="${SITE_CERTIFICATE:-false}" SiteLive="${SITE_LIVE:-false}" \
     PayDomain="$PAY_DOMAIN" PayCertificateArn="$PAY_CERTIFICATE_ARN" PayValidationName="$PAY_VALIDATION_NAME" PayValidationValue="$PAY_VALIDATION_VALUE" \
+    ConsoleDomain="$CONSOLE_DOMAIN" ConsoleCertificateArn="$CONSOLE_CERTIFICATE_ARN" \
   --tags project=sai-console
 
 aws cloudformation describe-stacks --stack-name sai-console --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' --output text

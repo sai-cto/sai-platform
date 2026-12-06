@@ -59,6 +59,17 @@ Parameters:
   PayValidationValue:
     Type: String
     Default: ''
+  # The console's own address (console.studentagencies.com): CloudFront with its certificate in
+  # front of the same console. DNS for the domain stays at its registrar (GoDaddy): the
+  # certificate's check record and the CNAME are added there (scripts/aws/console-domain.sh).
+  ConsoleDomain:
+    Type: String
+    Default: ''
+    Description: The console's address (console.studentagencies.com), or empty.
+  ConsoleCertificateArn:
+    Type: String
+    Default: ''
+    Description: An issued ACM certificate for ConsoleDomain in us-east-1, or empty.
 
 Conditions:
   HasConsoleUrl: !Not [!Equals [!Ref ConsoleUrl, '']]
@@ -68,6 +79,7 @@ Conditions:
   SiteIsLive: !And [!Condition HasSiteCert, !Equals [!Ref SiteLive, 'true']]
   HasPayCert: !And [!Condition HasConsoleUrl, !Not [!Equals [!Ref PayDomain, '']], !Not [!Equals [!Ref PayCertificateArn, '']]]
   PayRecordInZone: !And [!Condition HasSiteDomain, !Condition HasPayCert]
+  HasConsoleCert: !And [!Condition HasConsoleUrl, !Not [!Equals [!Ref ConsoleDomain, '']], !Not [!Equals [!Ref ConsoleCertificateArn, '']]]
   PayValidationInZone: !And [!Condition HasSiteDomain, !Not [!Equals [!Ref PayValidationName, '']]]
 
 Resources:
@@ -644,6 +656,43 @@ Resources:
       TTL: '3600'
       ResourceRecords: [!Ref PayValidationValue]
 
+  # ---------- The console's own address (ConsoleDomain): CloudFront in front of the console ----------
+  # Same console, same deploys: CloudFront only gives it the name. Nothing is cached (every page is
+  # per person; Managed-CachingDisabled), all methods, headers and cookies go through, and the
+  # console sees the visitor's address in X-Forwarded-Host (src/core/demo/pilot.ts requestHost).
+  ConsoleDistribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: HasConsoleCert
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: The SAI Console's own address
+        Aliases: [!Ref ConsoleDomain]
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        ViewerCertificate:
+          AcmCertificateArn: !Ref ConsoleCertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: console
+            DomainName: !Select [2, !Split ['/', !Ref ConsoleUrl]]
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+              OriginReadTimeout: 60
+            OriginCustomHeaders:
+              - { HeaderName: X-Forwarded-Host, HeaderValue: !Ref ConsoleDomain }
+        DefaultCacheBehavior:
+          TargetOriginId: console
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # Managed-AllViewerExceptHostHeader
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03 # Managed-SecurityHeadersPolicy (HSTS …)
+
 Outputs:
   DatabaseHost: { Value: !GetAtt Database.Endpoint.Address }
   DatabaseOwnerSecretArn: { Value: !Ref DatabaseOwnerSecret }
@@ -670,3 +719,7 @@ Outputs:
     Condition: HasPayCert
     Description: Where the customer link address points (CNAME at the DNS host).
     Value: !GetAtt PayDistribution.DomainName
+  ConsoleDistributionDomain:
+    Condition: HasConsoleCert
+    Description: Where the console's address points (CNAME at GoDaddy).
+    Value: !GetAtt ConsoleDistribution.DomainName
