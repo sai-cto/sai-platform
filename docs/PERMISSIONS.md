@@ -114,6 +114,19 @@ tech, executive and business admin and 🔑 for staff; a `write` permission is t
 | Customer link only: review, sign and pay the deposit on one estimate | `hhmc.customer.estimate` | write | ✅ | ✅ | — | ✅ | 🔑 |
 | Customer link only: pay one invoice | `hhmc.customer.invoice` | write | ✅ | ✅ | — | ✅ | 🔑 |
 
+### Student Agencies Real Estate (`sare`)
+
+| Action | Key | Type | Super admin | Tech team | Executive | Business admin | Business staff |
+|---|---|---|:-:|:-:|:-:|:-:|:-:|
+| See properties, units, residents and leases (no money) *(on by default for new staff)* | `sare.properties.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| See rent, the rent roll, ledgers, balances, delinquency and deposits | `sare.money.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| See work orders and vendors *(on by default for new staff)* | `sare.maintenance.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Create work orders, assign them and change their status *(on by default for new staff)* | `sare.maintenance.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See vacancies, applications and showings | `sare.leasing.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Change an application’s status | `sare.leasing.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Record move-out deposit deductions | `sare.turnover.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Edit properties, units, residents and leases | `sare.records.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+
 ### Big Red Shipping & Storage (`brss`)
 
 | Action | Key | Type | Super admin | Tech team | Executive | Business admin | Business staff |

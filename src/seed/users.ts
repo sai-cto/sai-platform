@@ -43,6 +43,11 @@ export const SEED_USERS: SeedUser[] = [
     name: 'Hollis HHMC-Staff',
     memberships: [{ business: 'hhmc', role: 'business_staff', grants: 'default' }],
   },
+  {
+    email: 'sare.staff@sai.example',
+    name: 'Sasha SARE-Staff',
+    memberships: [{ business: 'sare', role: 'business_staff', grants: 'default' }],
+  },
   // Staff with nothing granted: shows what "limited to what the admin grants" looks like.
   {
     email: 'brss.newhire@sai.example',

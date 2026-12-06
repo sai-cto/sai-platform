@@ -239,6 +239,13 @@
       "when": 1796526225157,
       "tag": "0033_brss_crm",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796542883142,
+      "tag": "0034_sare_real_estate",
+      "breakpoints": true
     }
   ]
 }

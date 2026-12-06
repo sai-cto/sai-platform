@@ -1,23 +1,33 @@
 # Student Agencies Real Estate (`sare`)
 
-Leasing and management of SAI's owned and affiliated properties: apartments, commercial spaces, eHub. Replaces AppFolio.
+Leasing and management of SAI's owned and affiliated properties: apartments, commercial spaces, eHub.
+Replaces AppFolio.
 
-**Status:** scaffold — registered on the platform, not built yet.
+**Status:** in development. A first build made from AppFolio's own data, before the managers' requirements
+were gathered. What is unconfirmed is listed in the manifest's `plannedScope` and in
+`docs/real-estate/QUESTIONS_FOR_MANAGERS.md`.
 
-Module #2 in the build order. Requirements have not been gathered yet. Do not build features in this module until they are.
+## Where things are
 
-## Planned scope
+| | |
+|---|---|
+| `docs/real-estate/SPEC.md` | What the module is for, its screens, tables, roles and the AppFolio → SAI field mapping |
+| `docs/real-estate/FEATURE_PARITY.md` | Every AppFolio feature: built, planned or dropped, and why |
+| `docs/real-estate/DECISIONS.md` | The judgment calls made while building it |
+| `docs/real-estate/DEMO.md` | How to run it locally and a click-by-click demo |
+| `research/appfolio/FEATURE_MAP.md` | What AppFolio does today, section by section |
+| `rules.ts` | The lease year (June → May) and what "leased for next year" means |
+| `services/portfolio.ts` | Every unit with its lease now and its lease next year: the one answer all screens share |
+| `scripts/sare-import/` | Loads AppFolio's report exports into the local database (`npm run sare:import`) and checks the app's numbers against AppFolio's totals (`npm run sare:verify`) |
 
-- Pending requirements
+## Who can do what
 
-## What already works for this business
+Real Estate Admin (console role "business admin") holds every permission in `permissions.ts`. Real
+Estate Staff (console role "business staff") by default see properties, units, residents and leases
+without money, and work the maintenance queue. A manager can switch on more for a person.
 
-Because the module is registered, the console's shared features work today: People and access,
-customers, payments, appointments, the Data tab (browse, export, archive, restore), the activity
-log and test mode. Only the App tab (the business's own staff portal) is a placeholder.
+## Real data
 
-## Building it
-
-Follow `docs/MODULE_GUIDE.md`. In short: replace `scaffoldModule(...)` in `manifest.ts` with a
-full `defineModule({ ... })`, add `schema.ts`, permissions, services, pages and `seed.ts`
-(copy from `src/modules/_template/`), then run `npm run db:generate && npm run db:migrate`.
+AppFolio exports hold real tenants' personal details. They live in `data/appfolio-raw/`, which git
+ignores, and are loaded only into a database on this machine. Never commit them, paste them into an
+issue, or put names in a log. The importer prints counts only.

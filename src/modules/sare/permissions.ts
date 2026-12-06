@@ -1,0 +1,39 @@
+/**
+ * SA Real Estate permissions.
+ *
+ * Two kinds of people use the app:
+ *  - Real Estate Admin (the console role "business admin"): the managers. They hold every
+ *    permission here.
+ *  - Real Estate Staff (the console role "business staff"): desk and maintenance staff. By default
+ *    they see properties, units, residents and leases (no money) and work the maintenance queue.
+ *    A manager can switch on more for a person.
+ *
+ * Every page route and every service checks these on the server.
+ */
+import type { PermissionDef } from '@/core/modules/contract';
+
+export const P = {
+  /** Properties, units, residents, leases (no money). */
+  propertiesRead: 'sare.properties.read',
+  /** Rent roll, ledgers, delinquency, deposits. */
+  moneyRead: 'sare.money.read',
+  maintenanceRead: 'sare.maintenance.read',
+  maintenanceWrite: 'sare.maintenance.write',
+  leasingRead: 'sare.leasing.read',
+  leasingWrite: 'sare.leasing.write',
+  /** Move-in / move-out and deposit deductions. */
+  turnoverWrite: 'sare.turnover.write',
+  /** Edit properties, units, residents and leases. */
+  recordsWrite: 'sare.records.write',
+} as const;
+
+export const permissions: PermissionDef[] = [
+  { key: P.propertiesRead, label: 'See properties, units, residents and leases (no money)', kind: 'read', defaultForStaff: true },
+  { key: P.moneyRead, label: 'See rent, the rent roll, ledgers, balances, delinquency and deposits', kind: 'read', defaultForStaff: false },
+  { key: P.maintenanceRead, label: 'See work orders and vendors', kind: 'read', defaultForStaff: true },
+  { key: P.maintenanceWrite, label: 'Create work orders, assign them and change their status', kind: 'write', defaultForStaff: true },
+  { key: P.leasingRead, label: 'See vacancies, applications and showings', kind: 'read', defaultForStaff: false },
+  { key: P.leasingWrite, label: 'Change an application’s status', kind: 'write', defaultForStaff: false },
+  { key: P.turnoverWrite, label: 'Record move-out deposit deductions', kind: 'write', defaultForStaff: false },
+  { key: P.recordsWrite, label: 'Edit properties, units, residents and leases', kind: 'write', defaultForStaff: false },
+];

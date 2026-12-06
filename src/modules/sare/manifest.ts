@@ -1,10 +1,95 @@
-import { scaffoldModule } from '../_shared/scaffold';
+/**
+ * Student Agencies Real Estate: properties and units, residents and leases, the rent roll and
+ * ledgers, maintenance, next year's leasing, and summer turnover. Replaces AppFolio.
+ * docs/real-estate/ has the spec, the parity table and the decision log.
+ */
+import { defineModule } from '@/core/modules/contract';
+import { formatMoney, formatNumber } from '@/ui/format';
+import { ENTITIES, leaseEntity } from './entities';
+import { DashboardPage } from './pages/dashboard';
+import { LeasePage, LeasesPage, PeoplePage, PersonPage } from './pages/leases';
+import { ApplicationsPage, LeasingPage, ShowingsPage } from './pages/leasing';
+import { NewWorkOrderPage, VendorsPage, WorkOrderPage, WorkOrdersPage } from './pages/maintenance';
+import { DelinquencyPage, RentRollPage } from './pages/money';
+import { PropertiesPage, UnitPage } from './pages/properties';
+import { TurnoverPage } from './pages/turnover';
+import { P, permissions } from './permissions';
+import { seedDemoData } from './seed';
+import { dashboardSummary } from './services/dashboard';
 
-/** Student Agencies Real Estate: registered, not built yet. See README.md in this folder. */
-export const sareModule = scaffoldModule({
+export const sareModule = defineModule({
   key: 'sare',
   name: 'Student Agencies Real Estate',
-  description:
-    "Leasing and management of SAI's owned and affiliated properties: apartments, commercial spaces, eHub. Replaces AppFolio.",
-  plannedScope: ['Pending requirements'],
+  version: '0.1.0',
+  status: 'in_development',
+  description: "Leasing and management of SAI's owned and affiliated properties: apartments, commercial spaces, eHub. Replaces AppFolio.",
+  plannedScope: [
+    'Requirements to confirm with the Real Estate managers (docs/real-estate/QUESTIONS_FOR_MANAGERS.md)',
+    'Rent payments through Authorize.net (now: ledgers are view-only, imported from AppFolio)',
+    'Monthly billing: recurring charges, utilities, late fees',
+    'Emails and texts to residents; a resident portal for maintenance requests',
+    'Lease documents and e-signing',
+  ],
+  permissions,
+  entities: [...ENTITIES],
+
+  portals: {
+    staff: {
+      nav: [
+        { label: 'Dashboard', path: '' },
+        { label: 'Properties', path: 'properties' },
+        { label: 'Residents', path: 'people' },
+        { label: 'Leases', path: 'leases' },
+        { label: 'Rent roll', path: 'rent-roll' },
+        { label: 'Delinquency', path: 'delinquency' },
+        { label: 'Maintenance', path: 'maintenance' },
+        { label: 'Leasing', path: 'leasing' },
+        { label: 'Turnover', path: 'turnover' },
+      ],
+      // prettier-ignore
+      routes: [
+        { path: '', title: 'Dashboard', permission: P.propertiesRead, component: DashboardPage },
+        { path: 'properties', title: 'Properties', permission: P.propertiesRead, component: PropertiesPage },
+        { path: 'units/:id', title: 'Unit', permission: P.propertiesRead, component: UnitPage },
+        { path: 'people', title: 'Residents', permission: P.propertiesRead, component: PeoplePage },
+        { path: 'people/:id', title: 'Resident', permission: P.propertiesRead, component: PersonPage },
+        { path: 'leases', title: 'Leases', permission: P.propertiesRead, component: LeasesPage },
+        { path: 'leases/:id', title: 'Lease', permission: P.propertiesRead, component: LeasePage },
+        { path: 'rent-roll', title: 'Rent roll', permission: P.moneyRead, component: RentRollPage },
+        { path: 'delinquency', title: 'Delinquency', permission: P.moneyRead, component: DelinquencyPage },
+        { path: 'maintenance', title: 'Maintenance', permission: P.maintenanceRead, component: WorkOrdersPage },
+        { path: 'maintenance/new', title: 'New work order', permission: P.maintenanceWrite, component: NewWorkOrderPage },
+        { path: 'maintenance/vendors', title: 'Vendors', permission: P.maintenanceRead, component: VendorsPage },
+        { path: 'maintenance/:id', title: 'Work order', permission: P.maintenanceRead, component: WorkOrderPage },
+        { path: 'leasing', title: 'Leasing', permission: P.leasingRead, component: LeasingPage },
+        { path: 'leasing/applications', title: 'Applications', permission: P.leasingRead, component: ApplicationsPage },
+        { path: 'leasing/showings', title: 'Showings', permission: P.leasingRead, component: ShowingsPage },
+        { path: 'turnover', title: 'Turnover', permission: P.propertiesRead, component: TurnoverPage },
+      ],
+    },
+  },
+
+  widgets: [
+    {
+      key: 'occupancy',
+      label: 'Units occupied',
+      permission: P.propertiesRead,
+      load: async (s) => {
+        const { all } = await dashboardSummary(s, { withMoney: false, withLeasing: false });
+        return { value: `${formatNumber(all.occupied)} of ${formatNumber(all.units)}` };
+      },
+    },
+    {
+      key: 'rent-roll',
+      label: 'Monthly rent roll',
+      permission: P.moneyRead,
+      load: async (s) => {
+        const { all } = await dashboardSummary(s, { withMoney: false, withLeasing: false });
+        return { value: formatMoney(all.rentCents) };
+      },
+    },
+  ],
+
+  workItem: { label: 'Leases', entityKey: leaseEntity.key },
+  seedDemoData,
 });
