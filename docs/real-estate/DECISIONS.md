@@ -1,0 +1,23 @@
+# Real Estate module: decisions made overnight (2026-12-06)
+
+Jai asked for this build to run unattended, with every judgment call written down here.
+
+| # | Decision | Why |
+|---|---|---|
+| RE-1 | Build on the existing `sare` scaffold (key `sare`, "Student Agencies Real Estate") instead of adding a new module. | The platform already registers it as module #2 with its business, seed admin and sidebar entry. |
+| RE-2 | Go ahead although `docs/BRIEF.md` and `docs/DECISIONS.md` (P3-3, P5-0) say "do not build Real Estate yet". The module guard test in `tests/integration/modules.test.ts` is updated so `sare` is no longer required to be a scaffold. | The CTO asked for this build in writing. The requirements are still to be agreed on Monday, so the module's status is `in_development` and its plannedScope lists what is unconfirmed. |
+| RE-3 | Work in a separate git worktree (`../sai-platform-real-estate`, branch `real-estate-module` from `origin/main`), not in the main checkout. | The main checkout had another branch (`hhmc/short-customer-links`) checked out; switching it would disturb that work. |
+| RE-4 | Use a separate local Postgres container (`sai-re-db`, port 55460, volume `sai_re_pgdata`) for this branch. `.env.local` in the worktree points there. | Every worktree otherwise shares `sai-platform-db`; adding the new migration there could clash with migrations on other branches. Other branches already do this (`sai-anet-db`, `sai-stripe-db`). |
+| RE-5 | Raw exports live in `data/appfolio-raw/` (git-ignored). AppFolio screenshots live in `research/appfolio/screens/` and are git-ignored too. | They show tenant names and contact details. |
+| RE-6 | Before anything else read the exports, a script dropped applicant income, employer, landlord history, previous addresses, pets, credit scores and income columns, and redacted anything that looked like an SSN or a card number (5 cells matched). | Not needed for property management; less personal data held. No bank, SSN or card columns were exported in the first place. |
+| RE-7 | AppFolio filters were widened only through report "Customize" (all statuses, dates 2015–2028, hidden properties included) and every column was switched on in the column picker before export. | One export per report holds everything; no page scraping was needed. |
+| RE-8 | People get their own table (`sare_people`), not the core `customers` table. | Keeps the build to Real Estate tables only; residents and co-signers have roles per lease that `customers` does not model. Can be merged into core customers later if the console needs one person record across businesses. |
+| RE-9 | A lease = AppFolio's "occupancy": residents grouped by unit, status and lease end date. Roommates on one unit with the same lease end are one lease. | That is how AppFolio's tenant page and rent roll group them. |
+| RE-10 | Rent is stored on the lease (one monthly total). `rent_share_cents` exists on each party but is empty after import. | AppFolio holds the rent on one "financially responsible" tenant and $0 on roommates. Whether roommates split it is a question for Monday. |
+| RE-11 | Co-signers are linked to the resident they guarantee when the application data names them ("Co-signer for …"); otherwise they are on the lease with no specific resident. | The tenant directory does not say whom a co-signer backs. |
+| RE-12 | The lease year runs June 1 → May 31 (e.g. "2026-27"). | 63 of 64 current apartment leases run 06/01 or 06/15 → 05/31. |
+| RE-13 | Commercial units are kept, flagged by property kind, and shown apart from residential in delinquency and occupancy. | Their balances ($879k receivable) would swamp the residential picture. |
+| RE-14 | Ledgers are view-only: charges and receipts imported from AppFolio; nothing new is charged, paid or refunded. Deposit deductions can be recorded at move-out but nothing is sent or refunded. | Payments come later (Authorize.net), as the brief says. |
+| RE-15 | Guest cards (1,845 prospects) are not imported tonight. | Applications and showings carry the demo; guest cards add personal data with no screen to show it on. |
+| RE-16 | Importer is `scripts/sare-import/` run as `npm run sare:import`. It refuses any database not on this machine and the automated-test database, writes only to live mode, prints counts only, and upserts on (`business`, `mode`, `af_key`). | Same guards and idempotency as the BRSS importer. |
+| RE-17 | Visual language: the console's shared `src/ui` components, zinc palette, and HHMC's dashboard pattern (linked number cards in sections). No brand banner. | The brief asks for HHMC's look. SA Real Estate has no brand assets in the repo. |

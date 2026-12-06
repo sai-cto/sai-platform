@@ -55,3 +55,8 @@ import-output/
 
 # Word copies of docs (the secret scan cannot read .docx; they are shared, not committed)
 docs/*.docx
+
+# Real AppFolio exports (Real Estate). Tenant personal data: never commit.
+/data/appfolio-raw/
+# AppFolio screenshots show tenant names: keep local, never commit.
+/research/appfolio/screens/

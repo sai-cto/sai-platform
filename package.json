@@ -39,7 +39,9 @@
     "hhmc:import:pilot": "tsx scripts/hhmc-import/index.ts --real --target pilot",
     "hhmc:perf": "tsx scripts/hhmc-perf.ts",
     "hhmc:numbers": "tsx scripts/hhmc-numbers.ts",
-    "hhmc:sync-to-pilot": "tsx scripts/hhmc-sync/index.ts"
+    "hhmc:sync-to-pilot": "tsx scripts/hhmc-sync/index.ts",
+    "sare:import": "tsx scripts/sare-import/index.ts",
+    "sare:verify": "tsx scripts/sare-import/verify.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1173.0",

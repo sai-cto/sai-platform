@@ -38,20 +38,15 @@ describe('the registered modules', () => {
     for (const entity of mod.entities) expect(entitiesFor(slug)).toContain(entity);
   });
 
-  // HHMC left this list in Phase 5: the CTO agreed its requirements (docs/DECISIONS.md, P5-0).
-  it('Real Estate is a scaffold whose scope is "pending requirements" — nothing is built for it', () => {
-    for (const slug of ['sare']) {
-      const mod = getModule(slug)!;
-      expect(mod.status).toBe('scaffold');
-      expect(mod.plannedScope).toEqual(['Pending requirements']);
-      expect(mod.entities).toEqual([]);
-      expect(mod.permissions).toEqual([]);
-      expect(mod.portals.staff.routes).toHaveLength(1);
-      expect(mod.portals.customer).toBeUndefined();
-      expect(mod.portals.field).toBeUndefined();
-      // The module's folder holds only its manifest and README.
-      expect(fs.readdirSync(path.join(root, 'src/modules', slug)).sort()).toEqual(['README.md', 'manifest.ts']);
-    }
+  // HHMC left the scaffold list in Phase 5 (docs/DECISIONS.md, P5-0). Real Estate left it when the
+  // CTO asked for a first build from AppFolio's data (docs/real-estate/DECISIONS.md, RE-2). No module
+  // is a scaffold-only placeholder any more among the first three.
+  it('Real Estate is being built: its scope still lists what the managers must confirm', () => {
+    const mod = getModule('sare')!;
+    expect(mod.status).toBe('in_development');
+    expect(mod.plannedScope.join(' ')).toContain('confirm with the Real Estate managers');
+    expect(mod.portals.customer).toBeUndefined();
+    expect(mod.portals.field).toBeUndefined();
   });
 
   it('the registry report shows every business as registered', async () => {
