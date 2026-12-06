@@ -30,6 +30,7 @@ import { createInvoice, recordInvoicePayment, sendInvoice } from '@/modules/hhmc
 import { bookJob } from '@/modules/hhmc/services/booking';
 import { convertLead, createLead } from '@/modules/hhmc/services/leads';
 import { addQuoteLine, setQuoteOptions } from '@/modules/hhmc/services/quote';
+import { chartMonths, yearEarlier } from '@/modules/hhmc/pages/performance-charts';
 import { USERS, ctxFor } from './helpers';
 
 const TZ = 'America/New_York';
@@ -301,5 +302,41 @@ describe('dashboard permissions', () => {
     const range = { from: addDays(today(), -1), to: addDays(today(), 60) };
     const { lists } = await summaryAndLists(sandbox, range);
     for (const list of DASHBOARD_LISTS) expect(lists[list].rows.some((r) => r.jobId === move.job.id || r.id === move.lead.id)).toBe(false);
+  });
+});
+
+describe('HHMC Performance charts: each chart adds up to its number card', () => {
+  it('compares with the same dates a year earlier (29 February becomes the 28th)', () => {
+    expect(yearEarlier({ from: '2024-02-01', to: '2024-02-29' })).toEqual({ from: '2023-02-01', to: '2023-02-28' });
+    expect(yearEarlier({ from: '2026-12-01', to: '2026-12-31' })).toEqual({ from: '2025-12-01', to: '2025-12-31' });
+    expect(yearEarlier({ from: null, to: null })).toBeNull();
+    expect(yearEarlier({ from: '2026-01-01', to: null })).toBeNull();
+  });
+
+  it('months, sources and last year add up, for every preset', async () => {
+    const ctx = await admin();
+    const now = new Date();
+    for (const preset of ['this_week', 'this_month', 'last_month', 'this_year', 'last_12_months', 'all'] as const) {
+      const range = presetRange(preset, now, TZ);
+      const before = yearEarlier(range);
+      const [summary, lastYear] = await withScope(ctx, P.jobsRead, async (s) => [await dashboardSummary(s, range, now), before ? await dashboardSummary(s, before, now) : null] as const);
+      const sum = (xs: (number | null)[]) => xs.reduce<number>((a, x) => a + (x ?? 0), 0);
+      const months = chartMonths(summary, lastYear);
+      // Money by month, and leads and jobs booked by month.
+      expect(sum(months.map((m) => m.bookedCents))).toBe(summary.booked.amountCents);
+      expect(sum(months.map((m) => m.invoicedCents))).toBe(summary.invoicedCents);
+      expect(sum(months.map((m) => m.collectedCents))).toBe(summary.collectedCents);
+      expect(sum(months.map((m) => m.booked))).toBe(summary.booked.count);
+      expect(sum(months.map((m) => m.leads))).toBe(summary.leads!.count);
+      // Where jobs come from, and the source donut.
+      expect(sum(summary.bySource.map((r) => r.booked))).toBe(summary.booked.count);
+      expect(sum(summary.bySource.map((r) => r.bookedCents))).toBe(summary.booked.amountCents);
+      expect(sum(summary.bySource.map((r) => r.leads))).toBe(summary.leads!.count);
+      // Money still owed: past due + not yet due = open balance.
+      expect(summary.pastDue!.cents).toBeLessThanOrEqual(summary.open!.cents);
+      // A year earlier: every month of last year lands on one of this range's months.
+      if (lastYear) expect(sum(months.map((m) => m.lastYearCollectedCents))).toBe(lastYear.collectedCents);
+      else expect(months.every((m) => m.lastYearCollectedCents === null)).toBe(true);
+    }
   });
 });

@@ -17,7 +17,7 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   const tag = Date.now().toString(36);
   await loginAs(page, SEED.hhmcAdmin);
   await page.goto(APP);
-  await expect(page.getByRole('navigation', { name: 'App sections' }).getByRole('link')).toHaveText(['Today', 'Leads', 'Estimates', 'Work Requests', 'Contacts', 'Calendar', 'Invoices', 'Data', 'Activity log', 'Settings', 'How to test']);
+  await expect(page.getByRole('navigation', { name: 'App sections' }).getByRole('link')).toHaveText(['Today', 'Performance', 'Leads', 'Estimates', 'Work Requests', 'Contacts', 'Calendar', 'Invoices', 'Data', 'Activity log', 'Settings', 'How to test']);
 
   // Lead.
   await page.goto(`${APP}/leads/new`);

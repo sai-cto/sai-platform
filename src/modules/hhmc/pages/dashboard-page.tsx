@@ -16,7 +16,7 @@ import { Card, EmptyState, Field, PageHeader, Stat, Table, Td, Th, inputClass } 
 import { P } from '../permissions';
 import { dashboardQuery } from '../services/list-params';
 import { ExportButton } from './export-button';
-import { HomeTabs } from './home-tabs';
+import { BLUE, Change, GREEN, ORANGE, PerformanceCharts, PINK, PURPLE, RED, TEAL, YELLOW, yearEarlier } from './performance-charts';
 import {
   RANGE_PRESET_LABELS,
   RANGE_PRESETS,
@@ -51,22 +51,24 @@ function rangeText(range: DashboardRange): string {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)} ${n === 1 ? one : many}`;
 
-/** One headline number; the whole card links to its list. */
-function NumberCard({ label, value, hint, href, active }: { label: string; value: string; hint?: string; href: string; active: boolean }) {
+/** One headline number with a coloured band; the whole card links to its list. */
+function NumberCard({ label, value, hint, href, active, accent, children }: { label: string; value: string; hint?: string; href: string; active: boolean; accent: string; children?: ReactNode }) {
   return (
     <Link
       href={href}
       aria-current={active ? 'true' : undefined}
       className={cn(
-        'group block min-w-0 rounded-lg border bg-white px-4 py-3 transition-colors hover:border-zinc-400',
+        'group relative block min-w-0 overflow-hidden rounded-lg border bg-white px-4 pt-4 pb-3 shadow-xs transition-colors hover:border-zinc-400',
         active ? 'border-zinc-900 ring-1 ring-zinc-900' : 'border-zinc-200',
       )}
     >
+      <span className="absolute inset-x-0 top-0 h-1.5" style={{ backgroundColor: accent }} aria-hidden />
       <div className="text-xs text-zinc-500">{label}</div>
       <div className="mt-1 truncate text-xl font-semibold tracking-tight text-zinc-900 tabular-nums underline-offset-4 group-hover:underline">
         {value}
       </div>
       {hint ? <div className="mt-0.5 text-xs text-zinc-500">{hint}</div> : null}
+      {children ? <div className="mt-2">{children}</div> : null}
     </Link>
   );
 }
@@ -137,13 +139,16 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
   const { range, preset, list, filters } = dashboardQuery(ctx, searchParams, now);
   const seesMoney = can(ctx, P.invoicesRead);
 
-  const { summary, detail } = await withScope(ctx, P.jobsRead, async (s) => ({
+  // The same dates a year earlier (read-only, same definitions): the "vs last year" changes and chart.
+  const before = yearEarlier(range);
+  const { summary, detail, lastYear } = await withScope(ctx, P.jobsRead, async (s) => ({
     summary: await dashboardSummary(s, range, now),
     detail: list ? await dashboardList(s, list, range, filters, now) : null,
+    lastYear: before ? await dashboardSummary(s, before, now) : null,
   }));
 
   const q = rangeQuery(range);
-  // The dashboard is the Performance tab of the home page (launch review: Today comes first).
+  // Performance is its own section in the top row, after Today (owner, Dec 2026).
   const pagePath = `${basePath}/performance`;
   /** The dashboard with one list open (same range). */
   const listHref = (l: DashboardList, extra: ListFilters = {}) => `${hrefWith(pagePath, q, { list: l, source: extra.source, month: extra.month })}#records`;
@@ -156,7 +161,6 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
         title="Performance"
         description={`How we're doing, ${preset && preset !== 'all' ? `${RANGE_PRESET_LABELS[preset].toLowerCase()} (${rangeLabel})` : rangeLabel}. Click any number to see the people and jobs behind it.`}
       />
-      <HomeTabs basePath={basePath} current="performance" />
       <p data-testid="how-to-test-banner" className="mb-4 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 print:hidden">
         Testing the new app? Read <Link href={`${basePath}/how-to-test`} className="font-medium underline">How to test</Link>: what to try, how to use test mode, and how to send feedback.
       </p>
@@ -190,15 +194,20 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
 
       {summary.leads ? (
         <Section title="Leads and new jobs" className="grid-cols-2 lg:grid-cols-4">
-          <NumberCard label="Leads created" value={formatNumber(summary.leads.count)} hint="Leads entered in this range" href={listHref('leads')} active={isOpen('leads')} />
+          <NumberCard label="Leads created" value={formatNumber(summary.leads.count)} hint="Leads entered in this range" href={listHref('leads')} active={isOpen('leads')} accent={BLUE}>
+            <Change now={summary.leads.count} before={lastYear?.leads?.count} />
+          </NumberCard>
           <NumberCard
             label="New work requests"
             value={formatNumber(summary.requests.count)}
             hint="Unique moves opened in this range: each counts once, however many estimate versions it has"
             href={listHref('requests')}
             active={isOpen('requests')}
-          />
-          <NumberCard label="Became work requests" value={formatNumber(summary.leads.converted)} hint={`${summary.leads.conversionPercent}% of ${formatNumber(summary.leads.enquiries)} enquiries (leads + work requests opened directly)`} href={listHref('converted')} active={isOpen('converted')} />
+            accent={ORANGE}
+          >
+            <Change now={summary.requests.count} before={lastYear?.requests.count} />
+          </NumberCard>
+          <NumberCard label="Became work requests" value={formatNumber(summary.leads.converted)} hint={`${summary.leads.conversionPercent}% of ${formatNumber(summary.leads.enquiries)} enquiries (leads + work requests opened directly)`} href={listHref('converted')} active={isOpen('converted')} accent={TEAL} />
           <Stat label="Lead to first estimate" value={hoursText(summary.medianHours)} hint="Median, leads created in this range" />
           {summary.requests.withoutLead ? (
             <p className="col-span-full text-sm text-zinc-700" data-testid="leads-vs-requests">
@@ -215,27 +224,37 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
           hint={`Every version sent in this range, for ${plural(summary.estimates.sentJobs, 'work request')}`}
           href={listHref('sent')}
           active={isOpen('sent')}
-        />
-        <NumberCard label="Viewed" value={formatNumber(summary.estimates.viewed)} hint="Of the estimates sent" href={listHref('viewed')} active={isOpen('viewed')} />
-        <NumberCard label="Signed" value={formatNumber(summary.estimates.signed)} hint="Of the estimates sent" href={listHref('signed')} active={isOpen('signed')} />
+          accent={TEAL}
+        >
+          <Change now={summary.estimates.sent} before={lastYear?.estimates.sent} />
+        </NumberCard>
+        <NumberCard label="Viewed" value={formatNumber(summary.estimates.viewed)} hint="Of the estimates sent" href={listHref('viewed')} active={isOpen('viewed')} accent={YELLOW} />
+        <NumberCard label="Signed" value={formatNumber(summary.estimates.signed)} hint="Of the estimates sent" href={listHref('signed')} active={isOpen('signed')} accent={PINK} />
         <NumberCard
           label="Jobs booked"
           value={formatNumber(summary.booked.count)}
           hint={summary.booked.amountCents !== null ? `${formatMoney(summary.booked.amountCents)} booked revenue` : 'Booked in this range'}
           href={listHref('booked')}
           active={isOpen('booked')}
-        />
-        <NumberCard label="Booked moves" value={formatNumber(summary.moves)} hint="Move date in this range" href={listHref('moves')} active={isOpen('moves')} />
+          accent={GREEN}
+        >
+          <Change now={summary.booked.count} before={lastYear?.booked.count} />
+        </NumberCard>
+        <NumberCard label="Booked moves" value={formatNumber(summary.moves)} hint="Move date in this range" href={listHref('moves')} active={isOpen('moves')} accent={PURPLE} />
       </Section>
 
       {summary.open && summary.pastDue && summary.invoicedCents !== null ? (
         <Section title="Money" className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
-          <NumberCard label="Revenue invoiced" value={formatMoney(summary.invoicedCents)} hint={`${plural(summary.invoicedCount ?? 0, 'invoice')} dated in this range`} href={listHref('invoiced')} active={isOpen('invoiced')} />
+          <NumberCard label="Revenue invoiced" value={formatMoney(summary.invoicedCents)} hint={`${plural(summary.invoicedCount ?? 0, 'invoice')} dated in this range`} href={listHref('invoiced')} active={isOpen('invoiced')} accent={BLUE}>
+            <Change now={summary.invoicedCents} before={lastYear?.invoicedCents} />
+          </NumberCard>
           {summary.collectedCents !== null ? (
-            <NumberCard label="Payments collected" value={formatMoney(summary.collectedCents)} hint={`${plural(summary.collectedCount ?? 0, 'payment')}, net of refunds`} href={listHref('collected')} active={isOpen('collected')} />
+            <NumberCard label="Payments collected" value={formatMoney(summary.collectedCents)} hint={`${plural(summary.collectedCount ?? 0, 'payment')}, net of refunds`} href={listHref('collected')} active={isOpen('collected')} accent={TEAL}>
+              <Change now={summary.collectedCents} before={lastYear?.collectedCents} />
+            </NumberCard>
           ) : null}
-          <NumberCard label="Open balance" value={formatMoney(summary.open.cents)} hint={`${plural(summary.open.count, 'invoice')}, sent and not yet paid · as of today`} href={listHref('open')} active={isOpen('open')} />
-          <NumberCard label="Past due" value={formatMoney(summary.pastDue.cents)} hint={`${plural(summary.pastDue.count, 'invoice')} · as of today`} href={listHref('past_due')} active={isOpen('past_due')} />
+          <NumberCard label="Open balance" value={formatMoney(summary.open.cents)} hint={`${plural(summary.open.count, 'invoice')}, sent and not yet paid · as of today`} href={listHref('open')} active={isOpen('open')} accent={YELLOW} />
+          <NumberCard label="Past due" value={formatMoney(summary.pastDue.cents)} hint={`${plural(summary.pastDue.count, 'invoice')} · as of today`} href={listHref('past_due')} active={isOpen('past_due')} accent={RED} />
         </Section>
       ) : null}
 
@@ -310,6 +329,9 @@ export async function DashboardPage({ ctx, searchParams, basePath }: PortalPageP
         </div>
       ) : null}
 
+      <PerformanceCharts summary={summary} lastYear={lastYear} rangeLabel={rangeLabel} listHref={listHref} />
+
+      <h2 className="mb-2 text-xs font-medium tracking-wide text-zinc-500 uppercase">The numbers as tables</h2>
       <div className="grid gap-5 lg:grid-cols-2">
         <Card flush title="By source" description={`Leads created and jobs booked, ${rangeLabel}`}>
           {summary.bySource.length === 0 ? (

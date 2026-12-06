@@ -11,8 +11,9 @@ test('a manager lands on the HHMC Today page with no platform tabs', async ({ pa
   await loginAs(page, SEED.hhmcAdmin);
   await expect(page).toHaveURL(/\/console\/hhmc\/live\/app$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
-  // The numbers are one tab away (Performance).
-  await expect(page.getByRole('navigation', { name: 'Home views' }).getByRole('link', { name: 'Performance' })).toBeVisible();
+  // The numbers are their own section, next to Today (no Today | Performance tabs).
+  await expect(page.getByRole('navigation', { name: 'App sections' }).getByRole('link', { name: 'Performance', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Home views' })).toHaveCount(0);
   await expect(page.locator('a[data-business-tab]')).toHaveCount(1);
   for (const hidden of ['Overview', 'Module settings', 'Module health']) {
     await expect(page.getByRole('link', { name: hidden, exact: true })).toHaveCount(0);

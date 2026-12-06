@@ -2,7 +2,7 @@
  * TODAY: the first screen for HHMC staff (launch review, Dec 3, 2026). Two questions, answered
  * at a glance: what is leaving (next departures: time, pickup, trucks, crew, a phone to call)
  * and what needs a person (each exception with ONE clear action). The numbers moved to the
- * Performance tab, with their drill-downs.
+ * Performance section, with their drill-downs.
  */
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -21,7 +21,6 @@ import { addDays } from '../rules';
 import { untouchedWebsiteLeads } from '../services/leads';
 import { todayFor, type Departure, type TodayException } from '../services/today';
 import { DialogButton } from './dialog-button';
-import { HomeTabs } from './home-tabs';
 import { formatDay } from './parts';
 
 const KIND_LABEL: Record<TodayException['kind'], string> = {
@@ -43,7 +42,7 @@ function dayHeading(date: string, today: string): string {
 }
 
 export async function TodayPage({ ctx, basePath, searchParams }: PortalPageProps) {
-  // An old Dashboard link (?list=…, a date range) opens the same list on the Performance tab.
+  // An old Dashboard link (?list=…, a date range) opens the same list on the Performance page.
   if (searchParams.list || searchParams.range || searchParams.from || searchParams.to)
     redirect(`${basePath}/performance?${new URLSearchParams(Object.entries(searchParams).filter((e): e is [string, string] => typeof e[1] === 'string')).toString()}`);
   const now = new Date();
@@ -152,7 +151,6 @@ export async function TodayPage({ ctx, basePath, searchParams }: PortalPageProps
         title="Today"
         description={`${formatWeekday(today)}, ${today.slice(0, 4)} · ${todayCount === 0 ? 'no moves today' : `${todayCount} move${todayCount === 1 ? '' : 's'} today`} · ${exceptions.length === 0 ? 'nothing needs action' : `${exceptions.length} thing${exceptions.length === 1 ? '' : 's'} to do`}`}
       />
-      <HomeTabs basePath={basePath} current="today" />
       <p data-testid="how-to-test-banner" className="mb-5 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 print:hidden">
         Testing the new app? Read <Link href={`${basePath}/how-to-test`} className="font-medium underline">How to test</Link>: what to try, how to use test mode, and how to send feedback.
       </p>

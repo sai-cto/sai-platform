@@ -61,6 +61,7 @@ export const hhmcModule = defineModule({
       // the jobs (one record per move); "Contacts" are the business's customers.
       nav: [
         { label: 'Today', path: '' },
+        { label: 'Performance', path: 'performance' },
         { label: 'Leads', path: 'leads' },
         { label: 'Estimates', path: 'estimates' },
         { label: 'Work Requests', path: 'jobs' },
