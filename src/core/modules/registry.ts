@@ -113,6 +113,17 @@ export function validateRegistry(): string[] {
       if (task.settingKey && typeof mod.settings?.defaults[task.settingKey] !== 'boolean')
         problems.push(`Scheduled task "${task.key}" names setting "${task.settingKey}", which is not a yes/no setting of ${mod.key}.`);
     }
+    // Revenue the module reports itself: its own table, and columns of that table.
+    for (const source of mod.revenue ?? []) {
+      const tableName = getTableName(source.table);
+      if (!tableName.startsWith(`${mod.key}_`))
+        problems.push(`Revenue table "${tableName}" of ${mod.key} must start with "${mod.key}_".`);
+      const columns = [source.amountCents, source.refundedCents, 'at' in source.paid ? source.paid.at : source.paid.day];
+      for (const column of columns) {
+        if (column && getTableName(column.table) !== tableName)
+          problems.push(`Revenue column "${column.name}" of ${mod.key} is not a column of "${tableName}".`);
+      }
+    }
     if (mod.workItem && !mod.entities.some((e) => e.key === mod.workItem?.entityKey)) {
       problems.push(
         `Module ${mod.key}: workItem.entityKey "${mod.workItem.entityKey}" is not one of its entities.`,

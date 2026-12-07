@@ -10,7 +10,8 @@ import { peopleEntry } from '../audit/read';
 import { staffActivityFilter } from '../audit/visibility';
 import { activityLog, payments, refunds } from '../db/schema';
 import type { PlatformScope, Scope } from '../db/scope';
-import type { EntityDef } from '../modules/contract';
+import type { EntityDef, RevenueSource } from '../modules/contract';
+import { getModules } from '../modules/registry';
 import { authorize } from '../rbac/permissions';
 import type { TenantTable } from '../records/types';
 
@@ -27,7 +28,7 @@ export type Revenue = {
 /** All SAI businesses are in Ithaca, so cross-business charts use one time zone. */
 export const PLATFORM_TIME_ZONE = 'America/New_York';
 
-function bucketExpr(column: AnyPgColumn, bucket: Bucket, timeZone: string): SQL<string> {
+function bucketExpr(column: AnyPgColumn | SQL, bucket: Bucket, timeZone: string): SQL<string> {
   // The unit and time zone are written into the SQL text (not sent as parameters) so the
   // same expression can be used in both SELECT and GROUP BY. Both are checked first:
   // bucket is a closed union, and the time zone must look like "Area/City".
@@ -135,6 +136,24 @@ export async function activityCount(s: Scope, range: DateRange): Promise<number>
 
 // ------------------------------------------------------------ across businesses
 
+type RevenuePart = { businessId: string; grossCents: number; refundedCents: number; paymentCount: number };
+const NO_REVENUE: Revenue = { grossCents: 0, refundedCents: 0, netCents: 0, paymentCount: 0 };
+
+/** Every module's own payment tables. Read when a query runs, never while modules are loading. */
+const moduleRevenueSources = (): RevenueSource[] => getModules().flatMap((mod) => mod.revenue ?? []);
+
+/** When a module's payment was paid, as a moment. A calendar day counts from its midnight in Ithaca. */
+function paidMoment(source: RevenueSource): AnyPgColumn | SQL {
+  if ('at' in source.paid) return source.paid.at;
+  return sql`(${source.paid.day}::timestamp at time zone ${sql.raw(`'${PLATFORM_TIME_ZONE}'`)})`;
+}
+
+/** The range is sent as text and cast: an SQL expression has no column to say how a Date is written. */
+function paidWithin(source: RevenueSource, range: DateRange): SQL {
+  const moment = paidMoment(source);
+  return sql`${moment} >= ${range.from.toISOString()}::timestamptz and ${moment} < ${range.to.toISOString()}::timestamptz`;
+}
+
 export async function revenueByBusiness(
   s: PlatformScope,
   range: DateRange,
@@ -156,31 +175,37 @@ export async function revenueByBusiness(
       ),
     )
     .groupBy(refunds.businessId);
-  const result = new Map<string, Revenue>();
-  for (const row of paid) {
-    result.set(row.businessId, {
-      grossCents: num(row.total),
-      refundedCents: 0,
-      netCents: num(row.total),
-      paymentCount: num(row.n),
-    });
+  const parts: RevenuePart[] = [
+    ...paid.map((row) => ({ businessId: row.businessId, grossCents: num(row.total), refundedCents: 0, paymentCount: num(row.n) })),
+    ...refunded.map((row) => ({ businessId: row.businessId, grossCents: 0, refundedCents: num(row.total), paymentCount: 0 })),
+  ];
+  // Money a module records in a table of its own (see RevenueSource in the module contract).
+  for (const source of moduleRevenueSources()) {
+    const rows = await s.db
+      .select({
+        businessId: source.table.businessId,
+        total: sum(source.amountCents),
+        refunded: source.refundedCents ? sum(source.refundedCents) : sql<string>`0`,
+        n: count(),
+      })
+      .from(source.table)
+      .where(and(liveOnly(source.table), source.where, paidWithin(source, range)))
+      .groupBy(source.table.businessId);
+    parts.push(...rows.map((row) => ({ businessId: String(row.businessId), grossCents: num(row.total), refundedCents: num(row.refunded), paymentCount: num(row.n) })));
   }
-  for (const row of refunded) {
-    const entry = result.get(row.businessId) ?? {
-      grossCents: 0,
-      refundedCents: 0,
-      netCents: 0,
-      paymentCount: 0,
-    };
-    entry.refundedCents = num(row.total);
-    entry.netCents = entry.grossCents - entry.refundedCents;
-    result.set(row.businessId, entry);
+  const result = new Map<string, Revenue>();
+  for (const part of parts) {
+    const soFar = result.get(part.businessId) ?? NO_REVENUE;
+    const grossCents = soFar.grossCents + part.grossCents;
+    const refundedCents = soFar.refundedCents + part.refundedCents;
+    result.set(part.businessId, { grossCents, refundedCents, netCents: grossCents - refundedCents, paymentCount: soFar.paymentCount + part.paymentCount });
   }
   return result;
 }
 
 export type BusinessSeriesPoint = SeriesPoint & { businessId: string };
 
+/** Payments per business and bucket (before refunds), oldest bucket first. */
 export async function revenueSeriesByBusiness(
   s: PlatformScope,
   range: DateRange,
@@ -188,13 +213,29 @@ export async function revenueSeriesByBusiness(
 ): Promise<BusinessSeriesPoint[]> {
   authorize(s.ctx, 'executive.dashboard.read');
   const b = bucketExpr(payments.paidAt, bucket, PLATFORM_TIME_ZONE);
-  const rows = await s.db
-    .select({ businessId: payments.businessId, bucket: b, value: sum(payments.amountCents) })
-    .from(payments)
-    .where(and(liveOnly(payments), paidCharge, inRange(payments.paidAt, range)))
-    .groupBy(payments.businessId, b)
-    .orderBy(b);
-  return rows.map((r) => ({ businessId: r.businessId, bucket: r.bucket, value: num(r.value) }));
+  const points: BusinessSeriesPoint[] = (
+    await s.db
+      .select({ businessId: payments.businessId, bucket: b, value: sum(payments.amountCents) })
+      .from(payments)
+      .where(and(liveOnly(payments), paidCharge, inRange(payments.paidAt, range)))
+      .groupBy(payments.businessId, b)
+  ).map((r) => ({ businessId: r.businessId, bucket: r.bucket, value: num(r.value) }));
+  for (const source of moduleRevenueSources()) {
+    const sb = bucketExpr(paidMoment(source), bucket, PLATFORM_TIME_ZONE);
+    const rows = await s.db
+      .select({ businessId: source.table.businessId, bucket: sb, value: sum(source.amountCents) })
+      .from(source.table)
+      .where(and(liveOnly(source.table), source.where, paidWithin(source, range)))
+      .groupBy(source.table.businessId, sb);
+    points.push(...rows.map((r) => ({ businessId: String(r.businessId), bucket: r.bucket, value: num(r.value) })));
+  }
+  // One point per business and bucket, however many tables its money came from.
+  const merged = new Map<string, BusinessSeriesPoint>();
+  for (const point of points) {
+    const key = `${point.businessId}|${point.bucket}`;
+    merged.set(key, { ...point, value: (merged.get(key)?.value ?? 0) + point.value });
+  }
+  return [...merged.values()].sort((x, y) => x.bucket.localeCompare(y.bucket));
 }
 
 export async function createdCountByBusiness(

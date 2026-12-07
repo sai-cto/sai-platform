@@ -3,6 +3,7 @@
  * ledgers, maintenance, next year's leasing, and summer turnover. Replaces AppFolio.
  * docs/real-estate/ has the spec, the parity table and the decision log.
  */
+import { eq } from 'drizzle-orm';
 import { defineModule } from '@/core/modules/contract';
 import { formatMoney, formatNumber } from '@/ui/format';
 import { ENTITIES, leaseEntity } from './entities';
@@ -16,6 +17,7 @@ import { PropertiesPage, UnitPage } from './pages/properties';
 import { SettingsPage } from './pages/settings';
 import { TurnoverPage } from './pages/turnover';
 import { P, permissions } from './permissions';
+import { sareLedgerEntries } from './schema';
 import { seedDemoData } from './seed';
 import { runMonthlyBillingInScope } from './services/billing';
 import { dashboardSummary } from './services/dashboard';
@@ -98,6 +100,17 @@ export const sareModule = defineModule({
   ],
 
   workItem: { label: 'Leases', entityKey: leaseEntity.key },
+  // Rent is still collected in AppFolio: the ledger's payment lines are AppFolio's receipts, so
+  // these numbers are as fresh as the last import. A payment's amount is negative when reversed.
+  revenue: [
+    {
+      table: sareLedgerEntries,
+      amountCents: sareLedgerEntries.amountCents,
+      paid: { day: sareLedgerEntries.day },
+      where: eq(sareLedgerEntries.kind, 'payment'),
+      note: 'Receipts from AppFolio, as of the last import',
+    },
+  ],
   settings: { schema: settingsSchema, defaults: settingsDefaults, fields: settingsFields },
   // Daily: this month's rent and recurring charges, and late fees, each only where a manager
   // switched it on in Business settings (both off by default: AppFolio still bills).

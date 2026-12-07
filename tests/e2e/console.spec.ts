@@ -339,6 +339,8 @@ test('executive view: nine businesses, all-SAI totals, nothing to edit', async (
   const table = page.getByRole('table');
   await expect(table.locator('tbody tr')).toHaveCount(await businessCount());
   await expect(table.locator('tfoot')).toContainText('All SAI');
+  // Businesses that record payments themselves say where the numbers come from.
+  await expect(table.locator('tbody tr', { hasText: 'Student Agencies Real Estate' }).getByTestId('revenue-note')).toContainText('AppFolio');
   await expect(page.getByText(/All-SAI revenue · last 30 days/)).toBeVisible();
   await page.getByRole('group', { name: 'Period' }).getByRole('link', { name: '90 days' }).click();
   await expect(page.getByText(/All-SAI revenue · last 90 days/)).toBeVisible();
