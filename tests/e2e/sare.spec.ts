@@ -51,13 +51,13 @@ test('a unit shows who lives there and who comes next; its lease takes a deposit
   await page.getByRole('link', { name: 'Open lease' }).first().click();
   await expect(page).toHaveURL(/\/leases\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId('deposit-to-return')).toHaveText('$2,495.00');
-  await page.getByLabel('What for').fill('E2E cleaning');
-  await page.getByLabel('Amount ($)').fill('150.00');
+  await page.locator('#deduction-description').fill('E2E cleaning');
+  await page.locator('#deduction-amount').fill('150.00');
   await page.getByRole('button', { name: 'Add deduction' }).click();
   await expect(page.getByTestId('deposit-to-return')).toHaveText('$2,345.00');
   // More than what is left of the deposit is refused, with the reason.
-  await page.getByLabel('What for').fill('E2E too much');
-  await page.getByLabel('Amount ($)').fill('99999');
+  await page.locator('#deduction-description').fill('E2E too much');
+  await page.locator('#deduction-amount').fill('99999');
   await page.getByRole('button', { name: 'Add deduction' }).click();
   await expect(page.getByText('above the deposit held')).toBeVisible();
   await page.getByRole('button', { name: 'Remove' }).first().click();
