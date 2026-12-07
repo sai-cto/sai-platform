@@ -28,6 +28,8 @@ export type ExecutiveRow = {
   revenueCents: number;
   refundedCents: number;
   payments: number;
+  /** Where revenue the module records itself comes from (e.g. imported receipts); null when there is none. */
+  revenueNote: string | null;
   /** Null when the business's module has not defined its unit of work yet. */
   workItems: number | null;
   workItemLabel: string | null;
@@ -85,6 +87,7 @@ export async function executiveDashboard(
         revenueCents: r?.netCents ?? 0,
         refundedCents: r?.refundedCents ?? 0,
         payments: r?.paymentCount ?? 0,
+        revenueNote: mod?.revenue?.map((source) => source.note).filter(Boolean).join('; ') || null,
         workItems: workCounts ? (workCounts.get(b.id) ?? 0) : null,
         workItemLabel: mod?.workItem?.label ?? null,
         activity: activity.get(b.id) ?? 0,

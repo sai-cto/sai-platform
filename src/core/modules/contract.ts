@@ -5,6 +5,8 @@
  *
  * How to write one: docs/MODULE_GUIDE.md.
  */
+import type { SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { ReactNode } from 'react';
 import type { z } from 'zod';
 import type { Scope } from '../db/scope';
@@ -20,6 +22,29 @@ export type PermissionDef = {
   kind: 'read' | 'write';
   /** Switched on automatically when a business_admin adds a new staff member. */
   defaultForStaff: boolean;
+};
+
+/**
+ * Money a module records in a table of its own instead of the platform's payments table: records
+ * brought over from the system it replaces, or money taken outside the console. The executive
+ * dashboard adds it to the business's revenue (live rows only, archived rows left out).
+ *
+ * Never declare a table whose payments are also written to the platform's payments table: that
+ * money would be counted twice.
+ */
+export type RevenueSource = {
+  /** One of the module's own tables, one row per payment. */
+  table: TenantTable;
+  /** The amount received, in cents. */
+  amountCents: AnyPgColumn;
+  /** What was refunded on that payment, in cents, when the table keeps it on the same row. It is counted on the payment's date. */
+  refundedCents?: AnyPgColumn;
+  /** When it was paid: a moment (timestamp with time zone), or a calendar day in Ithaca. */
+  paid: { at: AnyPgColumn } | { day: AnyPgColumn };
+  /** Which rows are money received (for example charges only, not $1 card checks). */
+  where?: SQL;
+  /** Where these numbers come from, shown beside the business on the executive dashboard. */
+  note?: string;
 };
 
 /** One column shown in the Data browser and CSV export. */
@@ -260,6 +285,8 @@ export type ModuleManifest = {
     /** Entity key whose rows are counted, by created date. */
     entityKey: string;
   };
+  /** Money the module records in its own tables, added to its revenue on the executive dashboard. */
+  revenue?: RevenueSource[];
   /**
    * The business's admins run it from inside the app (managers' feedback round 1, Nov 2026):
    * the console tab bar is gone for this business (for everyone, super admin included) and the

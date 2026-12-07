@@ -4,7 +4,7 @@
  * managers' tools. README.md in this folder explains the module; docs/brss/ has the parity
  * table, the decision log and the migration report.
  */
-import { and, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { defineModule } from '@/core/modules/contract';
 import { formatMoney, formatNumber } from '@/ui/format';
 import { ENTITIES, orderEntity } from './entities';
@@ -19,7 +19,7 @@ import { PricesPage, SETTINGS_AREAS, SettingsPage } from './pages/settings';
 import { VisitPage } from './pages/visit';
 import { P, permissions } from './permissions';
 import { addDays } from './rules';
-import { brssAppointments, brssOrders } from './schema';
+import { brssAppointments, brssOrders, brssPayments } from './schema';
 import { seedDemoData } from './seed';
 import { today } from './services/common';
 import { staffExports } from './services/exports';
@@ -134,6 +134,18 @@ export const brssModule = defineModule({
   search: searchBrss,
   staffExports,
   workItem: { label: 'Orders', entityKey: orderEntity.key },
+  // Payments are records in BRSS's own table (Salesforce's history, and what the office and crews
+  // record): charges only, as on the Performance page. $1 card checks and $0 records are not money.
+  revenue: [
+    {
+      table: brssPayments,
+      amountCents: brssPayments.amountCents,
+      refundedCents: brssPayments.refundedCents,
+      paid: { at: brssPayments.paidAt },
+      where: eq(brssPayments.kind, 'charge'),
+      note: 'Payment records, Salesforce history included',
+    },
+  ],
   seedDemoData,
   // Run from inside the app, as HHMC is: one row of sections for everyone (the CTO included),
   // with Data and Activity log next to Settings, and Business settings and People and access

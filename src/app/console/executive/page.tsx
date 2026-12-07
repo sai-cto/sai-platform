@@ -74,7 +74,7 @@ export default async function ExecutivePage({
       <div className="mt-5 grid gap-5 lg:grid-cols-5">
         <Card
           title="All-SAI revenue"
-          description={`Completed payments per ${bucketWord}, ${period}`}
+          description={`Payments received per ${bucketWord}, ${period}`}
           className="lg:col-span-3"
         >
           <TrendChart data={data.totalTrend} format="money" label="Revenue" height={220} />
@@ -95,7 +95,7 @@ export default async function ExecutivePage({
 
       <Card
         title="By business"
-        description={`Revenue is net of refunds. Trend: revenue per ${bucketWord}.`}
+        description={`Revenue is net of refunds: payments taken in the console, plus payments a business records itself (noted under its name). Trend: revenue per ${bucketWord}.`}
         className="mt-5"
         flush
       >
@@ -121,6 +121,11 @@ export default async function ExecutivePage({
                     <Monogram code={r.code} color={r.accentColor} size="sm" />
                     <span className="whitespace-nowrap">{r.name}</span>
                   </Link>
+                  {r.revenueNote ? (
+                    <div data-testid="revenue-note" className="mt-0.5 pl-8 text-xs text-zinc-500">
+                      Revenue: {r.revenueNote}
+                    </div>
+                  ) : null}
                 </Td>
                 <Td className="text-right tabular-nums">{formatMoneyShort(r.revenueCents)}</Td>
                 <Td className="text-right tabular-nums">{formatNumber(r.payments)}</Td>
