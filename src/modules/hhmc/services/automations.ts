@@ -16,7 +16,7 @@ import { can } from '@/core/rbac/permissions';
 import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { automationRuleEntity, queueEntity } from '../entities';
-import { loadSettings } from '../settings';
+import { loadSettings, termsUrlOf } from '../settings';
 import { CORE, P } from '../permissions';
 import { addDays, automationStillWanted, localDate, localTime, NOT_PAST_DUE } from '../rules';
 import {
@@ -262,6 +262,8 @@ async function processRow(s: Scope, row: QueueRow, now: Date): Promise<'sent' | 
       ? money(balanceDueCents(baseTotalCents(invoice), invoice.depositReceivedCents, invoice.paidCents))
       : '',
     link: estimate ? await estimateLink(s, estimate) : invoice ? await invoiceLink(s, invoice, now) : '',
+    // The Terms & Conditions link in Settings (SIGN-1).
+    termsUrl: termsUrlOf(await loadSettings(s.ctx)),
   };
   if (row.paymentId) {
     const payment = await one(s.db.select().from(payments).where(and(s.where(payments, 'include'), eq(payments.id, row.paymentId))));

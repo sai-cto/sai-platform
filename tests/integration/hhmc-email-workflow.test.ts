@@ -10,6 +10,7 @@ import { withScope } from '@/core/db/scope';
 import { consoleEmailChannel, setEmailChannel, type NotificationChannel } from '@/core/notifications/notifications';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { P } from '@/modules/hhmc/permissions';
+import { DEFAULT_TERMS_URL } from '@/modules/hhmc/settings';
 import { hhmcAutomationQueue, hhmcAutomationRules } from '@/modules/hhmc/schema';
 import { enqueue, processDueAutomationsInScope } from '@/modules/hhmc/services/automations';
 import { convertLead, createLead } from '@/modules/hhmc/services/leads';
@@ -150,6 +151,21 @@ describe('move reminders', () => {
     const { job } = await bookedJob(ctx, 1);
     const rows = (await queueOf(ctx, job.id)).filter((r) => r.trigger === 'move_reminder');
     for (const r of rows) expect(r.q.dueAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+  });
+});
+
+describe('Terms & Conditions link (SIGN-1)', () => {
+  it('the automatic booking email carries the Terms & Conditions link from Settings', async () => {
+    const ctx = await admin();
+    const { job, email } = await bookedJob(ctx, 20);
+    const later = new Date(Date.now() + 2 * 3_600_000);
+    await withScope(ctx, P.jobsWrite, (s) => processDueAutomationsInScope(s, later));
+    const booked = (await queueOf(ctx, job.id)).filter((r) => r.key === 'booked' && r.q.status === 'sent');
+    expect(booked.length).toBeGreaterThan(0);
+    const mine = sent.filter((m) => m.recipient === email && m.body.includes('Our Terms & Conditions:'));
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine[0].body).toContain(DEFAULT_TERMS_URL);
+    expect(mine[0].body).not.toContain('{{termsUrl}}');
   });
 });
 

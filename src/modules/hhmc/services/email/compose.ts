@@ -163,6 +163,7 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
         arrivalWindow: job.arrivalWindow ?? '',
         moveDays: invites.map((i) => i.label).join('\n'),
         link: est?.link ?? '',
+        termsUrl: termsUrlOf(settings),
       },
       link: est?.link ?? null,
       attachments: est ? est.attachments.filter((a) => a.which === 'estimate') : [],
@@ -272,6 +273,7 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
     balanceDueByCard: formatMoney(cardBalanceOf(invoice)),
     dueDate: formatDay(invoice.dueDate),
     link: link ?? '',
+    termsUrl: termsUrlOf(settings),
   };
   const filename = `Invoice-${safeName(invoice.invoiceNumber)}.pdf`;
   return {

@@ -56,7 +56,8 @@ fingerprint of the record itself linked to the previous record. We also store a 
 
 New on-page words (for review): the tick box label above (written by HHMC's manager), "Tick the
 box, type your full name, then press SIGN.", "Still needed: tick the box.", the Settings label
-"Terms & Conditions link", "Read them online:" in the estimate email, "Full Terms & Conditions:"
+"Terms & Conditions link", "Read them online:" in the estimate email, "Our Terms & Conditions:"
+in the signed-copy, reminder and booking emails (migration 0037 adds the link to those templates), "Full Terms & Conditions:"
 in the estimate PDF, and the signature-record rows "How it was signed", "Valuation agreed to",
 "Tick box", "Terms & Conditions link" and "Shown: <section>".
 
