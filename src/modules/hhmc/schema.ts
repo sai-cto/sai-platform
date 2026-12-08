@@ -737,8 +737,17 @@ export const hhmcCustomerEmails = tenantTable(
 
 // ---------------------------------------------------------------- e-signature records
 
-/** One clause the customer initialed: which, the exact text they saw (by hash), their initials and when. */
-export type InitialedClause = { key: string; title: string; textSha256: string; initials: string; at: string };
+/**
+ * One clause shown with the signature: which, the exact text they saw (by hash) and when, with the
+ * customer's initials on an interstate move. NY moves (SIGN-1) show the clause without initials.
+ */
+export type InitialedClause = { key: string; title: string; textSha256: string; initials?: string; at: string };
+/** How the estimate was signed (SIGN-1): one signature (NY moves) or initials on each clause (interstate). */
+export type SigningFlow = 'single' | 'initials';
+/** The tick box the customer ticked: its exact words, and that it was ticked. */
+export type ConsentCheckbox = { label: string; checked: boolean };
+/** The valuation the customer agreed to by signing: its words and their fingerprint. */
+export type SignedValuation = { title: string; text: string; textSha256: string };
 /** The e-sign consent they gave (federal E-SIGN 15 U.S.C. §7001(c)): the exact wording, its version, when. */
 export type EsignConsent = { version: string; text: string; at: string };
 
@@ -774,6 +783,12 @@ export const hhmcSignatureRecords = tenantTable(
     signedAt: timestamp('signed_at', { withTimezone: true }).notNull(),
     previousRecordSha256: text('previous_record_sha256'),
     recordSha256: text('record_sha256').notNull(),
+    // SIGN-1 (Dec 2026). Null on records signed before then; covered by recordSha256 when present.
+    signingFlow: text('signing_flow').$type<SigningFlow>(),
+    consentCheckbox: jsonb('consent_checkbox').$type<ConsentCheckbox>(),
+    valuation: jsonb('valuation').$type<SignedValuation>(),
+    /** The Terms & Conditions link in effect when the customer signed (Settings). */
+    termsUrl: text('terms_url'),
   },
   (t) => [
     sameTenant('hhmc_signature_records_estimate_fk', t, t.estimateId, hhmcEstimates),

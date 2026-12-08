@@ -278,14 +278,13 @@ describe('estimates', () => {
     await expect(sendEstimate(ctx, job.id)).rejects.toThrow(/already has a signed estimate/);
   });
 
-  it('signing checks the initials, the name and the agreement; an expired estimate cannot be signed', async () => {
+  it('signing checks the name and the tick box; an expired estimate cannot be signed', async () => {
     const ctx = await admin();
     const { job } = await exampleAJob(ctx);
     const est = await sendEstimate(ctx, job.id);
     const customer = await buildLinkContext(await tokenOf(await customerLinkFor(ctx, est.id)));
     const sig = { consent: true, initials: { valuation: 'AL', terms: 'AL', booklets: 'AL' }, signatureName: 'Avery Signer', ip: null, userAgent: null };
-    await expect(signEstimateByLink(customer, { ...sig, initials: { ...sig.initials, valuation: '' } })).rejects.toThrow(/Initial the "Valuation/);
-    await expect(signEstimateByLink(customer, { ...sig, initials: { ...sig.initials, booklets: '' } })).rejects.toThrow(/Initial the "Consumer information/);
+    // A NY (local) move signs once (SIGN-1); interstate initials are tested in hhmc-authorizenet.test.ts.
     await expect(signEstimateByLink(customer, { ...sig, signatureName: 'A' })).rejects.toThrow(/full name/);
     await expect(signEstimateByLink(customer, { ...sig, consent: false })).rejects.toThrow(/sign electronically/);
     await expect(signEstimateByLink(customer, sig, new Date(Date.now() + 31 * DAY))).rejects.toThrow(/expired/);

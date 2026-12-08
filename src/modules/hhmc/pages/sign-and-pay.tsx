@@ -2,8 +2,9 @@
 
 /**
  * The customer's form, in two separate steps (managers, Dec 2026: older customers needed walking
- * through one combined step): PLEASE SIGN (consent, initials, typed name, then SIGN), and once
- * signed, PLEASE PAY the deposit. Also pays an invoice (a new card, or the card on file).
+ * through one combined step): PLEASE SIGN, and once signed, PLEASE PAY the deposit. Signing on a
+ * NY move is one tick box (Terms & Conditions and signing electronically) and the typed name
+ * (SIGN-1); an interstate move keeps the consent box, the initials and the typed name. Also pays an invoice (a new card, or the card on file).
  *
  * The card is typed into Authorize.net's own hosted form (Accept.js "AcceptUI": a frame served by
  * Authorize.net). The number and security code go from the customer's browser straight to
@@ -19,7 +20,13 @@ import { inputClass } from '@/ui/layout';
 import { payLinkAction, signAndPayLinkAction, type LinkCardInput, type LinkPayResult } from '../actions';
 
 export type SignPart = {
+  /** 'single': NY move, one tick box and the typed name. 'initials': interstate, initials on each clause. */
+  flow: 'single' | 'initials';
   consentText: string;
+  /** The tick box's words (recorded with the signature). */
+  consentLabel: string;
+  /** The Terms & Conditions link (Settings), opened in a new tab from the tick box. */
+  termsUrl: string;
   clauses: { key: string; title: string; text: string; links?: { label: string; url: string }[] }[];
   intent: string;
 };
@@ -53,6 +60,24 @@ declare global {
   interface Window {
     saiAcceptResponse?: (response: AcceptResponse) => void;
   }
+}
+
+const TERMS_WORDS = 'Terms & Conditions';
+
+/** The tick box's words, with "Terms & Conditions" as a link to the moving contract (new tab). */
+function ConsentLabel({ label, termsUrl }: { label: string; termsUrl: string }) {
+  const at = label.indexOf(TERMS_WORDS);
+  if (at < 0) return <span>{label}</span>;
+  return (
+    <span>
+      {label.slice(0, at)}
+      <a href={termsUrl} target="_blank" rel="noopener noreferrer" className="py-2 font-semibold underline" data-testid="terms-link">
+        {TERMS_WORDS}
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+      {label.slice(at + TERMS_WORDS.length)}
+    </span>
+  );
 }
 
 const btn = 'inline-flex min-h-16 w-full items-center justify-center rounded-md px-8 py-3 text-2xl font-extrabold tracking-wide text-on-accent uppercase disabled:opacity-50 aria-disabled:opacity-50 sm:w-auto';
@@ -102,7 +127,9 @@ export function SignAndPay(p: CardFormProps) {
   const signOnly = p.sign !== null;
   const usingSaved = p.kind === 'invoice' && cardChoice === 'saved' && p.savedCard !== null;
   const total = usingSaved ? p.savedCard!.totalCents : p.mode === 'mock' ? p.creditTotalCents : funding === 'credit' ? p.creditTotalCents : funding === 'debit' ? p.debitTotalCents : null;
-  const signReady = !p.sign || (consent && p.sign.clauses.every((c) => (initials[c.key] ?? '').trim()) && name.trim().length >= 2);
+  // Only interstate moves have boxes for initials (SIGN-1).
+  const toInitial = p.sign && p.sign.flow === 'initials' ? p.sign.clauses : [];
+  const signReady = !p.sign || (consent && toInitial.every((c) => (initials[c.key] ?? '').trim()) && name.trim().length >= 2);
   const cardReady =
     p.mode === 'off' ||
     usingSaved ||
@@ -110,11 +137,11 @@ export function SignAndPay(p: CardFormProps) {
     (opaque !== null && funding !== '' && billing.firstName.trim() && billing.lastName.trim() && billing.address.trim() && billing.zip.trim());
   const ready = signReady && (signOnly || cardReady) && attemptKey && !busy;
   // What is still missing before the button works (shown as a progress line, and under the button).
-  const initialled = p.sign ? p.sign.clauses.filter((c) => (initials[c.key] ?? '').trim()) : [];
+  const initialled = toInitial.filter((c) => (initials[c.key] ?? '').trim());
   const stillNeeded = p.sign
     ? [
-        ...(consent ? [] : ['agree to sign electronically']),
-        ...p.sign.clauses.filter((c) => !(initials[c.key] ?? '').trim()).map((c) => `initials: ${c.title}`),
+        ...(consent ? [] : [p.sign.flow === 'single' ? 'tick the box' : 'agree to sign electronically']),
+        ...toInitial.filter((c) => !(initials[c.key] ?? '').trim()).map((c) => `initials: ${c.title}`),
         ...(name.trim().length >= 2 ? [] : ['your typed name']),
       ]
     : [];
@@ -127,7 +154,7 @@ export function SignAndPay(p: CardFormProps) {
   // A press on the button before everything is filled in goes to the first thing still missing.
   function focusMissing() {
     if (!p.sign) return;
-    const missing = p.sign.clauses.find((c) => !(initials[c.key] ?? '').trim());
+    const missing = toInitial.find((c) => !(initials[c.key] ?? '').trim());
     const target = !consent ? `${id}-consent` : missing ? `${id}-${missing.key}` : name.trim().length < 2 ? `${id}-name` : null;
     if (target) document.getElementById(target)?.focus();
   }
@@ -156,7 +183,7 @@ export function SignAndPay(p: CardFormProps) {
             : { kind: 'authorizenet', opaque: opaque!, funding, billing, attemptKey, expectedTotalCents: total ?? 0 };
     let result: LinkPayResult;
     try {
-      result = p.sign ? await signAndPayLinkAction(p.token, { consent, initials, signatureName: name, card }) : await payLinkAction(p.token, card!);
+      result = p.sign ? await signAndPayLinkAction(p.token, { consent, initials: p.sign.flow === 'single' ? {} : initials, signatureName: name, card }) : await payLinkAction(p.token, card!);
     } catch {
       result = { ok: false, message: 'The connection was lost. Reload the page: if the payment went through, it will show there.' };
     }
@@ -181,6 +208,19 @@ export function SignAndPay(p: CardFormProps) {
     if (result.ok) router.refresh();
   }
 
+  // Interstate: the consent box as before, above the initials. NY: the one tick box, after the sections, right above the name.
+  const consentBox = !p.sign ? null : p.sign.flow === 'single' ? (
+    <label className="flex min-h-11 items-start gap-3 rounded-md border-2 border-zinc-300 p-3 text-xl" htmlFor={`${id}-consent`}>
+      <input id={`${id}-consent`} type="checkbox" className="mt-0.5 size-7 shrink-0" checked={consent} onChange={(e) => setConsent(e.target.checked)} data-testid="esign-consent" />
+      <ConsentLabel label={p.sign.consentLabel} termsUrl={p.sign.termsUrl} />
+    </label>
+  ) : (
+    <label className="flex min-h-11 items-start gap-3 text-xl" htmlFor={`${id}-consent`}>
+      <input id={`${id}-consent`} type="checkbox" className="mt-0.5 size-6 shrink-0" checked={consent} onChange={(e) => setConsent(e.target.checked)} data-testid="esign-consent" />
+      <span>{p.sign.consentLabel}</span>
+    </label>
+  );
+
   if (done)
     return (
       <p role="status" className="rounded-md bg-emerald-50 p-3 text-xl font-medium text-emerald-900" data-testid="pay-done">
@@ -192,6 +232,7 @@ export function SignAndPay(p: CardFormProps) {
     <div className="space-y-5" data-testid="sign-and-pay">
       {p.sign ? (
         <section className="space-y-4" aria-label="Sign">
+          {p.sign.flow === 'initials' ? (
           <div className="rounded-md bg-zinc-50 p-3 ring-1 ring-zinc-200 ring-inset" data-testid="sign-progress" aria-live="polite">
             <p className="text-xl font-semibold text-zinc-900">{`Initials: ${initialled.length} of ${p.sign.clauses.length} done`}</p>
             <ol className="mt-2 flex flex-wrap gap-1.5 text-lg">
@@ -209,14 +250,12 @@ export function SignAndPay(p: CardFormProps) {
               })}
             </ol>
           </div>
+          ) : null}
           <details className="rounded-md border border-zinc-200 p-3 text-xl">
             <summary className="min-h-11 cursor-pointer font-medium sm:min-h-0">About signing electronically (please read)</summary>
             <p className="mt-2 whitespace-pre-wrap text-zinc-700">{p.sign.consentText}</p>
           </details>
-          <label className="flex min-h-11 items-start gap-3 text-xl" htmlFor={`${id}-consent`}>
-            <input id={`${id}-consent`} type="checkbox" className="mt-0.5 size-6 shrink-0" checked={consent} onChange={(e) => setConsent(e.target.checked)} data-testid="esign-consent" />
-            <span>I agree to sign electronically and to receive this estimate and its records electronically, as explained above.</span>
-          </label>
+          {p.sign.flow === 'initials' ? consentBox : null}
           {p.sign.clauses.map((c) => (
             <div key={c.key} className={`scroll-mt-24 rounded-md border p-3 text-xl ${(initials[c.key] ?? '').trim() ? 'border-emerald-300' : 'border-zinc-200'}`}>
               <p className="font-medium">{shownTitle(c.title)}</p>
@@ -230,6 +269,7 @@ export function SignAndPay(p: CardFormProps) {
                   ))}
                 </ul>
               ) : null}
+              {p.sign!.flow === 'single' ? null : (
               <label className="mt-2 flex flex-wrap items-center gap-2" htmlFor={`${id}-${c.key}`}>
                 <span className="text-zinc-700">I have read this section. My initials:</span>
                 <input
@@ -243,8 +283,10 @@ export function SignAndPay(p: CardFormProps) {
                   onChange={(e) => setInitials({ ...initials, [c.key]: e.target.value })}
                 />
               </label>
+              )}
             </div>
           ))}
+          {p.sign.flow === 'single' ? consentBox : null}
           <div className="space-y-2 text-xl">
             <p className="text-zinc-700">{p.sign.intent}</p>
             <label className="block" htmlFor={`${id}-name`}>

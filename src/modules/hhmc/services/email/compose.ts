@@ -33,7 +33,7 @@ import { customerEmailEntity, estimateEntity, invoiceEntity, jobEntity } from '.
 import { CORE, P } from '../../permissions';
 import { renderTemplate, SERVICE_TYPE_LABELS, TERMS_LABELS } from '../../rules';
 import { hhmcCustomerEmails, hhmcEstimates, hhmcInvoices, type CalendarInvite, type CustomerEmailAttachment, type CustomerEmailKind } from '../../schema';
-import { brandOf, loadSettings } from '../../settings';
+import { brandOf, loadSettings, termsUrlOf } from '../../settings';
 import { estimateLink, invoiceLink, loadCustomer, loadEstimate, loadInvoice, loadJob, loadTemplate, personName } from '../common';
 import { balanceOf, cardBalanceOf, invoiceLines, issueInvoiceWithoutEmail } from '../invoices';
 import { baseTotalCents, computeDeposit, lineTotalCents } from '../pricing';
@@ -191,6 +191,8 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
       depositDueByCard: formatMoney(deposit.depositCents),
       validUntil: e.expiresAt ? formatDateTime(e.expiresAt) : '',
       link,
+      // The moving contract link from Settings (SIGN-1): {{termsUrl}} in the email text.
+      termsUrl: termsUrlOf(settings),
     };
     const termsPdf = await termsPdfForEstimate(s, snap);
     const estimateFile = `Estimate-${safeName(e.estimateNumber)}-v${e.version}.pdf`;
@@ -233,6 +235,7 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
             valuation: snap.valuation,
             termsTitle: snap.termsTitle,
             termsBody: snap.termsBody,
+            termsUrl: termsUrlOf(settings),
             signature: e.signedAt
               ? `Signed by ${e.signatureName} on ${formatDateTime(e.signedAt)}${e.valuationInitials ? ` · valuation initialed ${e.valuationInitials}` : ''}.`
               : 'Not signed yet. Review and sign online with the link above.',
@@ -445,7 +448,7 @@ const DEFAULT_BODY: Record<EmailKind, string> = {
   booking:
     "Hi {{firstName}},\n\nYou're booked! Your move with Hired Hands is confirmed:\n{{moveDays}}\n\nOur crew will arrive in your arrival window ({{arrivalWindow}}). A calendar invitation for each day comes in a separate email: accept it to add the move to your calendar.\n\nYour signed estimate is attached. Any questions? Just reply to this email.\n\nBest,\nThe Hired Hands Team",
   estimate:
-    'Hi {{firstName}},\n\nThank you for choosing Hired Hands! Your estimate {{estimateNumber}} for your move on {{moveDate}} is attached ({{estimateTotal}}).\n\nReview it, sign it and pay the deposit to hold your date here:\n{{link}}\n\nThe Terms & Conditions are attached too. Any questions? Just reply to this email.\n\nBest,\nThe Hired Hands Team',
+    'Hi {{firstName}},\n\nThank you for choosing Hired Hands! Your estimate {{estimateNumber}} for your move on {{moveDate}} is attached ({{estimateTotal}}).\n\nReview it, sign it and pay the deposit to hold your date here:\n{{link}}\n\nThe Terms & Conditions are attached too. Read them online: {{termsUrl}}\n\nAny questions? Just reply to this email.\n\nBest,\nThe Hired Hands Team',
   invoice:
     'Hi {{firstName}},\n\nThank you for moving with Hired Hands! Your invoice {{invoiceNumber}} is attached. Balance due: {{balanceDue}} by {{dueDate}}.\n\nYou can pay online by card here:\n{{link}}\n\nAny questions? Just reply to this email.\n\nBest,\nThe Hired Hands Team',
 };

@@ -82,11 +82,14 @@ test('a move from lead to Completed · paid, with the customer signing and payin
     // Nothing is wider than the screen.
     expect(await customer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
-  await customer.getByTestId('esign-consent').check();
-  const initials = customer.locator('[data-testid^="initials-"]');
-  expect(await initials.count()).toBeGreaterThanOrEqual(2);
-  for (const box of await initials.all()) await box.fill('RB');
+  // A NY move signs once (SIGN-1): one tick box linking the Terms & Conditions, no initials, the typed name.
+  await expect(customer.locator('[data-testid^="initials-"]')).toHaveCount(0);
+  await expect(customer.getByTestId('terms-link')).toHaveAttribute('target', '_blank');
+  await expect(customer.getByTestId('terms-link')).toHaveAttribute('href', /^https:\/\//);
   await customer.getByTestId('signature-name').fill(`Robin Browser${tag}`);
+  await signAndPay.click();
+  await expect(customer.getByTestId('still-needed')).toContainText('tick the box');
+  await customer.getByTestId('esign-consent').check();
   await signAndPay.click();
   // Signed: step 2, PLEASE PAY, with the deposit on the button.
   await expect(customer.getByTestId('signed-done')).toContainText(`SIGNED by Robin Browser${tag}`);

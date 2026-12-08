@@ -1,7 +1,8 @@
 # E-signature compliance: HHMC estimates signed online
 
 For: Hired Hands Moving Company (HHMC) managers, and the lawyer reviewing the flow.
-Date: 2026-12-01. Covers the code as of this date.
+Date: 2026-12-01, updated 2026-12-08 for the one-signature flow on NY moves (SIGN-1). Covers the
+code as of this date.
 
 > **Not legal advice.** This document was written by the engineering team from public sources.
 > It has **not** been reviewed by a lawyer. Where we say "we believe" or "designed to", we mean
@@ -11,22 +12,53 @@ Date: 2026-12-01. Covers the code as of this date.
 ## 1. Summary in plain English
 
 **What the customer does.** We email the customer a private link to one page in SAI Console.
-On that page they:
+Since SIGN-1 (Dec 2026) there are two ways to sign, chosen by the service type frozen in the estimate.
+HHMC's manager asked for one signature that covers all the terms, because many customers are elderly.
 
-1. Read the estimate (move details, line items, prices, deposit) and the full Terms & Conditions.
-2. Open "About signing electronically" and tick a box agreeing to sign electronically.
-3. Type their initials next to three sections: Valuation, Terms & Conditions, and Consumer
-   information (links to the NYSDOT and FMCSA booklets).
-4. Read a short statement that typing their name is their signature, and type their full name.
-5. Choose credit or debit card, enter the card in Authorize.net's own form, and press one
-   button: "Sign and pay deposit". The deposit is 20% of the price. Credit cards add a 4% fee.
+*Moves within New York (Local and Intrastate): one signature.*
+
+1. Read the estimate (move details, line items, prices, deposit) and the Terms & Conditions.
+2. Read the Valuation text (Basic Coverage) and the Consumer information links. There is nothing to
+   initial. The "About signing electronically" disclosure is still there to open.
+3. Tick **one** box: "I have read and agree to the Terms & Conditions and agree to sign
+   electronically." The words "Terms & Conditions" link to the moving contract and open in a new
+   tab. The link is a setting (Settings › "Terms & Conditions link", default
+   `https://hiredhandsmoving.com/moving-contract`).
+4. Read the statement that typing their name is their signature, type their full name, and press
+   **Sign**.
+5. Pay the 20% deposit in a second step (unchanged).
+
+*Interstate moves: unchanged.* Tick the consent box, initial the three sections (Valuation, Terms &
+Conditions, Consumer information), type the full name, press Sign, then pay the deposit.
+
+There is no card fee any more (FEE-0); section 6 is kept as background.
 
 **What we store.** One permanent "signature record" per estimate: the consent wording and
-its version, the initials for each section with a fingerprint (SHA-256 hash) of that section's
-text, the typed name, the signing statement, time, IP address, browser, estimate number and
+its version, each section shown with a fingerprint (SHA-256 hash) of its text (and the initials,
+on an interstate move), and, since SIGN-1, which way it was signed, the tick box's exact words and
+that it was ticked, the valuation text agreed to, and the Terms & Conditions link in effect. Also
+the typed name, the signing statement, time, IP address, browser, estimate number and
 version, T&C version and PDF fingerprint, a fingerprint of the whole signed estimate, and a
 fingerprint of the record itself linked to the previous record. We also store a signed copy
 (an HTML page) with this record printed at the end.
+
+### 1.1 Why each remaining step exists (SIGN-1)
+
+| Step | NY moves | Interstate | Why it is there |
+|---|---|---|---|
+| E-sign disclosure ("About signing electronically") | Shown | Shown | E-SIGN §7001(c): the consumer gets the disclosures before consenting (R3, R4). |
+| One tick box: agree to T&C and to sign electronically | Yes | — | E-SIGN §7001(c) consent, and ESRA §302 intent to be bound by the T&C. One box replaces the separate consent box and the T&C initials. |
+| Consent box (sign electronically) | — | Yes | Unchanged. Proof of consent is part of the record (49 CFR §390.32(d), R6). |
+| Valuation shown | Yes, no initials | Yes, initialed | NY: Transportation Law §199 / 17 NYCRR 829.2 need the released value to be declared or agreed to *in writing*; we believe the signature on the estimate that contains the valuation text meets this. **Lawyer to confirm.** Interstate: 49 U.S.C. §14706(f) needs initials *and* signature for a released-value waiver, so the initials stay. |
+| T&C initials | — | Yes | Interstate unchanged. NY: covered by the tick box. |
+| Consumer information links | Shown, no initials | Initialed | NY: 814.1(e) delivery is by the link on the page; the initialed receipt was removed at the manager's request. **Lawyer to confirm** (see 7.5). Interstate: §375.213(f) needs a signed receipt when booklets are sent by link, so the initials stay. |
+| Typed full name under the intent statement | Yes | Yes | ESRA §302 / E-SIGN §7006: a symbol adopted with intent to sign (R1). |
+
+New on-page words (for review): the tick box label above (written by HHMC's manager), "Tick the
+box, type your full name, then press SIGN.", "Still needed: tick the box.", the Settings label
+"Terms & Conditions link", "Read them online:" in the estimate email, "Full Terms & Conditions:"
+in the estimate PDF, and the signature-record rows "How it was signed", "Valuation agreed to",
+"Tick box", "Terms & Conditions link" and "Shown: <section>".
 
 **Where the copy is.** The customer clicks "Download your signed copy" on the same link.
 The copy is not emailed unless "automatic customer emails" is turned on (it is off by default).
@@ -119,8 +151,12 @@ to be confirmed. Points that touch this flow:
 |---|---|
 | Consent wording and version `esign-consent-v1-2026-12` | `src/modules/hhmc/services/esign.ts`: `ESIGN_CONSENT_TEXT`, `ESIGN_CONSENT_VERSION` |
 | Signing statement above the name box | `esign.ts`: `SIGNATURE_INTENT` |
-| Clauses to initial (valuation, terms, booklets) | `esign.ts`: `clausesFor`, `BOOKLETS` |
+| Which flow a move gets (NY one signature, interstate initials) | `esign.ts`: `signingFlowFor` (from `snapshot.serviceType`) |
+| Tick box words | `esign.ts`: `SINGLE_CONSENT_LABEL` (NY), `INITIALS_CONSENT_LABEL` (interstate) |
+| Clauses shown or initialed (valuation, terms, booklets) | `esign.ts`: `clausesFor`, `BOOKLETS` |
 | Checks on consent, initials and name | `esign.ts`: `validateEsign` |
+| Terms & Conditions link (one setting) | `src/modules/hhmc/settings.ts`: `termsUrl`, `termsUrlOf`, `DEFAULT_TERMS_URL` |
+| New record columns (flow, tick box, valuation, T&C link) | `db/migrations/0036_signature_record_sign1.sql` (adds columns only) |
 | Fingerprint of the signed estimate | `esign.ts`: `documentSha256` |
 | Signature record, chain, signed copy | `esign.ts`: `recordSignature`, `certificateHtml`, `verifyRecord` |
 | Signing on the link | `src/modules/hhmc/services/estimates.ts`: `signEstimateByLink` |
@@ -138,7 +174,7 @@ flow and we need to know whether it applies.
 
 | ID | Requirement | Source | How we meet it | Status |
 |---|---|---|---|---|
-| R1 | Signature is logically linked to the record and adopted with intent to sign | [STT §302](https://www.nysenate.gov/legislation/laws/STT/302), [§304](https://www.nysenate.gov/legislation/laws/STT/304), [§7006](https://www.govinfo.gov/content/pkg/USCODE-2023-title15/html/USCODE-2023-title15-chap96-subchapI-sec7006.htm) | `SIGNATURE_INTENT` shown above the name box; deliberate typed name and button press; record holds `documentSha256` of the exact estimate version (`recordSignature`). | Met |
+| R1 | Signature is logically linked to the record and adopted with intent to sign | [STT §302](https://www.nysenate.gov/legislation/laws/STT/302), [§304](https://www.nysenate.gov/legislation/laws/STT/304), [§7006](https://www.govinfo.gov/content/pkg/USCODE-2023-title15/html/USCODE-2023-title15-chap96-subchapI-sec7006.htm) | `SIGNATURE_INTENT` shown above the name box; deliberate typed name and button press; record holds `documentSha256` of the exact estimate version (`recordSignature`). NY moves also record the tick box words, the valuation text and the T&C link (SIGN-1). | Met |
 | R2 | E-signing is voluntary; a paper path exists | [STT §309](https://www.nysenate.gov/legislation/laws/STT/309) | `ESIGN_CONSENT_TEXT` says paper is available free by email or phone and the price does not change. No paper button in the app; staff handle it by hand. | Partly met |
 | R3 | Consent after clear disclosures (paper right, withdrawal, scope, how to withdraw and update contacts, paper fee) | [15 U.S.C. §7001](https://www.govinfo.gov/content/pkg/USCODE-2023-title15/html/USCODE-2023-title15-chap96-subchapI-sec7001.htm) (c)(1)(A)-(B) | All topics are in `ESIGN_CONSENT_TEXT`; text, version and time saved in the record. The text sits in a collapsed "About signing electronically" panel, which may not be "conspicuous" enough. | Partly met |
 | R4 | Hardware/software statement and demonstrated ability to access | §7001(c)(1)(C) | Consent text states the needs (browser, email; copy is HTML). Ticking the box confirms the customer can read this page, which is the same format as the copy. No separate test-file step. | Lawyer to confirm |
@@ -151,11 +187,11 @@ flow and we need to know whether it applies.
 | R11 | Pre-bill-of-lading disclosures (tariff, arbitration, complaints) | §375.213(b) | Not in this flow. Applies only to interstate moves. | Lawyer to confirm |
 | R12 | Interstate bill of lading signed 3 days before loading, 3-day rescission | §375.505(h) | Not in this flow. Applies only to interstate moves. | Lawyer to confirm |
 | R13 | STB "WARNING" notice on interstate estimates (12-point equivalent) | [STB RR 999 Amdt 5](https://prod.stb.gov/wp-content/uploads/files/docs/householdGoodsMoving/41845.pdf) | Depends on the valuation text HHMC puts in the estimate (`snapshot.valuation`). Not checked by code. | Lawyer to confirm |
-| R14 | Valuation choice: full value (declared value + signature) or waiver (initials + signature); no pre-selected waiver | [49 U.S.C. §14706](https://www.govinfo.gov/content/pkg/USCODE-2023-title49/html/USCODE-2023-title49-subtitleIV-partB-chap147-sec14706.htm)(f); §375.201 | Customer initials the valuation text (`clausesFor`, key `valuation`) and signs. There is no option choice and no declared-value field. | Partly met |
+| R14 | Valuation choice: full value (declared value + signature) or waiver (initials + signature); no pre-selected waiver | [49 U.S.C. §14706](https://www.govinfo.gov/content/pkg/USCODE-2023-title49/html/USCODE-2023-title49-subtitleIV-partB-chap147-sec14706.htm)(f); §375.201 | Interstate: customer initials the valuation text (`clausesFor`, key `valuation`) and signs. NY: the valuation text is shown and covered by the one signature; the text and its fingerprint are stored (`valuation` column). There is still no option choice and no declared-value field: only Basic Coverage wording exists, and it is still placeholder text. | Partly met |
 | R15 | Changes need a new signed estimate linked to the original | §375.403, §375.405 | Estimate content fields are immutable (`immutableFields` in `entities.ts`); each version has its own number, version and fingerprint, and one signature record per estimate. Day-of change orders are not part of this flow. | Partly met |
 | R16 | Physical-survey waiver signed before loading (interstate) | §375.401(a) | Not in this flow. | Lawyer to confirm |
 | R17 | Keep estimate and order for service at least 1 year (federal); NY period unknown | Part 379 App. A; 17 NYCRR 814.3(a) | Live records cannot be deleted (trigger). No deletion schedule exists, so records are kept indefinitely. See section 5. | Partly met |
-| R18 | NY: give NYSDOT "Summary of Information" (electronically allowed in some cases); note on bill of lading | [17 NYCRR 814.1(e)](https://www.dot.ny.gov/divisions/operating/osss/repository/17%20NYCRR%20Part%20814.pdf) | Booklet link in the "Consumer information" clause, initialed and timestamped. No notation on the bill of lading (not built). | Partly met |
+| R18 | NY: give NYSDOT "Summary of Information" (electronically allowed in some cases); note on bill of lading | [17 NYCRR 814.1(e)](https://www.dot.ny.gov/divisions/operating/osss/repository/17%20NYCRR%20Part%20814.pdf) | Booklet link in the "Consumer information" section, shown with a timestamp and text fingerprint. Since SIGN-1, NY moves no longer initial it. No notation on the bill of lading (not built). | Lawyer to confirm |
 | R19 | NY: full disclosure of rates, charges, payment method and liability limits at booking | 814.2(e) | Estimate shows lines, rates, totals, deposit and card fee; valuation and T&C text shown in full. Whether every listed charge type is covered depends on HHMC's templates. | Lawyer to confirm |
 | R20 | NY: estimate/order for service signed by shipper **and carrier**; dated copy; required contents | 814.3(a), (e) | Customer signature and dated copy are built. **No carrier countersignature.** No check that all 814.3(e) fields are filled before sending. | Partly met |
 | R21 | NY: bold "tariff in effect ... shall govern the final charges" on non-sample estimates | [TRA §196](https://www.nysenate.gov/legislation/laws/TRA/196)(10) | Not found in the estimate template. Could be added to HHMC's T&C or estimate text. | Lawyer to confirm |
@@ -164,7 +200,7 @@ flow and we need to know whether it applies.
 | R24 | NY: no discounts or prepayment pricing; card fee only as tariff-filed card/cash rates, capped at actual cost | 814.2(d); [GBL §518](https://www.nysenate.gov/legislation/laws/GBS/518); [NYSDOT Case 30181](https://www.dot.ny.gov/divisions/operating/osss/repository/Credit%20Card%20Surcharge%20Law%20Implementation%20(2%2027%2024).pdf) | App adds a separate 4% fee to credit cards. See section 6. **Likely conflict.** | Lawyer to confirm |
 | R25 | Interstate: card acceptance in the tariff; payment form fixed unless shipper agrees in writing | §375.217, §375.221 | Card type (credit or debit) is chosen and stored at payment. Tariff is outside the app. | Lawyer to confirm |
 
-**Counts:** 25 requirements. Met: 2. Partly met: 12. Lawyer to confirm: 11.
+**Counts:** 25 requirements. Met: 2. Partly met: 11. Lawyer to confirm: 12.
 
 **One more gap found in the code (affects R1, R8, R10).** The clause text the customer sees on
 the page (`customer-page.tsx`, `EstimateReview`) is worded slightly differently from the clause
@@ -177,7 +213,13 @@ not the exact on-screen sentence. We recommend making both use `clausesFor`.
 **What is stored** (table `hhmc_signature_records`, written by `recordSignature`):
 
 - Consent: text, version (`esign-consent-v1-2026-12`) and time.
-- For each clause (valuation, terms, booklets): title, initials, time, and SHA-256 of the clause text.
+- For each clause shown (interstate: valuation, terms, booklets; NY: valuation, booklets): title,
+  time, SHA-256 of the clause text, and the initials on an interstate move.
+- Since SIGN-1: `signing_flow` (`single` or `initials`), `consent_checkbox` (the tick box words and
+  that it was ticked), `valuation` (the valuation text agreed to and its SHA-256) and `terms_url`
+  (the Terms & Conditions link in Settings at the moment of signing). All are covered by
+  `recordSha256`. Records signed before SIGN-1 have these as empty, and `verifyRecord` leaves empty
+  ones out, so their fingerprints still match and their signed copies are unchanged.
 - Typed full name, and the signing statement (`SIGNATURE_INTENT`).
 - IP address and browser (user agent), and the signing time.
 - Estimate number and version; T&C version and the T&C PDF's SHA-256 (when there is a PDF).
@@ -246,13 +288,15 @@ the real processing cost.
 2. **E-SIGN consent disclosure.** Does `ESIGN_CONSENT_TEXT` satisfy §7001(c), including the
    hardware/software statement, paper-copy right and withdrawal? Why: the text is in a collapsed
    panel and the "ability to access" check is a single checkbox, not a test file.
-3. **Typed name plus initials.** Is a typed full name with initials per clause a valid signature
-   under ESRA §302 and §304? Why: we have no drawn signature and no identity check beyond the
-   emailed link.
+3. **One signature for NY moves.** Is one tick box (T&C and e-sign consent) plus a typed full name
+   a valid signature under ESRA §302 and §304, and does it meet the "in writing" requirement for the
+   released valuation (Transportation Law §199 / 17 NYCRR 829.2) without separate initials? Why: we
+   removed the initials on NY moves at the manager's request (SIGN-1); we have no drawn signature and
+   no identity check beyond the emailed link.
 4. **E-SIGN for intrastate moves.** Should we apply §7001(c) to all NY moves? Why: NY has not
    enacted UETA and the §7002 preemption question is open.
 5. **Electronic booklet delivery.** Does NYSDOT accept delivery of the "Summary of Information"
-   by link plus initials? Why: 814.1(e) allows electronic delivery only in some cases (no
+   by a link on the signing page, now without initials (SIGN-1)? Why: 814.1(e) allows electronic delivery only in some cases (no
    face-to-face meeting, pickup more than 24 hours away), and we do not check those conditions.
 6. **Carrier signature.** Must HHMC countersign each estimate/order for service? Why: 814.3(a)
    and §375.401 call for both parties' signatures; we only capture the customer's.
@@ -271,7 +315,11 @@ the real processing cost.
     did not find it in our template.
 13. **Deposit.** Is a 20% deposit taken at signing allowed, and must it be in the tariff? Why:
     814.2(d) bars prepayment-based rates, and neither Part 814 nor Part 375 sets deposit rules.
-14. **Interstate moves.** Does HHMC do interstate moves? Why: if yes, Part 375 adds a carrier
+14. **Terms & Conditions link.** Is the moving contract page (`/moving-contract`, which links the
+    contract PDF) the right document for the NY tick box? Why: the old Shopify address `/pages/t-c`
+    now shows the *website's* terms of use, not the moving contract, so the setting defaults to
+    `/moving-contract`. The T&C text frozen in the estimate is still what the document fingerprint covers.
+15. **Interstate moves.** Does HHMC do interstate moves? Why: if yes, Part 375 adds a carrier
     signature, the STB notice, a 3-day bill-of-lading rule and pre-BOL disclosures we do not have.
 
 ## 8. What we suggest engineering does next (no legal judgment)

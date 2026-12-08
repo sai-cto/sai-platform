@@ -2,9 +2,11 @@
 import { buildLinkContext } from '@/core/links/links';
 import { linkTokenOf } from './link-token';
 import type { BusinessContext } from '@/core/tenancy/context';
+import type { ServiceType } from '@/modules/hhmc/schema';
 import { addJobDay, bookJob } from '@/modules/hhmc/services/booking';
 import { customerLinkFor, recordDeposit, sendEstimate, signEstimateByLink } from '@/modules/hhmc/services/estimates';
 import { convertLead, createLead } from '@/modules/hhmc/services/leads';
+import { addQuoteLine } from '@/modules/hhmc/services/quote';
 import { ctxFor, USERS } from './helpers';
 
 let counter = 0;
@@ -14,7 +16,7 @@ const DAY = 24 * 3600 * 1000;
 /** A date `days` from today, "yyyy-mm-dd". */
 export const dayFromNow = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
 
-export async function newJob(ctx: BusinessContext, moveDate?: string) {
+export async function newJob(ctx: BusinessContext, moveDate?: string, serviceType: ServiceType = 'local') {
   const t = tag();
   // Each move on its own day unless asked: three trucks, and a day with none free cannot be booked.
   moveDate ??= dayFromNow(400 + (counter % 300));
@@ -28,7 +30,10 @@ export async function newJob(ctx: BusinessContext, moveDate?: string) {
     originAddress: '1 Test St, Ithaca, NY',
     destinationAddress: '2 Test St, Ithaca, NY',
   });
-  const { job } = await convertLead(ctx, lead.id, { serviceType: 'local', jobType: 'Local Full Service Move', crewSize: 2, trucks: 1 });
+  const jobType = serviceType === 'interstate' ? 'Interstate Move' : serviceType === 'intrastate' ? 'Intrastate Move' : 'Local Full Service Move';
+  const { job } = await convertLead(ctx, lead.id, { serviceType, jobType, crewSize: 2, trucks: 1 });
+  // Only Local moves start with default lines; give the others one so an estimate can be sent.
+  if (serviceType !== 'local') await addQuoteLine(ctx, job.id, { section: 'transportation_labor', name: '2 Men', unit: 'hour', qty: '2', rate: '195' });
   return job;
 }
 

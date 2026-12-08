@@ -226,7 +226,7 @@ export async function SettingsPage({ ctx, searchParams, basePath }: PortalPagePr
                       <Disclosure summary="Edit the email">
                         <ActionForm action={templateAction.bind(null, slug, mode, t.id)} submitLabel="Save email" resetOnSuccess={false}>
                           <Field label="Subject" htmlFor={`tpl-s-${r.id}`}><input id={`tpl-s-${r.id}`} name="subject" defaultValue={t.subject} className={inputClass} /></Field>
-                          <Field label="Text" htmlFor={`tpl-b-${r.id}`} help="{{firstName}}, {{link}}, {{estimateTotal}} and similar are filled in when sent."><textarea id={`tpl-b-${r.id}`} name="body" rows={6} defaultValue={t.body} className={areaClass} /></Field>
+                          <Field label="Text" htmlFor={`tpl-b-${r.id}`} help="{{firstName}}, {{link}}, {{estimateTotal}}, {{termsUrl}} (the Terms & Conditions link) and similar are filled in when sent."><textarea id={`tpl-b-${r.id}`} name="body" rows={6} defaultValue={t.body} className={areaClass} /></Field>
                         </ActionForm>
                       </Disclosure>
                     ) : null}
