@@ -36,6 +36,7 @@ import {
   reopenJobAction,
   makeEstimateAction,
   saveCrewInstructionsAction,
+  saveScopeOfWorkAction,
   updateJobAction,
   voidEstimateAction,
 } from '../actions';
@@ -61,7 +62,7 @@ import { directionsLink, embedMapUrl, formatRoute, mapsConfigured, routeStops } 
 import { depositCovered } from '../services/booking';
 import { setMileageAction } from '../actions';
 import { crewInstructionsDraft } from '../crew-instructions';
-import { CREW_INSTRUCTIONS_MAX } from '../services/jobs';
+import { CREW_INSTRUCTIONS_MAX, SCOPE_OF_WORK_MAX } from '../services/jobs';
 import { CrewInstructionsEditor } from './crew-instructions';
 import { SourceRecords } from './source-records';
 import { cardOnFileLabel } from '../services/saved-cards';
@@ -188,41 +189,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             {openInvoice ? (
               <Link href={`${basePath}/invoices/${openInvoice.id}`} className={buttonClass({ variant: 'secondary' })} data-testid="header-open-invoice">
                 {`Invoice ${openInvoice.invoiceNumber}`}
-              </Link>
-            ) : null}
-            {canEstimate && (job.stage === 'qualified' || job.stage === 'estimate_sent') && !signed && quote.lines.length > 0 ? (
-              <Link href={`${basePath}/jobs/${job.id}/estimate-preview`} className={buttonClass({ variant: 'secondary' })} data-testid="preview-estimate">
-                Preview estimate PDF
-              </Link>
-            ) : null}
-            {canEstimate && (job.stage === 'qualified' || job.stage === 'estimate_sent') && !signed ? (
-              <DialogButton
-                label={liveEstimate ? 'Make new version' : 'Make estimate'}
-                title={liveEstimate ? `Make version ${liveEstimate.version + 1}?` : 'Make the estimate?'}
-                variant="primary"
-                testId="make-estimate"
-              >
-                <ActionForm action={makeEstimateAction.bind(null, slug, mode, job.id)} submitLabel={liveEstimate ? 'Make new version' : 'Make estimate'}>
-                  <p className="text-sm text-zinc-700">
-                    Freezes the quote as the customer&apos;s estimate, for {formatMoney(baseTotalCents(quote.totals))}.
-                    {liveEstimate ? ` Version ${liveEstimate.version} will be voided.` : ''} No email is sent: then press &quot;Email estimate to customer&quot; to preview and send it.
-                  </p>
-                  <Field label="Sent by" htmlFor="me-sender" help="The name on the estimate. The activity log still records who pressed the button.">
-                    <Select id="me-sender" name="sentByName" defaultValue={ctx.actor.name}>
-                      {team.map((n) => <option key={n} value={n}>{n === ctx.actor.name ? `${n} (you)` : n}</option>)}
-                    </Select>
-                  </Field>
-                  {quote.lines.length > 0 ? (
-                    <Link href={`${basePath}/jobs/${job.id}/estimate-preview`} className="inline-flex min-h-11 items-center text-sm font-medium text-sky-800 underline sm:min-h-0">
-                      Preview the PDF first
-                    </Link>
-                  ) : null}
-                </ActionForm>
-              </DialogButton>
-            ) : null}
-            {canEmail && liveEstimate && !estimateEmailBlocker(liveEstimate) ? (
-              <Link href={`${basePath}/email/estimate/${liveEstimate.id}`} className={emailButtonClass} data-testid="email-estimate">
-                Email estimate to customer
               </Link>
             ) : null}
             {canEmailBooking && (job.stage === 'booked' || job.stage === 'completed') && days.length > 0 ? (
@@ -475,6 +441,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
           >
             <MoveDetails
               showCustomer={false}
+              showScope={false}
               job={job}
               customer={customer}
               dayDates={days.map((d) => d.dayDate)}
@@ -518,6 +485,56 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                 </ActionForm>
               </Disclosure>
             ) : null}
+            {/* Scope of work, under all the itemized sections (Joe, Dec 2026). Each estimate freezes its own copy. */}
+            <div className="border-t border-zinc-200 p-4" data-testid="scope-of-work">
+              {canWrite && job.stage !== 'closed' && job.stage !== 'cancelled' ? (
+                <ActionForm action={saveScopeOfWorkAction.bind(null, slug, mode, job.id)} submitLabel="Save scope of work" submitVariant="secondary" resetOnSuccess={false}>
+                  <Field label="Scope of work (optional)" htmlFor="q-scope" help="Boxes, types of furniture, entrances at each home. Shown on the estimate, its email and the PDF. Each estimate you make keeps the words it had then.">
+                    <textarea id="q-scope" name="scopeOfWork" rows={4} maxLength={SCOPE_OF_WORK_MAX} defaultValue={job.scopeOfWork ?? ''} className={areaClass} data-testid="scope-of-work-input" />
+                  </Field>
+                </ActionForm>
+              ) : (
+                <dl><Fact label="Scope of work">{job.scopeOfWork || '—'}</Fact></dl>
+              )}
+            </div>
+            {/* Sending the estimate sits after the itemized sections and the scope of work (Joe, Dec 2026). */}
+            <div className="flex flex-wrap items-center gap-2 border-t border-zinc-200 p-4 empty:hidden" data-testid="estimate-actions">
+              {canEstimate && (job.stage === 'qualified' || job.stage === 'estimate_sent') && !signed && quote.lines.length > 0 ? (
+                <Link href={`${basePath}/jobs/${job.id}/estimate-preview`} className={buttonClass({ variant: 'secondary' })} data-testid="preview-estimate">
+                  Preview estimate PDF
+                </Link>
+              ) : null}
+              {canEstimate && (job.stage === 'qualified' || job.stage === 'estimate_sent') && !signed ? (
+                <DialogButton
+                  label={liveEstimate ? 'Make new version' : 'Make estimate'}
+                  title={liveEstimate ? `Make version ${liveEstimate.version + 1}?` : 'Make the estimate?'}
+                  variant="primary"
+                  testId="make-estimate"
+                >
+                  <ActionForm action={makeEstimateAction.bind(null, slug, mode, job.id)} submitLabel={liveEstimate ? 'Make new version' : 'Make estimate'}>
+                    <p className="text-sm text-zinc-700">
+                      Freezes the quote as the customer&apos;s estimate, for {formatMoney(baseTotalCents(quote.totals))}.
+                      {liveEstimate ? ` Version ${liveEstimate.version} will be voided.` : ''} No email is sent: then press &quot;Email estimate to customer&quot; to preview and send it.
+                    </p>
+                    <Field label="Sent by" htmlFor="me-sender" help="The name on the estimate. The activity log still records who pressed the button.">
+                      <Select id="me-sender" name="sentByName" defaultValue={ctx.actor.name}>
+                        {team.map((n) => <option key={n} value={n}>{n === ctx.actor.name ? `${n} (you)` : n}</option>)}
+                      </Select>
+                    </Field>
+                    {quote.lines.length > 0 ? (
+                      <Link href={`${basePath}/jobs/${job.id}/estimate-preview`} className="inline-flex min-h-11 items-center text-sm font-medium text-sky-800 underline sm:min-h-0">
+                        Preview the PDF first
+                      </Link>
+                    ) : null}
+                  </ActionForm>
+                </DialogButton>
+              ) : null}
+              {canEmail && liveEstimate && !estimateEmailBlocker(liveEstimate) ? (
+                <Link href={`${basePath}/email/estimate/${liveEstimate.id}`} className={emailButtonClass} data-testid="email-estimate">
+                  Email estimate to customer
+                </Link>
+              ) : null}
+            </div>
           </Card>
 
           {canBook && job.stage === 'booked' ? (

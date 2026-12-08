@@ -16,6 +16,7 @@ import { hhmcAutomationQueue, hhmcInvoices } from '@/modules/hhmc/schema';
 import { processDueAutomationsInScope } from '@/modules/hhmc/services/automations';
 import { setActualTime, jobDaysOf } from '@/modules/hhmc/services/booking';
 import { sendEstimate } from '@/modules/hhmc/services/estimates';
+import { saveScopeOfWork, SCOPE_OF_WORK_MAX } from '@/modules/hhmc/services/jobs';
 import { createInvoice } from '@/modules/hhmc/services/invoices';
 import { fakeMailChannel, setMailChannel } from '@/modules/hhmc/services/email/channel';
 
@@ -431,5 +432,43 @@ describe('booking confirmation with calendar invites', () => {
     expect(email.status).toBe('sent');
     expect(email.error).toMatch(/calendar invite was not.*ErrorAccessDenied/);
     expect((await jobOf(ctx, job.id)).calendarInvites).toEqual([]);
+  });
+});
+
+describe('scope of work (Joe, Dec 2026)', () => {
+  it('is saved under the quote, frozen into each estimate, and shown in the estimate email and its PDF', async () => {
+    const ctx = await manager();
+    const job = await newJob(ctx);
+    await saveScopeOfWork(ctx, job.id, '  About 30 boxes and a piano.\r\nThird-floor walk-up.  ');
+    const first = await sendEstimate(ctx, job.id);
+    expect(first.snapshot.scopeOfWork).toBe('About 30 boxes and a piano.\nThird-floor walk-up.');
+
+    const d = await emailDraft(ctx, 'estimate', first.id);
+    expect(d.body).toContain('Scope of work:\nAbout 30 boxes and a piano.\nThird-floor walk-up.\n\n');
+    expect(d.body).not.toContain('{{scopeOfWork}}');
+    const pdf = pdfText((await draftAttachment(ctx, 'estimate', first.id, 'estimate')).bytes);
+    expect(pdf).toContain(hexOf('About 30 boxes and a piano.'));
+
+    // A later change is for the next estimate: this one keeps its words.
+    await saveScopeOfWork(ctx, job.id, 'Two boxes.');
+    expect((await emailDraft(ctx, 'estimate', first.id)).body).toContain('About 30 boxes and a piano.');
+  });
+
+  it('is optional: with none, the email has no scope of work part', async () => {
+    const ctx = await manager();
+    const job = await newJob(ctx);
+    await saveScopeOfWork(ctx, job.id, '   ');
+    const estimate = await sendEstimate(ctx, job.id);
+    expect(estimate.snapshot.scopeOfWork).toBeNull();
+    const d = await emailDraft(ctx, 'estimate', estimate.id);
+    expect(d.body).not.toMatch(/Scope of work/);
+    expect(d.body).not.toMatch(/\n\n\n/);
+  });
+
+  it('refuses text that is too long, and staff without write access', async () => {
+    const ctx = await manager();
+    const job = await newJob(ctx);
+    await expect(saveScopeOfWork(ctx, job.id, 'x'.repeat(SCOPE_OF_WORK_MAX + 1))).rejects.toThrow(/under 8000 characters/);
+    await expect(saveScopeOfWork(await ctxFor(USERS.executive, 'hhmc'), job.id, 'Boxes')).rejects.toThrow();
   });
 });

@@ -29,6 +29,8 @@ import { verifyRecord } from '@/modules/hhmc/services/esign';
 import { customerLinkFor, sendEstimate, signEstimateByLink, signedCopyByLink } from '@/modules/hhmc/services/estimates';
 import { balanceOf, createInvoice, invoiceLinkFor, sendInvoice } from '@/modules/hhmc/services/invoices';
 import { cardOnFileLabel, listSavedCards, revealSavedCard } from '@/modules/hhmc/services/saved-cards';
+import { updateModuleSettings } from '@/core/modules/config';
+import { DEFAULT_TERMS_URL } from '@/modules/hhmc/settings';
 import { arrange, ctxFor, USERS } from './helpers';
 import { gm, newJob, signedJob, tag } from './hhmc-helpers';
 import { FAKE_KEYS, installFakeAnet, type FakeCard } from './anet-fake';
@@ -418,8 +420,14 @@ describe('E-sign record', () => {
     const { estimate } = await signedJob(ctx);
     const [record] = await one(ctx, (s) => s.db.select().from(hhmcSignatureRecords).where(and(s.where(hhmcSignatureRecords), eq(hhmcSignatureRecords.estimateId, estimate.id))));
     expect(record).toMatchObject({ signerName: 'Parity Tester', estimateNumber: estimate.estimateNumber, estimateVersion: estimate.version });
-    expect(record.clauses.map((c) => c.key).sort()).toEqual(['booklets', 'terms', 'valuation']);
-    expect(record.clauses.every((c) => c.initials === 'PT' && /^[0-9a-f]{64}$/.test(c.textSha256))).toBe(true);
+    // A NY (local) move signs once (SIGN-1): only the booklets were shown, nothing initialed; the valuation is recorded from the estimate.
+    expect(record.clauses.map((c) => c.key)).toEqual(['booklets']);
+    expect(record.clauses.every((c) => c.initials === undefined && /^[0-9a-f]{64}$/.test(c.textSha256))).toBe(true);
+    expect(record.signingFlow).toBe('single');
+    expect(record.consentCheckbox).toEqual({ label: 'I have read and agree to the Terms & Conditions and agree to sign electronically.', checked: true });
+    expect(record.valuation).toMatchObject({ title: 'Valuation (liability for loss or damage)', text: estimate.snapshot.valuation });
+    expect(record.valuation?.textSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(record.termsUrl).toBe(DEFAULT_TERMS_URL);
     expect(record.consent.version).toMatch(/^esign-consent-v2/);
     expect(record.documentSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(verifyRecord(record)).toBe(true);
@@ -440,18 +448,59 @@ describe('E-sign record', () => {
     const html = new TextDecoder().decode(copy!.bytes);
     expect(html).toContain('Parity Tester');
     expect(html).toContain(record.recordSha256);
+    expect(html).toContain('Valuation agreed to');
+    expect(html).toContain(DEFAULT_TERMS_URL);
     expect(await signedCopyByLink(await estimateLinkCtx(ctx, estimate.id), 'other.html')).toBeNull();
   });
 
-  it('signing without consent, initials or the full name is refused', async () => {
+  it('a NY move signs with one tick box and a name: an unticked box or no name is refused', async () => {
     const ctx = await gm();
-    const job = await newJob(ctx);
+    const job = await newJob(ctx, undefined, 'intrastate');
+    const estimate = await sendEstimate(ctx, job.id);
+    const customer = await estimateLinkCtx(ctx, estimate.id);
+    const good = { consent: true, initials: {}, signatureName: 'Parity Tester', ip: '203.0.113.9', userAgent: 'Test browser' };
+    await expect(signEstimateByLink(customer, { ...good, consent: false })).rejects.toThrow(/Tick the box to agree to the Terms & Conditions/);
+    await expect(signEstimateByLink(customer, { ...good, signatureName: ' ' })).rejects.toThrow(/full name/);
+    await expect(signEstimateByLink(customer, good)).resolves.toMatchObject({ status: 'signed', valuationInitials: null });
+    const [record] = await one(ctx, (s) => s.db.select().from(hhmcSignatureRecords).where(and(s.where(hhmcSignatureRecords), eq(hhmcSignatureRecords.estimateId, estimate.id))));
+    // What was recorded before (time, IP, browser, document fingerprint) is still recorded.
+    expect(record).toMatchObject({ signingFlow: 'single', ip: '203.0.113.9', userAgent: 'Test browser' });
+    expect(record.signedAt).toBeInstanceOf(Date);
+    expect(record.documentSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(verifyRecord(record)).toBe(true);
+    expect(verifyRecord({ ...record, termsUrl: 'https://example.com/other' })).toBe(false);
+    expect(verifyRecord({ ...record, valuation: { ...record.valuation!, text: 'Other' } })).toBe(false);
+  });
+
+  it('the Terms & Conditions link in Settings is the one recorded at signing', async () => {
+    const ctx = await gm();
+    const url = 'https://hiredhandsmoving.com/moving-contract-v2';
+    await updateModuleSettings(await ctxFor(USERS.tech, 'hhmc'), { termsUrl: url });
+    try {
+      const { estimate } = await signedJob(ctx);
+      const [record] = await one(ctx, (s) => s.db.select().from(hhmcSignatureRecords).where(and(s.where(hhmcSignatureRecords), eq(hhmcSignatureRecords.estimateId, estimate.id))));
+      expect(record.termsUrl).toBe(url);
+      await expect(updateModuleSettings(await ctxFor(USERS.tech, 'hhmc'), { termsUrl: 'http://insecure.example.com' })).rejects.toThrow(/https/);
+    } finally {
+      await updateModuleSettings(await ctxFor(USERS.tech, 'hhmc'), { termsUrl: DEFAULT_TERMS_URL });
+    }
+  });
+
+  it('an interstate move still needs the consent, every initial and the full name', async () => {
+    const ctx = await gm();
+    const job = await newJob(ctx, undefined, 'interstate');
     const estimate = await sendEstimate(ctx, job.id);
     const customer = await estimateLinkCtx(ctx, estimate.id);
     const good = { consent: true, initials: { valuation: 'PT', terms: 'PT', booklets: 'PT' }, signatureName: 'Parity Tester', ip: null, userAgent: null };
     await expect(signEstimateByLink(customer, { ...good, consent: false })).rejects.toThrow();
-    await expect(signEstimateByLink(customer, { ...good, initials: { valuation: 'PT', terms: 'PT' } })).rejects.toThrow();
+    await expect(signEstimateByLink(customer, { ...good, initials: { valuation: 'PT', terms: 'PT' } })).rejects.toThrow(/Consumer information/);
+    await expect(signEstimateByLink(customer, { ...good, initials: { terms: 'PT', booklets: 'PT' } })).rejects.toThrow(/Initial the "Valuation/);
     await expect(signEstimateByLink(customer, { ...good, signatureName: 'P' })).rejects.toThrow();
-    await expect(signEstimateByLink(customer, good)).resolves.toBeTruthy();
+    await expect(signEstimateByLink(customer, good)).resolves.toMatchObject({ valuationInitials: 'PT' });
+    const [record] = await one(ctx, (s) => s.db.select().from(hhmcSignatureRecords).where(and(s.where(hhmcSignatureRecords), eq(hhmcSignatureRecords.estimateId, estimate.id))));
+    expect(record.signingFlow).toBe('initials');
+    expect(record.clauses.map((c) => [c.key, c.initials])).toEqual([['valuation', 'PT'], ['terms', 'PT'], ['booklets', 'PT']]);
+    expect(record.consentCheckbox?.label).toMatch(/^I agree to sign electronically/);
+    expect(verifyRecord(record)).toBe(true);
   });
 });

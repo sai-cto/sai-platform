@@ -23,9 +23,9 @@ import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { estimateEntity } from '../entities';
 import { CORE, P } from '../permissions';
-import { canSignEstimate, canVoidEstimate, isLiveEstimate, localDate, renderTemplate } from '../rules';
+import { canSignEstimate, canVoidEstimate, isLiveEstimate, localDate, renderTemplate, scopeOfWorkBlock } from '../rules';
 import { hhmcEstimates, hhmcInvoices, type EstimateSnapshot } from '../schema';
-import { brandOf, loadSettings } from '../settings';
+import { brandOf, loadSettings, termsUrlOf } from '../settings';
 import { cancelQueued, enqueue } from './automations';
 import {
   estimateLink,
@@ -39,7 +39,7 @@ import {
   renderEmail,
 } from './common';
 import { estimateDocument } from './document';
-import { certificateHtml, clausesFor, recordSignature, signedCopy, termsOf, validateEsign, type EsignInput } from './esign';
+import { certificateHtml, clausesFor, recordSignature, signedCopy, signingFlowFor, termsOf, validateEsign, type EsignInput } from './esign';
 import { afterDepositPaid, jobDaysOf } from './booking';
 import { moveStage } from './jobs';
 import { mockCard, saveCard } from './saved-cards';
@@ -265,6 +265,8 @@ async function emailEstimate(
     estimateNumber: estimate.estimateNumber,
     estimateTotal: money(baseTotalCents(estimate)),
     link: await estimateLink(s, estimate),
+    termsUrl: termsUrlOf(await loadSettings(s.ctx)),
+    scopeOfWork: scopeOfWorkBlock(estimate.snapshot.scopeOfWork),
   });
   return sendHhmcNotification(s, {
     recipient: customer.email,
@@ -356,8 +358,9 @@ export async function openEstimateByLink(ctx: BusinessContext, now: Date = new D
 export type SignatureInput = EsignInput;
 
 /**
- * E-sign (docs/legal/esignature-compliance.md): consent to sign electronically, initials on each
- * required clause, typed full name under the intent statement. Time, IP and browser are stored,
+ * E-sign (docs/legal/esignature-compliance.md). NY moves: one tick box (Terms & Conditions and
+ * consent to sign electronically) and the typed full name. Interstate moves: consent, initials on
+ * each required clause, typed full name. The flow follows the estimate's frozen service type. Time, IP and browser are stored,
  * with a tamper-evident record of exactly what was signed (services/esign.ts).
  */
 export async function signEstimateByLink(ctx: BusinessContext, input: SignatureInput, now: Date = new Date()) {
@@ -371,25 +374,29 @@ export async function signEstimateByLink(ctx: BusinessContext, input: SignatureI
     if (jobNow.stage !== 'estimate_sent') throw new ValidationError('This estimate can no longer be signed. Please contact us.');
     // Which Terms & Conditions the customer was shown (managers' feedback round 1), and its fingerprint.
     const terms = await termsOf(s, estimate, NO_TERMS_PDF);
-    const clauses = clausesFor(estimate.snapshot, terms.version, terms.pdfSha256 !== null);
-    const { name, initials } = validateEsign(input, clauses);
+    const flow = signingFlowFor(estimate.snapshot.serviceType);
+    const clauses = clausesFor(estimate.snapshot, terms.version, terms.pdfSha256 !== null, flow);
+    const { name, initials } = validateEsign(input, clauses, flow);
+    const settings = await loadSettings(s.ctx);
     const signed = await updateRecord(s, estimateEntity, estimateId, {
       status: 'signed',
       signedAt: now,
       viewedAt: estimate.viewedAt ?? now,
-      valuationInitials: initials.valuation,
+      valuationInitials: initials.valuation ?? null,
       signatureName: name,
       signedIp: (input.ip ?? '').slice(0, 100) || null,
       signedUserAgent: (input.userAgent ?? '').slice(0, 500) || null,
       signedTermsVersion: terms.version,
     });
-    const brand = brandOf(await loadSettings(s.ctx), s.ctx.business.name);
+    const brand = brandOf(settings, s.ctx.business.name);
     await recordSignature(s, {
       estimate: signed,
       customerId: jobNow.customerId,
       name,
       initials,
       clauses,
+      flow,
+      termsUrl: termsUrlOf(settings),
       terms,
       ip: input.ip,
       userAgent: input.userAgent,

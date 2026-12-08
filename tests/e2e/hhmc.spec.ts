@@ -46,6 +46,18 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(page.getByLabel('Quote totals')).toContainText('$136.50');
   await expect(page.getByLabel('Quote totals')).not.toContainText(/fee/i);
 
+  // Scope of work, under every itemized section; the estimate buttons come after it, at the bottom of the quote (Joe, Dec 2026).
+  const scope = page.getByTestId('scope-of-work');
+  await scope.getByLabel('Scope of work (optional)').fill(`About 30 boxes, a sofa and a piano.\nThird-floor walk-up at pick-up (${tag}).`);
+  await scope.getByRole('button', { name: 'Save scope of work' }).click();
+  await expect(page.getByText('Scope of work saved.')).toBeVisible();
+  const below = await page.evaluate(() => {
+    const top = (id: string) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().top;
+    return top('make-estimate') > top('scope-of-work') && top('scope-of-work') > top('quote-total');
+  });
+  expect(below).toBe(true);
+  await expect(page.getByTestId('make-estimate')).toHaveCount(1);
+
   // Make the estimate (no email goes out), then copy the customer's link.
   // "Make estimate" asks who is sending it (default: the signed-in manager).
   await page.getByTestId('make-estimate').click();
@@ -69,6 +81,7 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(customer.getByText('$682.50').first()).toBeVisible();
   await expect(customer.getByLabel('Terms and Conditions')).toBeVisible();
   await expect(customer.getByText(/credit card fee/i)).toHaveCount(0);
+  await expect(customer.getByText(`Third-floor walk-up at pick-up (${tag}).`, { exact: false })).toBeVisible();
   // Two separate steps: 1 PLEASE SIGN, 2 PLEASE PAY (the pay step waits for the signature).
   await expect(customer.getByTestId('step-1')).toHaveText(/Please sign/i);
   await expect(customer.getByTestId('pay-after-sign')).toContainText('$136.50');
@@ -82,11 +95,17 @@ test('a move from lead to Completed · paid, with the customer signing and payin
     // Nothing is wider than the screen.
     expect(await customer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
-  await customer.getByTestId('esign-consent').check();
-  const initials = customer.locator('[data-testid^="initials-"]');
-  expect(await initials.count()).toBeGreaterThanOrEqual(2);
-  for (const box of await initials.all()) await box.fill('RB');
+  // A NY move signs once (SIGN-1): one tick box linking the Terms & Conditions, no initials, the typed name.
+  await expect(customer.locator('[data-testid^="initials-"]')).toHaveCount(0);
+  // No valuation card in the signing and payment part: it is in the estimate paperwork (Joe, Dec 2026).
+  await expect(customer.getByTestId('sign-and-pay')).not.toContainText(/per pound|\/lb|Valuation/i);
+  await expect(customer.getByTestId('terms-link')).toHaveAttribute('target', '_blank');
+  await expect(customer.getByTestId('terms-link')).toHaveAttribute('href', /^https:\/\//);
   await customer.getByTestId('signature-name').fill(`Robin Browser${tag}`);
+  // Without the tick the button stays aria-disabled and says what is missing.
+  await expect(signAndPay).toHaveAttribute('aria-disabled', 'true');
+  await expect(customer.getByTestId('still-needed')).toContainText('tick the box');
+  await customer.getByTestId('esign-consent').check();
   await signAndPay.click();
   // Signed: step 2, PLEASE PAY, with the deposit on the button.
   await expect(customer.getByTestId('signed-done')).toContainText(`SIGNED by Robin Browser${tag}`);

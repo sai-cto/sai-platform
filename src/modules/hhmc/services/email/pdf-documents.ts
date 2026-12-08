@@ -26,6 +26,8 @@ export type EstimatePdfData = {
   valuation: string;
   termsTitle: string;
   termsBody: string;
+  /** The moving contract link from Settings (SIGN-1). */
+  termsUrl: string;
   signature: string;
   link: string | null;
 };
@@ -261,6 +263,7 @@ export function estimatePdf(data: EstimatePdfData): Uint8Array {
     l.heading(data.termsTitle);
     l.paragraph(data.termsBody, { size: 8, color: [63, 63, 70] });
   }
+  if (data.termsUrl) l.paragraph(`Full Terms & Conditions: ${data.termsUrl}`);
   l.room(30);
   l.y += 8;
   l.page.line(MARGIN, l.y, RIGHT, l.y, { color: RULE });

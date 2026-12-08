@@ -253,6 +253,27 @@
       "when": 1796596124731,
       "tag": "0035_sare_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796767551689,
+      "tag": "0036_signature_record_sign1",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796768233122,
+      "tag": "0037_templates_terms_url",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796769425347,
+      "tag": "0038_templates_scope_of_work",
+      "breakpoints": true
     }
   ]
 }

@@ -63,6 +63,7 @@ import {
   markLost,
   reopenJob,
   saveCrewInstructions,
+  saveScopeOfWork,
   setAutomationOptIn,
   updateJob,
 } from './services/jobs';
@@ -254,6 +255,13 @@ export async function saveCrewInstructionsAction(slug: string, mode: string, id:
   return run(slug, mode, async (ctx) => {
     await saveCrewInstructions(ctx, id, String(form.get('crewInstructions') ?? ''));
     return 'Crew instructions saved.';
+  });
+}
+
+export async function saveScopeOfWorkAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    await saveScopeOfWork(ctx, id, String(form.get('scopeOfWork') ?? ''));
+    return 'Scope of work saved.';
   });
 }
 

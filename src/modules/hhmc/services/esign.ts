@@ -1,15 +1,23 @@
 /**
  * Electronic signatures on estimates (docs/legal/esignature-compliance.md).
  *
- * What the customer does on their estimate link, in this order, on one page:
- * 1. reads the estimate and the Terms & Conditions;
- * 2. agrees to sign electronically after reading the e-sign disclosure (consent, federal E-SIGN
- *    15 U.S.C. §7001(c)): the exact wording and its version are recorded;
- * 3. initials each required clause (valuation, terms, consumer booklets), each next to its text;
- * 4. types their full name under a statement that typing it is their signature (intent).
+ * What the customer does on their estimate link, on one page. Two flows (SIGN-1, Dec 2026: many
+ * customers are elderly and the manager asked for one signature that covers all the terms):
+ *
+ * Moves within New York (Local, Intrastate), "single":
+ * 1. reads the estimate, the valuation and the consumer information (no initials);
+ * 2. ticks one box: they have read and agree to the Terms & Conditions (a link to the moving
+ *    contract, from Settings) and agree to sign electronically (E-SIGN 15 U.S.C. §7001(c));
+ * 3. types their full name under a statement that typing it is their signature (intent).
+ *
+ * Interstate moves, "initials" (unchanged: the federal valuation waiver needs initials and a
+ * signature, 49 U.S.C. §14706(f)): the consent box, initials on each clause (valuation, terms,
+ * consumer booklets) next to its text, then the typed name.
  *
  * What we keep, in hhmc_signature_records (append-only: the database refuses changes):
- * the consent, every initialed clause with a SHA-256 fingerprint of the exact text it sat next to,
+ * which flow was used, the tick box (its words and that it was ticked), the valuation agreed to,
+ * the Terms & Conditions link in effect, the consent, every clause shown (and its initials, if
+ * any) with a SHA-256 fingerprint of the exact text it sat next to,
  * the intent statement, the name typed, time, IP address and browser, the estimate number and
  * version, the Terms & Conditions version and the PDF's fingerprint, a fingerprint of the whole
  * signed document, and a fingerprint of the record itself chained to the previous record. The
@@ -23,7 +31,7 @@ import { readFile, saveFile } from '@/core/files/files';
 import { ValidationError } from '@/core/errors';
 import { createRecord } from '@/core/records/records';
 import { signatureRecordEntity } from '../entities';
-import { hhmcSignatureRecords, type EsignConsent, type EstimateSnapshot, type hhmcEstimates, type InitialedClause } from '../schema';
+import { hhmcSignatureRecords, type ConsentCheckbox, type EsignConsent, type EstimateSnapshot, type hhmcEstimates, type InitialedClause, type ServiceType, type SignedValuation, type SigningFlow } from '../schema';
 import { termsPdfBytes, termsPdfForEstimate } from './terms-pdf';
 
 export const ESIGN_CONSENT_VERSION = 'esign-consent-v2-2026-12';
@@ -49,21 +57,41 @@ export const BOOKLETS = [
   { label: 'FMCSA "Ready to Move?" (moves between states)', url: 'https://www.fmcsa.dot.gov/sites/fmcsa.dot.gov/files/ReadytoMoveBrochure_2022Update.pdf' },
 ] as const;
 
+/** NY moves sign once; interstate moves keep the initials (federal valuation waiver: initials and signature). */
+export function signingFlowFor(serviceType: ServiceType): SigningFlow {
+  return serviceType === 'interstate' ? 'initials' : 'single';
+}
+
+/** The one tick box on a NY move. The page links the words "Terms & Conditions" to the Settings link. */
+export const SINGLE_CONSENT_LABEL = 'I have read and agree to the Terms & Conditions and agree to sign electronically.';
+/** The consent tick box on an interstate move (unchanged). */
+export const INITIALS_CONSENT_LABEL = 'I agree to sign electronically and to receive this estimate and its records electronically, as explained above.';
+
+export const consentLabelFor = (flow: SigningFlow): string => (flow === 'single' ? SINGLE_CONSENT_LABEL : INITIALS_CONSENT_LABEL);
+
+const VALUATION_TITLE = 'Valuation (liability for loss or damage)';
+
 /** A clause the customer initials: exactly what the page shows (the fingerprint covers text and links). */
 export type ClauseDef = { key: string; title: string; text: string; links?: { label: string; url: string }[] };
 
 const sha256 = (data: string | Uint8Array): string => crypto.createHash('sha256').update(data).digest('hex');
 
 /**
- * The clauses the customer must initial, each with the exact words the page shows (the page renders
- * these, so what is fingerprinted is what was on screen). The full Terms & Conditions text is part of
- * the estimate snapshot, which the document fingerprint covers.
+ * The clauses shown with the signature, each with the exact words the page shows (the page renders
+ * these, so what is fingerprinted is what was on screen). Interstate: each is initialed, the
+ * valuation first. NY: only the consumer information is shown, without initials; the valuation stays
+ * in the signed paperwork (the estimate snapshot, its PDF and the signed copy) and is recorded with
+ * the signature, and the Terms & Conditions are agreed to by the one tick box (Joe, Dec 2026). The
+ * full Terms & Conditions text is part of the estimate snapshot, which the document fingerprint covers.
  */
-export function clausesFor(snapshot: EstimateSnapshot, termsVersion: string, hasTermsPdf: boolean): ClauseDef[] {
+export function clausesFor(snapshot: EstimateSnapshot, termsVersion: string, hasTermsPdf: boolean, flow: SigningFlow = 'initials'): ClauseDef[] {
+  const valuation: ClauseDef = { key: 'valuation', title: VALUATION_TITLE, text: snapshot.valuation };
+  const booklets: ClauseDef = { key: 'booklets', title: 'Consumer information', text: 'I have received the consumer information for my move by these links:', links: BOOKLETS.map((b) => ({ label: b.label, url: b.url })) };
+  if (flow === 'single') return [booklets];
   return [
-    { key: 'valuation', title: 'Valuation (liability for loss or damage)', text: snapshot.valuation },
+    valuation,
     { key: 'terms', title: `${snapshot.termsTitle} (version: ${termsVersion})`, text: `I have read and agree to the ${snapshot.termsTitle} shown above${hasTermsPdf ? ', including the full Terms & Conditions PDF' : ''}.` },
-    { key: 'booklets', title: 'Consumer information', text: 'I have received the consumer information for my move by these links:', links: BOOKLETS.map((b) => ({ label: b.label, url: b.url })) },
+    booklets,
   ];
 }
 
@@ -105,10 +133,16 @@ export type EsignInput = {
 const INITIALS = /^[\p{L}.\- ]{1,6}$/u;
 
 /** Checks the form before anything is written. Throws a message the customer can act on. */
-export function validateEsign(input: EsignInput, clauses: ClauseDef[]): { name: string; initials: Record<string, string> } {
-  if (!input.consent) throw new ValidationError('Tick the box to agree to sign electronically (or ask us for a paper copy).');
+export function validateEsign(input: EsignInput, clauses: ClauseDef[], flow: SigningFlow = 'initials'): { name: string; initials: Record<string, string> } {
+  if (!input.consent)
+    throw new ValidationError(
+      flow === 'single'
+        ? 'Tick the box to agree to the Terms & Conditions and to sign electronically (or ask us for a paper copy).'
+        : 'Tick the box to agree to sign electronically (or ask us for a paper copy).',
+    );
   const initials: Record<string, string> = {};
-  for (const c of clauses) {
+  // NY moves: one signature, no initials (SIGN-1). Anything sent as initials is ignored.
+  for (const c of flow === 'single' ? [] : clauses) {
     const value = (input.initials[c.key] ?? '').trim();
     if (!INITIALS.test(value)) throw new ValidationError(`Initial the "${c.title.split(' (')[0]}" section (up to 6 letters).`);
     initials[c.key] = value;
@@ -140,6 +174,9 @@ export async function recordSignature(
     name: string;
     initials: Record<string, string>;
     clauses: ClauseDef[];
+    flow: SigningFlow;
+    /** The Terms & Conditions link in effect when they signed (Settings). */
+    termsUrl: string;
     terms: { version: string; pdfSha256: string | null };
     ip: string | null;
     userAgent: string | null;
@@ -150,7 +187,11 @@ export async function recordSignature(
 ) {
   const at = input.now.toISOString();
   const consent: EsignConsent = { version: ESIGN_CONSENT_VERSION, text: ESIGN_CONSENT_TEXT, at };
-  const clauses: InitialedClause[] = input.clauses.map((c) => ({ key: c.key, title: c.title, textSha256: sha256(clauseText(c)), initials: input.initials[c.key], at }));
+  // NY moves: the clauses were shown, not initialed, so no initials are stored with them.
+  const clauses: InitialedClause[] = input.clauses.map((c) => ({ key: c.key, title: c.title, textSha256: sha256(clauseText(c)), ...(input.flow === 'single' ? {} : { initials: input.initials[c.key] }), at }));
+  const valuationClause = input.clauses.find((c) => c.key === 'valuation');
+  const valuation: SignedValuation = { title: VALUATION_TITLE, text: valuationClause?.text ?? input.estimate.snapshot.valuation, textSha256: sha256(valuationClause ? clauseText(valuationClause) : input.estimate.snapshot.valuation) };
+  const consentCheckbox: ConsentCheckbox = { label: consentLabelFor(input.flow), checked: true };
   const docSha = documentSha256(input.estimate, input.terms.pdfSha256);
   // One chain per business and mode: records are written one at a time.
   await takeLock(s, 'hhmc-esign-chain');
@@ -172,6 +213,10 @@ export async function recordSignature(
     userAgent: (input.userAgent ?? '').slice(0, 500) || null,
     signedAt: at,
     previousRecordSha256: previous?.hash ?? null,
+    signingFlow: input.flow,
+    consentCheckbox,
+    valuation,
+    termsUrl: input.termsUrl.slice(0, 500),
   };
   const recordSha = sha256(canonical(body));
   const certificate: SignatureCertificate = { ...body, recordSha256: recordSha };
@@ -200,6 +245,16 @@ export type SignatureCertificate = {
   signedAt: string;
   previousRecordSha256: string | null;
   recordSha256: string;
+  /** Signatures from SIGN-1 on (older signed copies do not have these). */
+  signingFlow?: SigningFlow;
+  consentCheckbox?: ConsentCheckbox;
+  valuation?: SignedValuation;
+  termsUrl?: string;
+};
+
+const FLOW_LABEL: Record<SigningFlow, string> = {
+  single: 'One signature: tick box and typed name (move within New York)',
+  initials: 'Initials on each section and typed name (interstate move)',
 };
 
 const esc = (t: string | null | undefined) => (t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -213,10 +268,14 @@ export function certificateHtml(c: SignatureCertificate): string {
 ${row('Signed by', c.signerName)}
 ${row('Signed at (UTC)', c.signedAt)}
 ${row('Estimate', `${c.estimateNumber} version ${c.estimateVersion}`)}
+${c.signingFlow ? row('How it was signed', FLOW_LABEL[c.signingFlow]) : ''}
+${c.valuation ? row('Valuation agreed to', `${c.valuation.text} (text fingerprint ${c.valuation.textSha256})`) : ''}
+${c.consentCheckbox ? row('Tick box', `"${c.consentCheckbox.label}": ${c.consentCheckbox.checked ? 'ticked' : 'not ticked'}`) : ''}
+${c.termsUrl ? row('Terms & Conditions link', c.termsUrl) : ''}
 ${row('Terms & Conditions', c.termsVersion)}
 ${c.termsPdfSha256 ? row('T&C PDF fingerprint (SHA-256)', c.termsPdfSha256) : ''}
 ${row('Consent to sign electronically', `${c.consent.version}, given ${c.consent.at}`)}
-${c.clauses.map((x) => row(`Initialed: ${x.title}`, `${x.initials} at ${x.at} (text fingerprint ${x.textSha256})`)).join('\n')}
+${c.clauses.map((x) => (x.initials !== undefined ? row(`Initialed: ${x.title}`, `${x.initials} at ${x.at} (text fingerprint ${x.textSha256})`) : row(`Shown: ${x.title}`, `at ${x.at} (text fingerprint ${x.textSha256})`))).join('\n')}
 ${row('Statement signed', c.intent)}
 ${row('IP address', c.ip ?? 'not recorded')}
 ${row('Browser', c.userAgent ?? 'not recorded')}
@@ -257,6 +316,11 @@ export function verifyRecord(record: typeof hhmcSignatureRecords.$inferSelect): 
     userAgent: record.userAgent,
     signedAt: record.signedAt.toISOString(),
     previousRecordSha256: record.previousRecordSha256,
+    // Added by SIGN-1: present on newer records only, so older records' fingerprints still match.
+    ...(record.signingFlow !== null ? { signingFlow: record.signingFlow } : {}),
+    ...(record.consentCheckbox !== null ? { consentCheckbox: record.consentCheckbox } : {}),
+    ...(record.valuation !== null ? { valuation: record.valuation } : {}),
+    ...(record.termsUrl !== null ? { termsUrl: record.termsUrl } : {}),
   };
   return sha256(canonical(body)) === record.recordSha256;
 }

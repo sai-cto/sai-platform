@@ -306,6 +306,12 @@ export function isTimeText(value: string): boolean {
 // ---------------------------------------------------------------- templates
 
 /** Fills {{name}} placeholders (ref §9.1 "merge fields"). Unknown names are left empty. */
+/** {{scopeOfWork}} in the estimate email: a heading, the text and a blank line, or nothing when there is none. */
+export function scopeOfWorkBlock(scope: string | null | undefined): string {
+  const text = (scope ?? '').trim();
+  return text ? `Scope of work:\n${text}\n\n` : '';
+}
+
 export function renderTemplate(text: string, values: Record<string, string>): string {
   return text.replace(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g, (_, key: string) => values[key] ?? '');
 }

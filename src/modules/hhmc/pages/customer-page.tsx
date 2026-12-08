@@ -2,7 +2,8 @@
  * The customer's pages, opened from an emailed link (src/core/links), no account needed.
  *
  * Estimate link: ONE page. The estimate (move details, lines, totals), the full Terms &
- * Conditions, then the e-sign part (consent, initials on each required clause, typed name) and
+ * Conditions, then the e-sign part (NY moves: one tick box and the typed name; interstate: consent,
+ * initials on each required clause, typed name) and
  * the card, with one "Sign and pay deposit" button (pages/sign-and-pay.tsx). After that: the
  * confirmation, the receipt and the signed copy to download.
  * Invoice link: the invoice, then pay with a new card or the card on file.
@@ -16,10 +17,10 @@ import { Card } from '@/ui/layout';
 import { HHMC_LOGO_JPEG_BASE64, HHMC_LOGO_SIZE } from '../services/email/logo';
 import { SERVICE_TYPE_LABELS, TERMS_LABELS } from '../rules';
 import type { hhmcEstimates } from '../schema';
-import { brandOf, loadSettings, type Brand } from '../settings';
+import { brandOf, loadSettings, termsUrlOf, type Brand } from '../settings';
 import { PURPOSE } from '../services/common';
 import { cardFormConfig, cardMode, receiptByLink, savedCardForLink, type ReceiptLine } from '../services/card-payments';
-import { clausesFor, ESIGN_CONSENT_TEXT, SIGNATURE_INTENT } from '../services/esign';
+import { clausesFor, consentLabelFor, ESIGN_CONSENT_TEXT, SIGNATURE_INTENT, signingFlowFor } from '../services/esign';
 import type { SignPart } from './sign-and-pay';
 import { bookingOutcomeByLink, depositDueByCard, openEstimateByLink, SIGNED_COPY_LINK_NAME, type BookingOutcome } from '../services/estimates';
 import { balanceOf, cardBalanceOf, openInvoiceByLink } from '../services/invoices';
@@ -155,12 +156,17 @@ async function EstimateReview({ ctx, basePath, searchParams, linkToken }: Portal
   const anet = !paid && !expired && !preview ? await cardFormConfig(ctx) : null;
   // The same clauses (and words) the server fingerprints when the customer signs.
   const termsVersion = termsPdf?.version ?? NO_TERMS_PDF;
+  // NY moves sign once; interstate moves keep the initials (SIGN-1).
+  const flow = signingFlowFor(s.serviceType);
   const sign: SignPart | null = signed
     ? null
     : {
+        flow,
         consentText: ESIGN_CONSENT_TEXT,
+        consentLabel: consentLabelFor(flow),
+        termsUrl: termsUrlOf(settings),
         intent: SIGNATURE_INTENT,
-        clauses: clausesFor(s, termsVersion, Boolean(termsPdf)),
+        clauses: clausesFor(s, termsVersion, Boolean(termsPdf), flow),
       };
   return (
     <Shell business={business} brand={brand} title={s.title}>
@@ -259,7 +265,7 @@ async function EstimateReview({ ctx, basePath, searchParams, linkToken }: Portal
           {signed ? null : (
             <div id="sign" className="scroll-mt-4">
               <StepCard step={1} title="Please sign" brandColor={brand.color}>
-                <p className="mb-4 text-xl">Read the estimate and the terms above. Tick the box, put your initials in each box, type your full name, then press <strong>SIGN</strong>.</p>
+                <p className="mb-4 text-xl">{flow === 'single' ? 'Read the estimate and the terms above. Tick the box, type your full name, then press ' : 'Read the estimate and the terms above. Tick the box, put your initials in each box, type your full name, then press '}<strong>SIGN</strong>.</p>
                 <SignAndPay key="sign" token={tokenOf({ linkToken, basePath })} mode={mode} anet={null} sign={sign} kind="deposit" debitTotalCents={deposit.depositCents} creditTotalCents={deposit.totalDueCents} feeLabel={null} billing={billingOf(s)} savedCard={null} brandColor={brand.color} preview={preview} />
               </StepCard>
             </div>

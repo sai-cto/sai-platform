@@ -8,6 +8,9 @@ import { loadModuleSettings } from '@/core/modules/config';
 import type { SettingField } from '@/core/modules/contract';
 import type { BusinessContext } from '@/core/tenancy/context';
 
+/** Where the moving contract (Terms & Conditions) lives until a manager changes it in Settings. */
+export const DEFAULT_TERMS_URL = 'https://hiredhandsmoving.com/moving-contract';
+
 export const settingsSchema = z.object({
   depositPercent: z.number().min(0).max(100),
   serviceTaxPercent: z.number().min(0).max(100),
@@ -34,6 +37,8 @@ export const settingsSchema = z.object({
   companyPhone: z.string().max(40),
   companyEmail: z.string().max(200),
   companyWebsite: z.string().max(200),
+  // The moving contract (Terms & Conditions) customers agree to when they sign (SIGN-1)
+  termsUrl: z.string().max(500).url('Use a full address like https://hiredhandsmoving.com/moving-contract').refine((v) => v.startsWith('https://'), 'Use an https:// address.'),
 });
 
 export type HhmcSettings = z.infer<typeof settingsSchema>;
@@ -72,6 +77,8 @@ export const settingsDefaults: HhmcSettings = {
   companyPhone: '',
   companyEmail: '',
   companyWebsite: '',
+  // The site's /pages/t-c is the website's terms of use; the moving contract is /moving-contract (SIGN-1).
+  termsUrl: DEFAULT_TERMS_URL,
 };
 
 // prettier-ignore
@@ -98,7 +105,14 @@ export const settingsFields: SettingField[] = [
   { key: 'companyPhone', label: 'Company phone', type: 'text' },
   { key: 'companyEmail', label: 'Company email', type: 'text' },
   { key: 'companyWebsite', label: 'Company website', type: 'text' },
+  { key: 'termsUrl', label: 'Terms & Conditions link', type: 'text', help: 'The web address of the moving contract. Customers open it from the signing page, the estimate email and the estimate PDF, and it is recorded with each signature.' },
 ];
+
+/** The Terms & Conditions link in effect: the setting when it is a valid https address, otherwise the default. */
+export function termsUrlOf(settings: Pick<HhmcSettings, 'termsUrl'>): string {
+  const url = settings.termsUrl?.trim() ?? '';
+  return /^https:\/\/[^\s"'<>]+$/.test(url) ? url : DEFAULT_TERMS_URL;
+}
 
 export function loadSettings(ctx: BusinessContext): Promise<HhmcSettings> {
   return loadModuleSettings<HhmcSettings>(ctx);
