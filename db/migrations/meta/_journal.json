@@ -267,6 +267,13 @@
       "when": 1796768233122,
       "tag": "0037_templates_terms_url",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796769425347,
+      "tag": "0038_templates_scope_of_work",
+      "breakpoints": true
     }
   ]
 }

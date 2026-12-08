@@ -18,8 +18,11 @@ HHMC's manager asked for one signature that covers all the terms, because many c
 *Moves within New York (Local and Intrastate): one signature.*
 
 1. Read the estimate (move details, line items, prices, deposit) and the Terms & Conditions.
-2. Read the Valuation text (Basic Coverage) and the Consumer information links. There is nothing to
-   initial. The "About signing electronically" disclosure is still there to open.
+2. Read the Consumer information links. There is nothing to initial. The "About signing
+   electronically" disclosure is still there to open. Since Dec 2026 (Joe's feedback) the valuation
+   (Basic Coverage) is no longer repeated in the signing box: its wording is unchanged in the estimate
+   paperwork (the estimate PDF and printed estimate, and the signed copy) and in the moving contract,
+   and the signature record still stores it ("Valuation agreed to").
 3. Tick **one** box: "I have read and agree to the Terms & Conditions and agree to sign
    electronically." The words "Terms & Conditions" link to the moving contract and open in a new
    tab. The link is a setting (Settings › "Terms & Conditions link", default
@@ -49,7 +52,7 @@ fingerprint of the record itself linked to the previous record. We also store a 
 | E-sign disclosure ("About signing electronically") | Shown | Shown | E-SIGN §7001(c): the consumer gets the disclosures before consenting (R3, R4). |
 | One tick box: agree to T&C and to sign electronically | Yes | — | E-SIGN §7001(c) consent, and ESRA §302 intent to be bound by the T&C. One box replaces the separate consent box and the T&C initials. |
 | Consent box (sign electronically) | — | Yes | Unchanged. Proof of consent is part of the record (49 CFR §390.32(d), R6). |
-| Valuation shown | Yes, no initials | Yes, initialed | NY: Transportation Law §199 / 17 NYCRR 829.2 need the released value to be declared or agreed to *in writing*; we believe the signature on the estimate that contains the valuation text meets this. **Lawyer to confirm.** Interstate: 49 U.S.C. §14706(f) needs initials *and* signature for a released-value waiver, so the initials stay. |
+| Valuation | In the estimate paperwork only (PDF, signed copy), not in the signing box; no initials | Shown in the signing step (step 1, not the payment step), initialed | NY: Transportation Law §199 / 17 NYCRR 829.2 need the released value to be declared or agreed to *in writing*; we believe the signature on the estimate whose paperwork contains the valuation text meets this, but since Dec 2026 the customer is not shown it on the signing page itself. **Lawyer to confirm** (see 7.3). Interstate: 49 U.S.C. §14706(f) needs initials *and* signature for a released-value waiver, so the initials stay. |
 | T&C initials | — | Yes | Interstate unchanged. NY: covered by the tick box. |
 | Consumer information links | Shown, no initials | Initialed | NY: 814.1(e) delivery is by the link on the page; the initialed receipt was removed at the manager's request. **Lawyer to confirm** (see 7.5). Interstate: §375.213(f) needs a signed receipt when booklets are sent by link, so the initials stay. |
 | Typed full name under the intent statement | Yes | Yes | ESRA §302 / E-SIGN §7006: a symbol adopted with intent to sign (R1). |
@@ -59,7 +62,10 @@ box, type your full name, then press SIGN.", "Still needed: tick the box.", the 
 "Terms & Conditions link", "Read them online:" in the estimate email, "Our Terms & Conditions:"
 in the signed-copy, reminder and booking emails (migration 0037 adds the link to those templates), "Full Terms & Conditions:"
 in the estimate PDF, and the signature-record rows "How it was signed", "Valuation agreed to",
-"Tick box", "Terms & Conditions link" and "Shown: <section>".
+"Tick box", "Terms & Conditions link" and "Shown: <section>". Dec 2026 (Joe's feedback): "Scope of
+work (optional)" with its help text and "Save scope of work" on the work request, and "Scope of
+work:" in the estimate email (migration 0038 adds `{{scopeOfWork}}` to that template). None of these
+is legal text.
 
 **Where the copy is.** The customer clicks "Download your signed copy" on the same link.
 The copy is not emailed unless "automatic customer emails" is turned on (it is off by default).
@@ -193,7 +199,7 @@ flow and we need to know whether it applies.
 | R16 | Physical-survey waiver signed before loading (interstate) | §375.401(a) | Not in this flow. | Lawyer to confirm |
 | R17 | Keep estimate and order for service at least 1 year (federal); NY period unknown | Part 379 App. A; 17 NYCRR 814.3(a) | Live records cannot be deleted (trigger). No deletion schedule exists, so records are kept indefinitely. See section 5. | Partly met |
 | R18 | NY: give NYSDOT "Summary of Information" (electronically allowed in some cases); note on bill of lading | [17 NYCRR 814.1(e)](https://www.dot.ny.gov/divisions/operating/osss/repository/17%20NYCRR%20Part%20814.pdf) | Booklet link in the "Consumer information" section, shown with a timestamp and text fingerprint. Since SIGN-1, NY moves no longer initial it. No notation on the bill of lading (not built). | Lawyer to confirm |
-| R19 | NY: full disclosure of rates, charges, payment method and liability limits at booking | 814.2(e) | Estimate shows lines, rates, totals, deposit and card fee; valuation and T&C text shown in full. Whether every listed charge type is covered depends on HHMC's templates. | Lawyer to confirm |
+| R19 | NY: full disclosure of rates, charges, payment method and liability limits at booking | 814.2(e) | Estimate shows lines, rates, totals and deposit; T&C text shown in full; valuation text in full in the estimate PDF and signed copy (since Dec 2026 not repeated on the NY signing page). Whether every listed charge type is covered depends on HHMC's templates. | Lawyer to confirm |
 | R20 | NY: estimate/order for service signed by shipper **and carrier**; dated copy; required contents | 814.3(a), (e) | Customer signature and dated copy are built. **No carrier countersignature.** No check that all 814.3(e) fields are filled before sending. | Partly met |
 | R21 | NY: bold "tariff in effect ... shall govern the final charges" on non-sample estimates | [TRA §196](https://www.nysenate.gov/legislation/laws/TRA/196)(10) | Not found in the estimate template. Could be added to HHMC's T&C or estimate text. | Lawyer to confirm |
 | R22 | NY: bill of lading issued at pickup; shipper initials start and finish times | 814.4 | Day-of document; not part of this flow. | Lawyer to confirm |
@@ -214,7 +220,7 @@ not the exact on-screen sentence. We recommend making both use `clausesFor`.
 **What is stored** (table `hhmc_signature_records`, written by `recordSignature`):
 
 - Consent: text, version (`esign-consent-v1-2026-12`) and time.
-- For each clause shown (interstate: valuation, terms, booklets; NY: valuation, booklets): title,
+- For each clause shown (interstate: valuation, terms, booklets; NY: booklets, or valuation and booklets for NY records signed before the Dec 2026 change): title,
   time, SHA-256 of the clause text, and the initials on an interstate move.
 - Since SIGN-1: `signing_flow` (`single` or `initials`), `consent_checkbox` (the tick box words and
   that it was ticked), `valuation` (the valuation text agreed to and its SHA-256) and `terms_url`
@@ -291,9 +297,10 @@ the real processing cost.
    panel and the "ability to access" check is a single checkbox, not a test file.
 3. **One signature for NY moves.** Is one tick box (T&C and e-sign consent) plus a typed full name
    a valid signature under ESRA §302 and §304, and does it meet the "in writing" requirement for the
-   released valuation (Transportation Law §199 / 17 NYCRR 829.2) without separate initials? Why: we
-   removed the initials on NY moves at the manager's request (SIGN-1); we have no drawn signature and
-   no identity check beyond the emailed link.
+   released valuation (Transportation Law §199 / 17 NYCRR 829.2) without separate initials, and with
+   the valuation in the estimate PDF and signed copy but no longer on the signing page? Why: we
+   removed the initials on NY moves at the manager's request (SIGN-1), and then the valuation card on
+   the signing page (Dec 2026); we have no drawn signature and no identity check beyond the emailed link.
 4. **E-SIGN for intrastate moves.** Should we apply §7001(c) to all NY moves? Why: NY has not
    enacted UETA and the §7002 preemption question is open.
 5. **Electronic booklet delivery.** Does NYSDOT accept delivery of the "Summary of Information"

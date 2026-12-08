@@ -23,7 +23,7 @@ import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { estimateEntity } from '../entities';
 import { CORE, P } from '../permissions';
-import { canSignEstimate, canVoidEstimate, isLiveEstimate, localDate, renderTemplate } from '../rules';
+import { canSignEstimate, canVoidEstimate, isLiveEstimate, localDate, renderTemplate, scopeOfWorkBlock } from '../rules';
 import { hhmcEstimates, hhmcInvoices, type EstimateSnapshot } from '../schema';
 import { brandOf, loadSettings, termsUrlOf } from '../settings';
 import { cancelQueued, enqueue } from './automations';
@@ -266,6 +266,7 @@ async function emailEstimate(
     estimateTotal: money(baseTotalCents(estimate)),
     link: await estimateLink(s, estimate),
     termsUrl: termsUrlOf(await loadSettings(s.ctx)),
+    scopeOfWork: scopeOfWorkBlock(estimate.snapshot.scopeOfWork),
   });
   return sendHhmcNotification(s, {
     recipient: customer.email,

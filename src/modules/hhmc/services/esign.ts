@@ -78,15 +78,16 @@ const sha256 = (data: string | Uint8Array): string => crypto.createHash('sha256'
 
 /**
  * The clauses shown with the signature, each with the exact words the page shows (the page renders
- * these, so what is fingerprinted is what was on screen). Interstate: each is initialed. NY: the
- * valuation and consumer information are shown without initials, and the Terms & Conditions are
- * agreed to by the one tick box instead of a clause. The full Terms & Conditions text is part of
- * the estimate snapshot, which the document fingerprint covers.
+ * these, so what is fingerprinted is what was on screen). Interstate: each is initialed, the
+ * valuation first. NY: only the consumer information is shown, without initials; the valuation stays
+ * in the signed paperwork (the estimate snapshot, its PDF and the signed copy) and is recorded with
+ * the signature, and the Terms & Conditions are agreed to by the one tick box (Joe, Dec 2026). The
+ * full Terms & Conditions text is part of the estimate snapshot, which the document fingerprint covers.
  */
 export function clausesFor(snapshot: EstimateSnapshot, termsVersion: string, hasTermsPdf: boolean, flow: SigningFlow = 'initials'): ClauseDef[] {
   const valuation: ClauseDef = { key: 'valuation', title: VALUATION_TITLE, text: snapshot.valuation };
   const booklets: ClauseDef = { key: 'booklets', title: 'Consumer information', text: 'I have received the consumer information for my move by these links:', links: BOOKLETS.map((b) => ({ label: b.label, url: b.url })) };
-  if (flow === 'single') return [valuation, booklets];
+  if (flow === 'single') return [booklets];
   return [
     valuation,
     { key: 'terms', title: `${snapshot.termsTitle} (version: ${termsVersion})`, text: `I have read and agree to the ${snapshot.termsTitle} shown above${hasTermsPdf ? ', including the full Terms & Conditions PDF' : ''}.` },

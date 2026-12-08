@@ -420,8 +420,8 @@ describe('E-sign record', () => {
     const { estimate } = await signedJob(ctx);
     const [record] = await one(ctx, (s) => s.db.select().from(hhmcSignatureRecords).where(and(s.where(hhmcSignatureRecords), eq(hhmcSignatureRecords.estimateId, estimate.id))));
     expect(record).toMatchObject({ signerName: 'Parity Tester', estimateNumber: estimate.estimateNumber, estimateVersion: estimate.version });
-    // A NY (local) move signs once (SIGN-1): the valuation and booklets were shown, nothing initialed.
-    expect(record.clauses.map((c) => c.key).sort()).toEqual(['booklets', 'valuation']);
+    // A NY (local) move signs once (SIGN-1): only the booklets were shown, nothing initialed; the valuation is recorded from the estimate.
+    expect(record.clauses.map((c) => c.key)).toEqual(['booklets']);
     expect(record.clauses.every((c) => c.initials === undefined && /^[0-9a-f]{64}$/.test(c.textSha256))).toBe(true);
     expect(record.signingFlow).toBe('single');
     expect(record.consentCheckbox).toEqual({ label: 'I have read and agree to the Terms & Conditions and agree to sign electronically.', checked: true });

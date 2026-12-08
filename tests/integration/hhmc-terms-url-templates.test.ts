@@ -68,3 +68,37 @@ describe('Terms & Conditions link in the estimate emails (migration 0037)', () =
     expect(await bodies()).toEqual(once);
   });
 });
+
+const SCOPE_MIGRATION = fs.readFileSync(path.join(__dirname, '../../db/migrations/0038_templates_scope_of_work.sql'), 'utf8');
+
+describe('scope of work in the estimate email (migration 0038)', () => {
+  let original = '';
+  const estimateBody = () => asOwner(async (sql) => (await sql<{ body: string }[]>`select body from hhmc_templates where environment = 'sandbox' and archived_at is null and key = 'estimate_email'`)[0].body);
+  const setBody = (body: string) => asOwner(async (sql) => { await sql`update hhmc_templates set body = ${body} where environment = 'sandbox' and key = 'estimate_email' and archived_at is null`; });
+  const run = () => asOwner(async (sql) => {
+    for (const statement of SCOPE_MIGRATION.split('--> statement-breakpoint')) await sql.unsafe(statement);
+  });
+
+  beforeAll(async () => { original = await estimateBody(); });
+  afterAll(async () => { await setBody(original); });
+
+  it('goes at the start of the paragraph with the Terms & Conditions link, once', async () => {
+    await setBody('Hi {{firstName}},\n\nSign here:\n{{link}}\n\nOur Terms & Conditions are attached too. Read them online: {{termsUrl}}\n\nBest,\nJoe');
+    await run();
+    await run();
+    expect(await estimateBody()).toBe('Hi {{firstName}},\n\nSign here:\n{{link}}\n\n{{scopeOfWork}}Our Terms & Conditions are attached too. Read them online: {{termsUrl}}\n\nBest,\nJoe');
+  });
+
+  it('otherwise follows the paragraph with the signing link', async () => {
+    await setBody('Hi {{firstName}},\n\nSign here: {{link}}\n\nThanks,\nJoe');
+    await run();
+    expect(await estimateBody()).toBe('Hi {{firstName}},\n\nSign here: {{link}}\n\n{{scopeOfWork}}Thanks,\nJoe');
+  });
+
+  it('leaves a template that already shows the scope of work alone', async () => {
+    const body = 'Hi,\n\n{{scopeOfWork}}\n\n{{link}}\n\nTerms: {{termsUrl}}';
+    await setBody(body);
+    await run();
+    expect(await estimateBody()).toBe(body);
+  });
+});

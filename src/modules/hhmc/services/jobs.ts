@@ -401,6 +401,23 @@ export async function updateJob(ctx: BusinessContext, jobId: string, raw: unknow
 }
 
 /** The longest crew instructions kept (a long text message is well under this). */
+export const SCOPE_OF_WORK_MAX = 8000;
+
+/**
+ * The scope of work box under the quote (Joe, Dec 2026): boxes, furniture, entrances. It is the
+ * draft for the next estimate; "Make estimate" freezes a copy into that estimate, so every estimate
+ * keeps its own. Empty clears it.
+ */
+export async function saveScopeOfWork(ctx: BusinessContext, jobId: string, raw: string) {
+  const body = raw.replace(/\r\n/g, '\n').trim();
+  if (body.length > SCOPE_OF_WORK_MAX) throw new ValidationError(`Keep the scope of work under ${SCOPE_OF_WORK_MAX} characters.`);
+  return withScope(ctx, P.jobsWrite, async (s) => {
+    const job = await loadJob(s, jobId);
+    if (job.stage === 'closed' || job.stage === 'cancelled') throw new ValidationError(`A ${STAGE_LABELS[job.stage].toLowerCase()} job cannot be changed.`);
+    return updateRecord(s, jobEntity, jobId, { scopeOfWork: body || null });
+  });
+}
+
 export const CREW_INSTRUCTIONS_MAX = 8000;
 
 /** Saves the manager's crew instructions for this job; empty clears them (the draft is made again). */

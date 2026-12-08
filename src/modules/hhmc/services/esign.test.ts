@@ -26,9 +26,9 @@ describe('which signing flow a move gets', () => {
 describe('NY moves: one tick box and one typed name', () => {
   const clauses = clausesFor(snapshot, 'v1', false, 'single');
 
-  it('shows the valuation and the consumer information, with nothing to initial', () => {
-    expect(clauses.map((c) => c.key)).toEqual(['valuation', 'booklets']);
-    expect(clauses[0].text).toBe(snapshot.valuation);
+  it('shows only the consumer information, with nothing to initial: no valuation card on the page', () => {
+    expect(clauses.map((c) => c.key)).toEqual(['booklets']);
+    expect(clauses.some((c) => c.text.includes('per pound'))).toBe(false);
   });
 
   it('signs with the box ticked and a full name, and needs no initials', () => {

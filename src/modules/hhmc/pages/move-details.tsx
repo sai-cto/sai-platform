@@ -40,6 +40,7 @@ export function MoveDetails({
   localMaxMiles,
   extra,
   showCustomer = true,
+  showScope = true,
 }: {
   job: Job;
   customer: Customer | null;
@@ -53,6 +54,8 @@ export function MoveDetails({
   extra?: ReactNode;
   /** The work request page shows the customer in its own section (managers' feedback round 2). */
   showCustomer?: boolean;
+  /** The work request page has its own Scope of work box under the quote (Joe, Dec 2026). */
+  showScope?: boolean;
 }) {
   const decision = decideServiceType({
     stops: routeStops(job),
@@ -129,10 +132,10 @@ export function MoveDetails({
         {job.cancelledReason ? <Fact label="Cancelled because">{job.cancelledReason}</Fact> : null}
         {extra}
       </dl>
-      {job.customerComments || job.scopeOfWork || job.internalNotes ? (
+      {job.customerComments || (showScope && job.scopeOfWork) || job.internalNotes ? (
         <dl className="grid gap-x-6 gap-y-3 px-4 pb-4 md:grid-cols-3">
           {job.customerComments ? <Fact label="Customer comments">{job.customerComments}</Fact> : null}
-          {job.scopeOfWork ? <Fact label="Scope of work">{job.scopeOfWork}</Fact> : null}
+          {showScope && job.scopeOfWork ? <Fact label="Scope of work">{job.scopeOfWork}</Fact> : null}
           {job.internalNotes ? <Fact label="Internal notes">{job.internalNotes}</Fact> : null}
         </dl>
       ) : null}
