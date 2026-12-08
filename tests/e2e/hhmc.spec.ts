@@ -87,7 +87,8 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(customer.getByTestId('terms-link')).toHaveAttribute('target', '_blank');
   await expect(customer.getByTestId('terms-link')).toHaveAttribute('href', /^https:\/\//);
   await customer.getByTestId('signature-name').fill(`Robin Browser${tag}`);
-  await signAndPay.click();
+  // Without the tick the button stays aria-disabled and says what is missing.
+  await expect(signAndPay).toHaveAttribute('aria-disabled', 'true');
   await expect(customer.getByTestId('still-needed')).toContainText('tick the box');
   await customer.getByTestId('esign-consent').check();
   await signAndPay.click();
