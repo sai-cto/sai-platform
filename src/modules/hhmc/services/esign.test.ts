@@ -89,13 +89,13 @@ describe('the signature block on the signed copy', () => {
       signingFlow: 'single',
       consentCheckbox: { label: SINGLE_CONSENT_LABEL, checked: true },
       valuation: { title: 'Valuation (liability for loss or damage)', text: snapshot.valuation, textSha256: 'd'.repeat(64) },
-      termsUrl: 'https://hiredhandsmoving.com/moving-contract',
+      termsUrl: 'https://hiredhandsmoving.com/pages/t-c',
     });
     expect(html).toContain('How it was signed');
     expect(html).toContain('Valuation agreed to');
     expect(html).toContain('$0.60 per pound per article');
     expect(html).toContain('ticked');
-    expect(html).toContain('https://hiredhandsmoving.com/moving-contract');
+    expect(html).toContain('https://hiredhandsmoving.com/pages/t-c');
     expect(html).toContain('Shown: Valuation');
     expect(html).toContain('203.0.113.7');
   });

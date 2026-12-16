@@ -24,9 +24,10 @@ HHMC's manager asked for one signature that covers all the terms, because many c
    paperwork (the estimate PDF and printed estimate, and the signed copy) and in the moving contract,
    and the signature record still stores it ("Valuation agreed to").
 3. Tick **one** box: "I have read and agree to the Terms & Conditions and agree to sign
-   electronically." The words "Terms & Conditions" link to the moving contract and open in a new
+   electronically." The words "Terms & Conditions" link to HHMC's Terms & Conditions page and open in a new
    tab. The link is a setting (Settings › "Terms & Conditions link", default
-   `https://hiredhandsmoving.com/moving-contract`).
+   `https://hiredhandsmoving.com/pages/t-c` since Dec 16, 2026; from Dec 8 to then the default was
+   `/moving-contract`, which is a 404 on that domain).
 4. Read the statement that typing their name is their signature, type their full name, and press
    **Sign**.
 5. Pay the 20% deposit in a second step (unchanged).
@@ -323,10 +324,12 @@ the real processing cost.
     did not find it in our template.
 13. **Deposit.** Is a 20% deposit taken at signing allowed, and must it be in the tariff? Why:
     814.2(d) bars prepayment-based rates, and neither Part 814 nor Part 375 sets deposit rules.
-14. **Terms & Conditions link.** Is the moving contract page (`/moving-contract`, which links the
-    contract PDF) the right document for the NY tick box? Why: the old Shopify address `/pages/t-c`
-    now shows the *website's* terms of use, not the moving contract, so the setting defaults to
-    `/moving-contract`. The T&C text frozen in the estimate is still what the document fingerprint covers.
+14. **Terms & Conditions link.** Is `/pages/t-c` the right document for the NY tick box? Why: the CTO
+    named it as HHMC's Terms & Conditions (Dec 16, 2026), but its text covers use of the *website* and
+    does not mention valuation, claims or payment. The moving contract page (`/moving-contract`) is only
+    on the rebuilt website, so it was a 404 on the domain while it was the default (Dec 8 to the release of
+    this change): does that affect estimates signed in between? The T&C text frozen in the estimate is
+    still what the document fingerprint covers.
 15. **Interstate moves.** Does HHMC do interstate moves? Why: if yes, Part 375 adds a carrier
     signature, the STB notice, a 3-day bill-of-lading rule and pre-BOL disclosures we do not have.
 

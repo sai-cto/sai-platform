@@ -1,7 +1,7 @@
 /**
  * THE JOB PAGE: everything about one move on one page (prompt "Job page"; ref §10 "one Job
  * page"). Summary, addresses, the quote with live totals, estimates, booking, job days,
- * invoices, payments, notes and calls, emails and activity.
+ * invoices, payments, notes and calls, and emails. (The history is on the Activity log tab.)
  */
 import Link from 'next/link';
 import type { PortalPageProps } from '@/core/modules/contract';
@@ -46,7 +46,7 @@ import { INVOICE_TERMS } from '../schema';
 import { depositDueByCard } from '../services/estimates';
 import { balanceOf } from '../services/invoices';
 import { baseTotalCents } from '../services/pricing';
-import { jobActivity, jobPage } from '../services/views';
+import { jobPage } from '../services/views';
 import { CopyLinkButton } from './copy-link';
 import { PhonePreviewButton } from './phone-preview';
 import { AttemptKey } from './attempt-key';
@@ -98,7 +98,6 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   const { job, customer, quote, estimates, liveEstimate, days, booked, invoices, notes, queue, emailLog, source } = data;
   const liveQueue = queue.filter((q) => q.status !== 'cancelled');
   const depositPaid = data.depositPaid;
-  const activity = await jobActivity(ctx, job.id, [...estimates.map((e) => e.id), ...(invoices ?? []).map((i) => i.id)]);
   const slug = ctx.business.slug;
   const mode = ctx.environment;
   const tz = ctx.business.timeZone;
@@ -118,6 +117,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
   // Confirmed = the 20% deposit is paid (managers' feedback round 1): bookJob refuses otherwise.
   const depositOk = signed !== null && depositCovered(depositPaid, signed.depositCents);
   const settings = await loadSettings(ctx);
+  const bookedEmailText = settings.automaticCustomerEmails ? 'It also emails "You\'re booked".' : 'No email is sent: press Preview booking email next.';
   const stops = routeStops(job);
   const mapLink = directionsLink(stops);
   const embed = embedMapUrl(stops);
@@ -201,7 +201,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                 action={bookJobAction.bind(null, slug, mode, job.id)}
                 variant="primary"
                 confirmTitle="Confirm this move?"
-                confirmBody={`The deposit is paid. Check the date with the customer first. Puts ${days.length} job day${days.length === 1 ? '' : 's'} on the calendar as the official work order and emails "You're booked". The balance stays due.`}
+                confirmBody={`The deposit is paid. Check the date with the customer first. Puts ${days.length} job day${days.length === 1 ? '' : 's'} on the calendar as the official work order. ${bookedEmailText} The balance stays due.`}
                 confirmLabel="Confirm"
               >
                 Confirm move
@@ -211,7 +211,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               <DialogButton label="Confirm move (no deposit)" title="Confirm this move without the deposit?" testId="book-no-deposit">
                 <ActionForm action={bookWithoutDepositAction.bind(null, slug, mode, job.id)} submitLabel="Confirm move">
                   <p className="text-sm text-zinc-700">
-                    {`The deposit (${formatMoney(signed.depositCents)}) is not paid${depositPaid > 0 ? ` (received ${formatMoney(depositPaid)})` : ''}. Confirming puts ${days.length} job day${days.length === 1 ? '' : 's'} on the calendar and emails "You're booked". The whole amount stays due. The reason is kept in the notes.`}
+                    {`The deposit (${formatMoney(signed.depositCents)}) is not paid${depositPaid > 0 ? ` (received ${formatMoney(depositPaid)})` : ''}. Confirming puts ${days.length} job day${days.length === 1 ? '' : 's'} on the calendar. ${bookedEmailText} The whole amount stays due. The reason is kept in the notes.`}
                   </p>
                   <Field label="Reason (required)" htmlFor="bnd-reason">
                     <input id="bnd-reason" name="noDepositReason" required minLength={5} maxLength={300} className={inputClass} placeholder="e.g. Pays by check on the day; regular customer" />
@@ -360,7 +360,8 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             ) : null}
             <LeadNotes lead={data.lead} job={job} />
             {notes.length ? (
-              <ul className="mt-4 space-y-2 text-sm">
+              // Long histories scroll here, so the quote stays right under the map.
+              <ul className="mt-4 max-h-72 space-y-2 overflow-y-auto text-sm" tabIndex={0} aria-label="Past calls and notes">
                 {notes.map((n) => (
                   <li key={n.id} className="border-b border-zinc-100 pb-2">
                     <span className="font-medium">{n.kind === 'call' ? CALL_OUTCOME_LABELS[n.callOutcome ?? 'spoke'] : 'Note'}</span>
@@ -379,49 +380,10 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
             </Card>
             </div>
           ) : null}
-
-          <Card title="Emails">
-            <p className="mb-2 text-xs text-zinc-500">{settings.automaticCustomerEmails ? 'Automatic customer emails are ON (Settings).' : 'Automatic customer emails are off: customers are emailed only when a manager presses Send.'}</p>
-            {/* Automatic emails are off by default: then the list (old, cancelled test entries) is hidden. */}
-            {settings.automaticCustomerEmails ? (
-              <>
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Automatic emails</h3>
-                {liveQueue.length === 0 ? (
-                  <p className="text-sm text-zinc-500">No automatic emails.</p>
-                ) : (
-                  <ul className="space-y-1 text-sm">
-                    {liveQueue.map((q) => (
-                      <li key={q.id}>
-                        {q.ruleName}
-                        <span className="block text-xs text-zinc-500">{q.status === 'queued' ? `Due ${formatDateTime(q.dueAt)}` : q.status === 'sent' ? `Sent ${formatDateTime(q.sentAt)}` : `${q.status}: ${q.cancelledReason ?? ''}`}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            ) : null}
-            {settings.automaticCustomerEmails ? <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-zinc-500">Emails sent</h3> : null}
-            <JobEmailList ctx={ctx} basePath={basePath} jobId={job.id} logged={emailLog} />
-          </Card>
-
-          {activity ? (
-            <Card title="Activity">
-              {activity.length === 0 ? <p className="text-sm text-zinc-500">Nothing logged yet. (Demo data is loaded without log entries.)</p> : null}
-              <ul className="space-y-2 text-sm">
-                {activity.map((a) => (
-                  <li key={a.id}>
-                    {a.summary}
-                    <span className="block text-xs text-zinc-500">{`${a.actorName} · ${formatDateTime(a.occurredAt)}`}</span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          ) : null}
-          <SourceRecords records={source} />
         </div>
       </div>
 
-      {/* The quote and everything after it use the full width (managers, Dec 2026): no empty right column. */}
+      {/* The quote sits right under the map and, like everything after it, uses the full width (managers, Dec 2026). */}
       <div className="mt-5 min-w-0 space-y-5" data-testid="job-main-full">
           <div id="quote" className="scroll-mt-24" />
           <Card
@@ -542,7 +504,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               <span id="reschedule" />
               <Disclosure summary="Move every day to a new date" startOpen>
                 <ActionForm action={rescheduleJobAction.bind(null, slug, mode, job.id)} submitLabel="Reschedule">
-                  <p className="text-sm text-zinc-600">{`Every day moves by the same number of days (now ${days.map((d) => formatDay(d.dayDate)).join(', ')}). Trucks are checked again for the new days.`}</p>
+                  <p className="text-sm text-zinc-600">{`Every day moves by the same number of days (now ${days.map((d) => formatDay(d.dayDate)).join(', ')}). Trucks and crew are not checked: look at the Calendar first.`}</p>
                   <div className="grid gap-3 sm:grid-cols-3">
                     <Field label="New move date" htmlFor="rs-date"><input id="rs-date" name="date" type="date" required min={canBookPast ? undefined : today} defaultValue={days[0]?.dayDate ?? ''} className={inputClass} /></Field>
                     <Field label="New start time (optional)" htmlFor="rs-time"><input id="rs-time" name="startTime" type="time" className={inputClass} /></Field>
@@ -620,7 +582,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
           </Card>
 
           <div id="job-days" className="scroll-mt-24" />
-          <Card title="Job days" tone="violet" description="Each day of the move. Booking puts them on the schedule, one appointment per truck." flush>
+          <Card title="Job days" tone="violet" description="Each day of the move. Booking puts them on the calendar." flush>
             {invites.active.length ? (
               <div id="calendar-invites" className="scroll-mt-24 border-b border-zinc-100 px-4 py-3 text-sm" data-testid="calendar-invites">
                 <p>
@@ -802,6 +764,32 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               ) : null}
             </Card>
           ) : null}
+
+          <Card title="Emails">
+            <p className="mb-2 text-xs text-zinc-500">{settings.automaticCustomerEmails ? 'Automatic customer emails are ON (Settings).' : 'Automatic customer emails are off: customers are emailed only when a manager presses Send.'}</p>
+            {/* Automatic emails are off by default: then the list (old, cancelled test entries) is hidden. */}
+            {settings.automaticCustomerEmails ? (
+              <>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Automatic emails</h3>
+                {liveQueue.length === 0 ? (
+                  <p className="text-sm text-zinc-500">No automatic emails.</p>
+                ) : (
+                  <ul className="space-y-1 text-sm">
+                    {liveQueue.map((q) => (
+                      <li key={q.id}>
+                        {q.ruleName}
+                        <span className="block text-xs text-zinc-500">{q.status === 'queued' ? `Due ${formatDateTime(q.dueAt)}` : q.status === 'sent' ? `Sent ${formatDateTime(q.sentAt)}` : `${q.status}: ${q.cancelledReason ?? ''}`}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : null}
+            {settings.automaticCustomerEmails ? <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-zinc-500">Emails sent</h3> : null}
+            <JobEmailList ctx={ctx} basePath={basePath} jobId={job.id} logged={emailLog} />
+          </Card>
+
+          <SourceRecords records={source} />
 
           {canWrite && ['qualified', 'estimate_sent', 'booked'].includes(job.stage) ? (
             <Card title="Close this work request" tone="rose" flush>

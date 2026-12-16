@@ -8,8 +8,8 @@ import { loadModuleSettings } from '@/core/modules/config';
 import type { SettingField } from '@/core/modules/contract';
 import type { BusinessContext } from '@/core/tenancy/context';
 
-/** Where the moving contract (Terms & Conditions) lives until a manager changes it in Settings. */
-export const DEFAULT_TERMS_URL = 'https://hiredhandsmoving.com/moving-contract';
+/** HHMC's Terms & Conditions page (CTO, Dec 16, 2026) until a manager changes it in Settings. */
+export const DEFAULT_TERMS_URL = 'https://hiredhandsmoving.com/pages/t-c';
 
 export const settingsSchema = z.object({
   depositPercent: z.number().min(0).max(100),
@@ -37,8 +37,10 @@ export const settingsSchema = z.object({
   companyPhone: z.string().max(40),
   companyEmail: z.string().max(200),
   companyWebsite: z.string().max(200),
-  // The moving contract (Terms & Conditions) customers agree to when they sign (SIGN-1)
-  termsUrl: z.string().max(500).url('Use a full address like https://hiredhandsmoving.com/moving-contract').refine((v) => v.startsWith('https://'), 'Use an https:// address.'),
+  // The Terms & Conditions page linked where customers sign (SIGN-1)
+  termsUrl: z.string().max(500).url('Use a full address like https://hiredhandsmoving.com/pages/t-c').refine((v) => v.startsWith('https://'), 'Use an https:// address.'),
+  // Live's Today page starts fresh on this date: older leads and to-dos are not listed there (empty = list all)
+  todayStartDate: z.string().regex(/^(\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))?$/, 'Use a date like 2026-12-16, or leave it empty.'),
 });
 
 export type HhmcSettings = z.infer<typeof settingsSchema>;
@@ -77,8 +79,9 @@ export const settingsDefaults: HhmcSettings = {
   companyPhone: '',
   companyEmail: '',
   companyWebsite: '',
-  // The site's /pages/t-c is the website's terms of use; the moving contract is /moving-contract (SIGN-1).
+  // /moving-contract is only on the rebuilt website, which is not on the domain yet: it is a 404 there (TC-1).
   termsUrl: DEFAULT_TERMS_URL,
+  todayStartDate: '',
 };
 
 // prettier-ignore
@@ -105,13 +108,19 @@ export const settingsFields: SettingField[] = [
   { key: 'companyPhone', label: 'Company phone', type: 'text' },
   { key: 'companyEmail', label: 'Company email', type: 'text' },
   { key: 'companyWebsite', label: 'Company website', type: 'text' },
-  { key: 'termsUrl', label: 'Terms & Conditions link', type: 'text', help: 'The web address of the moving contract. Customers open it from the signing page, the estimate email and the estimate PDF, and it is recorded with each signature.' },
+  { key: 'termsUrl', label: 'Terms & Conditions link', type: 'text', help: 'The web address of the Terms & Conditions. Customers open it from the signing page, the estimate email and the estimate PDF, and it is recorded with each signature.' },
+  { key: 'todayStartDate', label: 'Today page starts from (date)', type: 'text', help: 'Like 2026-12-16. In Live, the Today page leaves out new leads and to-dos from before this date. Nothing is deleted: they stay under Leads and Work Requests. A paid move still to come, and a refund still being checked, always show. Empty: show everything.' },
 ];
 
 /** The Terms & Conditions link in effect: the setting when it is a valid https address, otherwise the default. */
 export function termsUrlOf(settings: Pick<HhmcSettings, 'termsUrl'>): string {
   const url = settings.termsUrl?.trim() ?? '';
   return /^https:\/\/[^\s"'<>]+$/.test(url) ? url : DEFAULT_TERMS_URL;
+}
+
+/** The date Live's Today page starts fresh on, or null to list everything (always null in test mode). */
+export function todayStartOf(ctx: Pick<BusinessContext, 'environment'>, settings: Pick<HhmcSettings, 'todayStartDate'>): string | null {
+  return ctx.environment === 'live' && settings.todayStartDate ? settings.todayStartDate : null;
 }
 
 export function loadSettings(ctx: BusinessContext): Promise<HhmcSettings> {
@@ -132,7 +141,8 @@ export function brandOf(settings: HhmcSettings, businessName: string): Brand {
   return {
     color,
     header: settings.brandHeaderText?.trim() || businessName,
-    footer: settings.brandFooterText?.trim() ?? '',
+    // The shipped footer carries a "[PLACEHOLDER – manager to replace]" note for managers: never shown to a customer.
+    footer: (settings.brandFooterText ?? '').replace(/\s*\[?\(?PLACEHOLDER[^\])]*[\])]?/gi, '').trim(),
     contact: [settings.companyAddress, settings.companyPhone, settings.companyEmail, settings.companyWebsite].map((v) => v?.trim()).filter(Boolean).join(' · '),
   };
 }

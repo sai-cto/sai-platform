@@ -138,7 +138,7 @@ export async function sendEstimate(ctx: BusinessContext, jobId: string, now: Dat
     const snapshot = await estimateSnapshot(s, job, customer, summary);
     const placeholder = placeholderTermsProblem(snapshot);
     if (placeholder && ctx.environment === 'live' && !isDemoMode())
-      throw new ValidationError(`${placeholder} A manager must replace it with HHMC's approved wording in Settings › Templates before an estimate can be issued in Live. (Test mode still works, with test emails only.)`);
+      throw new ValidationError(`${placeholder} A manager must replace it with HHMC's approved wording in Settings › Documents and branding before an estimate can be issued in Live. (Test mode still works, with test emails only.)`);
     const deposit = computeDeposit(totals, priceOptions.depositBp, { byCard: false, convenienceFeeBp: priceOptions.convenienceFeeBp });
     const estimate = await createRecord(s, estimateEntity, {
       jobId,

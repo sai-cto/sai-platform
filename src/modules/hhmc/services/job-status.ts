@@ -112,7 +112,7 @@ export function jobStatus(i: JobStatusInput): JobStatus {
       return { kind: 'none', text: 'Paid in full.' };
     }
     if (i.stage === 'qualified' && i.quoteLines === 0) return { kind: 'quote', text: 'Build the quote from the move details.' };
-    if (!i.estimate) return { kind: 'make_estimate', text: 'Make the estimate (top right), then email it to the customer.' };
+    if (!i.estimate) return { kind: 'make_estimate', text: 'Make the estimate (at the bottom of the Quote card), then email it to the customer.' };
     if (!signed) {
       if (i.estimate.deliveryStatus === 'not_sent') return { kind: 'email_estimate', text: 'The estimate is prepared but the customer has not been sent it. Email it, or copy the link.' };
       if (i.estimate.deliveryStatus === 'failed' || i.estimate.deliveryStatus === 'bounced') return { kind: 'email_estimate', text: 'The estimate email did not arrive. Check the address and send it again.' };

@@ -81,7 +81,7 @@ export function JobStatusBar({
         return (
           <>
             {book ? (
-              <ConfirmButton action={book} variant="primary" size="md" confirmTitle="Book this move?" confirmBody="Reserves the trucks and crew for each day. If a day is full, nothing changes and you are told why." confirmLabel="Book">
+              <ConfirmButton action={book} variant="primary" size="md" confirmTitle="Book this move?" confirmBody="Puts the move on the calendar. It does not check trucks or crew; only dates marked sold out are refused." confirmLabel="Book">
                 Book this move
               </ConfirmButton>
             ) : null}
