@@ -14,7 +14,7 @@ import { Badge } from '@/ui/badge';
 import { ConfirmButton } from '@/ui/confirm-button';
 import { formatDateTime, formatMoney } from '@/ui/format';
 import { Field, inputClass } from '@/ui/layout';
-import { chargeBalanceAction, invoiceLinkAction, refundPaymentAction, verifyRefundAction } from '../actions';
+import { chargeBalanceAction, checkPendingPaymentAction, invoiceLinkAction, refundPaymentAction, verifyRefundAction } from '../actions';
 import { CORE, P } from '../permissions';
 import type { hhmcInvoices } from '../schema';
 import { receiptWillBeEmailed } from '../services/automations';
@@ -40,6 +40,7 @@ export async function PaymentList({ ctx, rows }: { ctx: BusinessContext; rows: P
   const slug = ctx.business.slug;
   const mode = ctx.environment;
   const canRefund = can(ctx, P.paymentsRefund) && can(ctx, CORE.paymentsWrite) && can(ctx, P.jobsWrite);
+  const canCheck = [P.paymentsCharge, CORE.paymentsWrite, P.jobsWrite, P.estimatesWrite, P.invoicesWrite].every((key) => can(ctx, key));
   if (rows.length === 0) return <p className="text-sm text-zinc-500">None yet.</p>;
   // Launch review #7: a refund whose answer was lost is "Pending verification" until checked.
   const pending = await pendingRefundsFor(ctx, rows.map((p) => p.id));
@@ -55,10 +56,20 @@ export async function PaymentList({ ctx, rows }: { ctx: BusinessContext; rows: P
                 {`${methodLabel(p)} · ${formatDateTime(p.paidAt ?? p.createdAt)}`}
                 <span className="block text-xs break-words text-zinc-500">{p.description}</span>
               </span>
-              <span className={ok ? 'tabular-nums' : 'text-red-700 tabular-nums'}>{ok ? formatMoney(p.amountCents) : 'Failed'}</span>
+              <span className={ok ? 'tabular-nums' : p.status === 'pending' ? 'text-amber-800 tabular-nums' : 'text-red-700 tabular-nums'}>{ok ? formatMoney(p.amountCents) : p.status === 'pending' ? 'Being checked' : 'Failed'}</span>
             </div>
             {ok && p.feeCents > 0 ? <p className="text-xs text-zinc-600 tabular-nums">{`${formatMoney(p.amountCents - p.feeCents)} credited + ${formatMoney(p.feeCents)} credit card fee`}</p> : null}
-            {!ok && p.failureReason ? <p className="text-xs text-red-700">{p.failureReason}</p> : null}
+            {p.status === 'pending' ? (
+              <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950" data-testid="payment-being-checked">
+                <p>{`${formatMoney(p.amountCents)}: ${p.failureReason ?? 'Not settled yet.'} Do not charge the customer again until it is checked.`}</p>
+                {canCheck ? (
+                  <ConfirmButton action={checkPendingPaymentAction.bind(null, slug, mode, p.id)} variant="primary">
+                    Check with Authorize.net
+                  </ConfirmButton>
+                ) : null}
+              </div>
+            ) : null}
+            {p.status === 'failed' && p.failureReason ? <p className="text-xs text-red-700">{p.failureReason}</p> : null}
             {p.refundedCents > 0 ? <p className="text-xs tabular-nums"><Badge tone="amber">{left <= 0 ? 'Refunded' : 'Partly refunded'}</Badge>{` ${formatMoney(p.refundedCents)} refunded`}</p> : null}
             {pending.has(p.id) ? (
               <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950" data-testid="refund-pending">

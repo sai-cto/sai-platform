@@ -11,6 +11,7 @@ import type { PortalPageProps } from '@/core/modules/contract';
 import { formatDateTime, formatDay, formatMoney, formatPhone } from '@/ui/format';
 import { P } from '../permissions';
 import { SERVICE_TYPE_LABELS, TERMS_LABELS } from '../rules';
+import { customerLineName, customerRemarks, forCustomer } from '../imported-text';
 import { brandOf, loadSettings } from '../settings';
 import { loadCustomer, loadEstimate, loadJob, personName } from '../services/common';
 import { balanceOf } from '../services/invoices';
@@ -181,7 +182,7 @@ export async function EstimatePrintPage({ ctx, params, basePath }: PortalPagePro
     const job = await loadJob(s, e.jobId);
     return { e, customer: await loadCustomer(s, job.customerId) };
   });
-  const snap = e.snapshot;
+  const snap = forCustomer(e.snapshot);
   const deposit = computeDeposit(e, snap.depositBp, { byCard: snap.convenienceFeeOn, convenienceFeeBp: snap.convenienceFeeBp });
   return (
     <Sheet brand={brand} title="Estimate" number={`${e.estimateNumber} · version ${e.version}`} back={`${basePath}/jobs/${e.jobId}`}>
@@ -242,7 +243,7 @@ export async function InvoicePrintPage({ ctx, params, basePath }: PortalPageProp
   const paid = (payments ?? []).filter((p) => p.status === 'succeeded');
   const base = invoice.subtotalCents + invoice.serviceTaxCents;
   const balance = invoice.status === 'void' ? 0 : Math.max(balanceOf(invoice), 0);
-  const asLine = (l: (typeof lines)[number]): Line => ({ ...l, description: l.serviceDate ? formatDay(l.serviceDate) : null, totalCents: lineTotalCents(l) });
+  const asLine = (l: (typeof lines)[number]): Line => ({ ...l, name: customerLineName(l.name), description: l.serviceDate ? formatDay(l.serviceDate) : null, totalCents: lineTotalCents(l) });
   return (
     <Sheet brand={brand} title={invoice.status === 'void' ? 'Invoice (void)' : 'Invoice'} number={invoice.invoiceNumber} back={`${basePath}/invoices/${invoice.id}`}>
       <Parties
@@ -284,10 +285,10 @@ export async function InvoicePrintPage({ ctx, params, basePath }: PortalPageProp
           </ul>
         </section>
       ) : null}
-      {invoice.remarks ? (
+      {customerRemarks(invoice.remarks) ? (
         <section className="mt-5">
           <h2 className="text-sm font-semibold">Notes</h2>
-          <p className="whitespace-pre-wrap">{invoice.remarks}</p>
+          <p className="whitespace-pre-wrap">{customerRemarks(invoice.remarks)}</p>
         </section>
       ) : null}
       <p className="mt-5 text-xs text-zinc-600">

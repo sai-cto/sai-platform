@@ -591,7 +591,7 @@ async function jobMoney(s: Scope, jobIds: string[]) {
     .where(and(s.where(hhmcEstimates), inArray(hhmcEstimates.jobId, jobIds), eq(hhmcEstimates.status, 'signed')));
   for (const e of signed) {
     const value = baseTotalCents(e);
-    const deposit = e.depositPaidCents > 0 ? e.depositCents : 0;
+    const deposit = Math.min(Math.max(e.depositPaidCents, 0), value);
     result.set(e.jobId, { valueCents: value, paid: { state: deposit > 0 ? 'partly_paid' : 'unpaid', balanceCents: Math.max(value - deposit, 0) } });
   }
   if (can(s.ctx, P.invoicesRead)) {

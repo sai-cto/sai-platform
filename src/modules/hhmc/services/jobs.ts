@@ -11,7 +11,7 @@ import { ValidationError } from '@/core/errors';
 import { takeLock } from '@/core/db/lock';
 import { authorize } from '@/core/rbac/permissions';
 import { nextRecordNumber } from '@/core/records/numbering';
-import { createRecord, updateRecord } from '@/core/records/records';
+import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { estimateEntity, jobDayEntity, jobEntity, noteEntity, quoteEntity, quoteLineEntity } from '../entities';
 import { P } from '../permissions';
@@ -38,6 +38,8 @@ import { releaseAppointments } from './booking';
 import { contactMatch } from './contact-search';
 import { isTruckLine, sameName } from './builder';
 import { loadCustomer, loadJob, loadLead, money } from './common';
+import { followCrew, syncDayLines } from './day-charges';
+import { mulDivRound } from './pricing';
 import { editableQuote } from './quote';
 import { optionalText, parse, requiredId } from './input';
 import { decideServiceType, jobTypeFor, type ServiceTypeDecision } from './service-type';
@@ -287,6 +289,8 @@ export async function createJobInScope(
     const sized = await localTruckItem(s, input.truckSize);
     let order = 0;
     for (const listed of defaults) {
+      // Labor only (no truck): no truck fee.
+      if (input.trucks === 0 && isTruckLine(listed.name)) continue;
       const item = sized && isTruckLine(listed.name) ? sized : listed;
       await createRecord(s, quoteLineEntity, {
         quoteId: quote.id,
@@ -322,19 +326,43 @@ async function localTruckItem(s: Scope, size: JobTruckSize) {
   return catalog.find((c) => sameName(c.name, `${size}' Truck Local`)) ?? null;
 }
 
-/**
- * A changed truck size swaps the truck lines of the editable quote to the same line for the new
- * size ("16' Truck Long Distance - Day" → "26' Truck Long Distance - Day"), at the catalog rate.
- */
-async function swapTruckLines(s: Scope, jobId: string, from: JobTruckSize, to: JobTruckSize) {
-  // A locked quote (signed, booked or done) keeps its price: only the size on the work request changes.
-  const quote = await editableQuote(s, jobId).then(
+/** The quote while its price can still change, or null. */
+function openQuote(s: Scope, jobId: string) {
+  return editableQuote(s, jobId).then(
     (r) => r.quote,
     (e: unknown) => {
       if (e instanceof ValidationError) return null;
       throw e;
     },
   );
+}
+
+/** Trucks set to 0 (labor only): the quote no longer charges for a truck. */
+async function dropTruckLines(s: Scope, jobId: string) {
+  const quote = await openQuote(s, jobId);
+  if (!quote) return;
+  const lines = await s.db.select().from(hhmcQuoteLines).where(and(s.where(hhmcQuoteLines), eq(hhmcQuoteLines.quoteId, quote.id)));
+  for (const line of lines) if (isTruckLine(line.name)) await archiveRecord(s, quoteLineEntity, line.id);
+}
+
+/** Trucks set from 0 to a number on a local move: the truck fee comes back, as a new work request has it. */
+async function addLocalTruckLine(s: Scope, jobId: string, trucks: number, size: JobTruckSize) {
+  const quote = await openQuote(s, jobId);
+  if (!quote) return;
+  const lines = await s.db.select().from(hhmcQuoteLines).where(and(s.where(hhmcQuoteLines), eq(hhmcQuoteLines.quoteId, quote.id)));
+  if (lines.some((l) => isTruckLine(l.name))) return;
+  const item = await localTruckItem(s, size);
+  if (!item) return;
+  await createRecord(s, quoteLineEntity, { quoteId: quote.id, section: item.section, catalogItemId: item.id, name: item.name, unit: item.unit, qtyHundredths: 100 * trucks, rateCents: item.rateCents, sortOrder: lines.length });
+}
+
+/**
+ * A changed truck size swaps the truck lines of the editable quote to the same line for the new
+ * size ("16' Truck Long Distance - Day" → "26' Truck Long Distance - Day"), at the catalog rate.
+ */
+async function swapTruckLines(s: Scope, jobId: string, from: JobTruckSize, to: JobTruckSize) {
+  // A locked quote (signed, booked or done) keeps its price: only the size on the work request changes.
+  const quote = await openQuote(s, jobId);
   if (!quote) return;
   const catalog = await s.db.select().from(hhmcCatalogItems).where(and(s.where(hhmcCatalogItems), eq(hhmcCatalogItems.isActive, true)));
   const lines = await s.db.select().from(hhmcQuoteLines).where(and(s.where(hhmcQuoteLines), eq(hhmcQuoteLines.quoteId, quote.id)));
@@ -393,7 +421,13 @@ export async function updateJob(ctx: BusinessContext, jobId: string, raw: unknow
       ...typeValues,
       ...(routeChanged ? { distanceTenths: null, driveMinutes: null, distanceSource: null } : {}),
     });
+    // The crew on the move days follows the work request, like the trucks above.
+    const unbooked = job.stage !== 'booked' && job.stage !== 'completed';
+    if (unbooked && input.crewSize !== job.crewSize) await followCrew(s, job, input.crewSize);
+    if (unbooked && dayTrucks === 0) await dropTruckLines(s, jobId);
     if (input.truckSize !== job.truckSize && job.stage !== 'completed') await swapTruckLines(s, jobId, job.truckSize, input.truckSize);
+    if (unbooked && job.trucks === 0 && dayTrucks && updated.serviceType === 'local' && !updated.ownTruck) await addLocalTruckLine(s, jobId, dayTrucks, updated.truckSize);
+    if (unbooked && (input.crewSize !== job.crewSize || dayTrucks !== null)) await syncDayLines(s, jobId);
     const overridden = typeValues.serviceTypeSource === 'manual' && (job.serviceTypeSource !== 'manual' || job.serviceType !== typeValues.serviceType);
     if (overridden) await logServiceTypeOverride(s, jobId, job.serviceType, typeValues.serviceType, decision);
     return updated;
@@ -459,11 +493,11 @@ export const DEPOSIT_OUTCOME_LABELS: Record<DepositOutcome, string> = {
   refund: 'to be refunded',
 };
 
-/** Money received for this move before an invoice: deposits on its estimates, and payments on the job itself. */
-export async function depositsReceived(s: Scope, jobId: string): Promise<number> {
+/** The payments behind a move's deposit: those on its estimates, and those on the job itself. */
+async function depositRows(s: Scope, jobId: string) {
   const estimates = await s.db.select({ id: hhmcEstimates.id }).from(hhmcEstimates).where(and(s.where(hhmcEstimates, 'include'), eq(hhmcEstimates.jobId, jobId)));
-  const rows = await s.db
-    .select({ amount: payments.amountCents, refunded: payments.refundedCents })
+  return s.db
+    .select({ amount: payments.amountCents, fee: payments.feeCents, refunded: payments.refundedCents })
     .from(payments)
     .where(
       and(
@@ -475,7 +509,34 @@ export async function depositsReceived(s: Scope, jobId: string): Promise<number>
         ),
       ),
     );
-  return rows.reduce((t, r) => t + r.amount - r.refunded, 0);
+}
+
+/** Money received for this move before an invoice: deposits on its estimates, and payments on the job itself. */
+export async function depositsReceived(s: Scope, jobId: string): Promise<number> {
+  return (await depositRows(s, jobId)).reduce((t, r) => t + r.amount - r.refunded, 0);
+}
+
+/** Whether a card payment for the deposit is held, or got no answer, and is still being checked (REV-2). */
+export async function depositPending(s: Scope, jobId: string): Promise<boolean> {
+  const rows = await s.db
+    .select({ id: payments.id })
+    .from(payments)
+    .innerJoin(hhmcEstimates, eq(payments.subjectId, hhmcEstimates.id))
+    .where(and(s.where(payments, 'include'), s.where(hhmcEstimates, 'include'), eq(payments.status, 'pending'), eq(payments.subjectType, estimateEntity.key), eq(hhmcEstimates.jobId, jobId)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+/**
+ * What an invoice credits as the deposit: the money actually received for the move and not sent
+ * back, without any card fee that was paid on top (H4). Not the percentage asked for: a deposit
+ * brought over from Movegistics can be a different amount, and one can be partly refunded.
+ */
+export async function depositCredit(s: Scope, jobId: string, estimate: Pick<typeof hhmcEstimates.$inferSelect, 'depositPaidCents'>): Promise<number> {
+  const rows = await depositRows(s, jobId);
+  // A deposit on the estimate with no payment of its own on record.
+  if (rows.length === 0) return Math.max(0, estimate.depositPaidCents);
+  return rows.reduce((t, r) => t + r.amount - r.fee - mulDivRound(r.refunded, r.amount - r.fee, r.amount), 0);
 }
 
 /**

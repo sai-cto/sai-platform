@@ -23,7 +23,7 @@ import { SchedulePage } from './pages/schedule-page';
 import { SETTINGS_AREAS, SettingsPage } from './pages/settings-page';
 import { HowToTestPage } from './pages/how-to-test';
 import { PaymentMethodsPage } from './pages/payment-methods';
-import { handlePaymentEvent, reconcilePaymentsInScope } from './services/card-payments';
+import { checkPendingInScope, handlePaymentEvent, reconcilePaymentsInScope } from './services/card-payments';
 import { EstimatePreviewPage, EstimatePrintPage, InvoicePrintPage } from './pages/print-pages';
 import { EmailPreviewPage, EmailViewPage } from './pages/emails';
 import { draftAttachment, refreshEmailStatusesInScope } from './services/email/compose';
@@ -183,6 +183,11 @@ export const hhmcModule = defineModule({
         const r = await processDueAutomationsInScope(s, now);
         return `sent ${r.sent}, cancelled ${r.cancelled}, deferred ${r.deferred}, failed ${r.failed}`;
       },
+    },
+    // Card payments that were held for review or got no answer: what became of them.
+    {
+      key: 'hhmc.pending-payments',
+      run: (s, now) => checkPendingInScope(s, now),
     },
     // Card payments against what Authorize.net settled the day before (once a day; managers emailed on a mismatch).
     {

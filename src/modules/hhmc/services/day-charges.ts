@@ -14,7 +14,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import type { Scope } from '@/core/db/scope';
 import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
-import { quoteLineEntity } from '../entities';
+import { jobDayEntity, quoteLineEntity } from '../entities';
 import { quoteEditable } from '../rules';
 import { hhmcCatalogItems, hhmcEstimates, hhmcJobDays, hhmcQuoteLines } from '../schema';
 import { loadSettings } from '../settings';
@@ -102,6 +102,21 @@ export function dayChargeLines(
     }
   });
   return out;
+}
+
+/**
+ * A new crew size on the work request (or from the estimate builder) reaches the move days, so the
+ * calendar shows the crew that was quoted. A day somebody gave its own crew keeps it.
+ */
+export async function followCrew(s: Scope, job: { id: string; crewSize: number }, crewSize: number): Promise<void> {
+  const days = await s.db
+    .select()
+    .from(hhmcJobDays)
+    .where(and(s.where(hhmcJobDays), eq(hhmcJobDays.jobId, job.id)))
+    .orderBy(asc(hhmcJobDays.dayDate), asc(hhmcJobDays.startTime));
+  if (days.length === 0) return;
+  const ordinary = new Set([job.crewSize, days[0].crewSize]);
+  for (const d of days) if (d.crewSize !== crewSize && ordinary.has(d.crewSize)) await updateRecord(s, jobDayEntity, d.id, { crewSize });
 }
 
 /** The lines of a day are told apart by what they charge for: labor or truck. */

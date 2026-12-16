@@ -33,6 +33,7 @@ import { customerEmailEntity, estimateEntity, invoiceEntity, jobEntity } from '.
 import { CORE, P } from '../../permissions';
 import { localDate, renderTemplate, scopeOfWorkBlock, SERVICE_TYPE_LABELS, TERMS_LABELS } from '../../rules';
 import { hhmcCustomerEmails, hhmcEstimates, hhmcInvoices, type CalendarInvite, type CustomerEmailAttachment, type CustomerEmailKind } from '../../schema';
+import { customerLineName, customerRemarks, forCustomer } from '../../imported-text';
 import { brandOf, loadSettings, termsUrlOf } from '../../settings';
 import { estimateLink, invoiceLink, loadCustomer, loadEstimate, loadInvoice, loadJob, loadTemplate, personName } from '../common';
 import { balanceOf, cardBalanceOf, invoiceLines, issueInvoiceWithoutEmail } from '../invoices';
@@ -176,7 +177,7 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
     if (e.status === 'void') throw new ValidationError('This estimate is void: send the one in force instead.');
     const job = await loadJob(s, e.jobId);
     const customer = await loadCustomer(s, job.customerId);
-    const snap = e.snapshot;
+    const snap = forCustomer(e.snapshot);
     const link = await estimateLink(s, e);
     const expired = !e.signedAt && e.expiresAt !== null && e.expiresAt.getTime() <= now.getTime();
     if (expired) throw new ValidationError('This estimate has expired: send a new version first.');
@@ -320,7 +321,7 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
                 ['Due', formatDay(invoice.dueDate)],
                 ...(invoice.poNumber ? ([['PO', invoice.poNumber]] as [string, string][]) : []),
               ],
-              lines: lines.map((l): PdfLine => ({ ...l, description: l.serviceDate ? formatDay(l.serviceDate) : null, totalCents: lineTotalCents(l) })),
+              lines: lines.map((l): PdfLine => ({ ...l, name: customerLineName(l.name), description: l.serviceDate ? formatDay(l.serviceDate) : null, totalCents: lineTotalCents(l) })),
               totals: [
                 { label: 'Subtotal', value: formatMoney(invoice.subtotalCents) },
                 ...(invoice.serviceTaxOn ? [{ label: `Service tax ${pct(invoice.serviceTaxBp)}`, value: formatMoney(invoice.serviceTaxCents) }] : []),
@@ -336,7 +337,7 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
                   (p.feeCents > 0 ? ` (${formatMoney(p.amountCents - p.feeCents)} toward the invoice + ${formatMoney(p.feeCents)} credit card fee)` : '') +
                   (p.refundedCents > 0 ? ` · ${formatMoney(p.refundedCents)} refunded` : ''),
               ),
-              remarks: invoice.remarks,
+              remarks: customerRemarks(invoice.remarks),
               closing: balance > 0 ? `Please pay ${formatMoney(balance)} by ${formatDay(invoice.dueDate)}.` : 'Paid in full. Thank you!',
               link,
             }),

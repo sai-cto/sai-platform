@@ -4,6 +4,7 @@
  * rate limit. The limit lives in memory on each server, so it catches a busy bot, not a
  * determined one; the real caps sit with whatever is being protected (e.g. Google's daily quota).
  */
+import { clientIp } from './client-ip';
 
 /** The site addresses allowed to call, e.g. "https://www.example.com". */
 export function allowedOrigins(): string[] {
@@ -27,15 +28,11 @@ export function corsHeaders(origin: string, methods: string): Record<string, str
   };
 }
 
-function clientAddress(request: Request): string {
-  return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-}
-
 /** At most `limit` requests per caller address in each `windowMs`; true = refuse this one. */
 export function rateLimiter(limit: number, windowMs: number) {
   const hits = new Map<string, number[]>();
   return function tooMany(request: Request, now = Date.now()): boolean {
-    const address = clientAddress(request);
+    const address = clientIp(request.headers) ?? 'unknown';
     const recent = (hits.get(address) ?? []).filter((t) => now - t < windowMs);
     if (recent.length >= limit) {
       hits.set(address, recent);

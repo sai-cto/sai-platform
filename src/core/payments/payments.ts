@@ -98,7 +98,8 @@ async function lockKey(s: Scope, key: string): Promise<void> {
 
 /**
  * Charges (or records) a payment. Returns the payment row; check row.status.
- * A failed card attempt is recorded with status "failed" so there is a trace of it.
+ * A failed card attempt is recorded with status "failed" so there is a trace of it; one that is
+ * held for review or got no answer is "pending" until the provider says what became of it.
  */
 export async function takePayment(
   s: Scope,
@@ -198,7 +199,7 @@ export async function takePayment(
   if (!result.ok) {
     return createRecord(s, paymentEntity, {
       ...common,
-      status: 'failed',
+      status: result.pending ? 'pending' : 'failed',
       provider: provider.name,
       providerRef: result.providerRef ?? null,
       failureReason: result.failureReason.slice(0, 500),
@@ -338,7 +339,8 @@ export async function refundPayment(
 export type ProviderPaymentInput = {
   /** The same key the attempt was started with: one payment row per attempt, whoever records it. */
   idempotencyKey: string;
-  status: 'succeeded' | 'failed';
+  /** pending = held for review, or no answer yet. */
+  status: 'succeeded' | 'failed' | 'pending';
   amountCents: number;
   feeCents?: number;
   description: string;
@@ -356,13 +358,14 @@ export type ProviderPaymentInput = {
  * Records a card payment the customer completed (or was refused) on the provider's own form.
  * The money has already moved or not; this only writes it down. Called by the page the customer
  * is on AND by the provider's webhook, in any order: the first call writes the row, later calls
- * find it. A row first written as failed becomes succeeded if the provider later says so.
- * `created` is true only for the call that made the payment succeed.
+ * find it. A row first written as failed or pending becomes succeeded if the provider later says
+ * so, and a pending one becomes failed. `created` is true only for the call that made the payment
+ * succeed; `opened` only for the call that first wrote it as pending.
  */
 export async function recordProviderPayment(
   s: Scope,
   input: ProviderPaymentInput,
-): Promise<{ payment: Row<typeof payments>; created: boolean }> {
+): Promise<{ payment: Row<typeof payments>; created: boolean; opened: boolean }> {
   authorize(s.ctx, 'payments.write');
   const provider = providerFor(s.ctx.environment);
   if (provider.name === 'mock') throw new ValidationError('No card processor is connected.');
@@ -379,11 +382,15 @@ export async function recordProviderPayment(
     .limit(1);
   const card = { cardBrand: input.cardBrand ?? null, cardLast4: /^\d{4}$/.test(input.cardLast4 ?? '') ? input.cardLast4 : null };
   if (existing) {
-    if (existing.status === 'failed' && input.status === 'succeeded') {
+    if ((existing.status === 'failed' || existing.status === 'pending') && input.status === 'succeeded') {
       const payment = await updateRecord(s, paymentEntity, existing.id, { status: 'succeeded', providerRef: input.providerRef, failureReason: null, paidAt: new Date(), ...card });
-      return { payment, created: true };
+      return { payment, created: true, opened: false };
     }
-    return { payment: existing, created: false };
+    if (existing.status === 'pending' && (input.status === 'failed' || (input.providerRef && input.providerRef !== existing.providerRef))) {
+      const payment = await updateRecord(s, paymentEntity, existing.id, { status: input.status, providerRef: input.providerRef ?? existing.providerRef, failureReason: (input.failureReason ?? 'The card was declined.').slice(0, 500) });
+      return { payment, created: false, opened: false };
+    }
+    return { payment: existing, created: false, opened: false };
   }
   const payment = await createRecord(s, paymentEntity, {
     customerId: input.customerId ?? null,
@@ -399,11 +406,11 @@ export async function recordProviderPayment(
     status: input.status,
     provider: provider.name,
     providerRef: input.providerRef,
-    failureReason: input.status === 'failed' ? (input.failureReason ?? 'The card was declined.').slice(0, 500) : null,
+    failureReason: input.status !== 'succeeded' ? (input.failureReason ?? 'The card was declined.').slice(0, 500) : null,
     paidAt: input.status === 'succeeded' ? new Date() : null,
     ...card,
   });
-  return { payment, created: input.status === 'succeeded' };
+  return { payment, created: input.status === 'succeeded', opened: input.status === 'pending' };
 }
 
 /** The payment a provider reference (Authorize.net transaction id) belongs to, in this business and mode. */
