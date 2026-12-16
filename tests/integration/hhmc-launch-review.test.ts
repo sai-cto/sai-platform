@@ -436,7 +436,7 @@ describe('#5 and #6 the estimate', () => {
     const restore = await read(ctx, async (s) => (await s.db.select().from(hhmcTemplates).where(and(s.where(hhmcTemplates), eq(hhmcTemplates.key, 'terms_local'))))[0]);
     await arrange('hhmc', 'live', (s) => txOf(s).update(hhmcTemplates).set({ body: 'PLACEHOLDER – manager to replace.' }).where(eq(hhmcTemplates.id, restore.id)));
     try {
-      await expect(sendEstimate(ctx, job.id)).rejects.toThrow(/placeholder wording.*Settings › Templates/);
+      await expect(sendEstimate(ctx, job.id)).rejects.toThrow(/placeholder wording.*Settings › Documents and branding/);
     } finally {
       await arrange('hhmc', 'live', (s) => txOf(s).update(hhmcTemplates).set({ body: restore.body }).where(eq(hhmcTemplates.id, restore.id)));
     }

@@ -47,7 +47,7 @@ export async function TodayPage({ ctx, basePath, searchParams }: PortalPageProps
     redirect(`${basePath}/performance?${new URLSearchParams(Object.entries(searchParams).filter((e): e is [string, string] => typeof e[1] === 'string')).toString()}`);
   const now = new Date();
   const tz = ctx.business.timeZone;
-  const [{ today, departures, exceptions }, newLeads] = await Promise.all([
+  const [{ today, since, departures, exceptions }, newLeads] = await Promise.all([
     todayFor(ctx, now),
     can(ctx, P.leadsRead) ? untouchedWebsiteLeads(ctx) : Promise.resolve(null),
   ]);
@@ -80,7 +80,7 @@ export async function TodayPage({ ctx, basePath, searchParams }: PortalPageProps
                 action={bookJobAction.bind(null, slug, mode, e.jobId, false)}
                 variant="primary"
                 confirmTitle="Confirm this move?"
-                confirmBody="Check the date with the customer first. Confirming reserves the trucks for its days. If a day is full, nothing changes and you are told why: then change the date on the work request (or add a truck), or refund the deposit."
+                confirmBody="Check the date, trucks and crew first. Confirming puts the move on the calendar. It does not check trucks or crew; only dates marked sold out are refused."
                 confirmLabel="Confirm move"
               >
                 Confirm move
@@ -167,10 +167,10 @@ export async function TodayPage({ ctx, basePath, searchParams }: PortalPageProps
                 All leads →
               </Link>
             </div>
-            <p className="mb-3 text-sm text-zinc-600">Nobody has called, noted or emailed these yet. Newest first.</p>
+            <p className="mb-3 text-sm text-zinc-600">{`Nobody has called, noted or emailed these yet. Newest first.${since ? ` Only leads since ${formatDay(since)}; older ones are under All leads.` : ''}`}</p>
             {newLeads.rows.length === 0 ? (
               <div className="rounded-lg border border-emerald-200 bg-emerald-50">
-                <EmptyState title="Every website lead has been contacted." />
+                <EmptyState title={since ? `No new website leads to contact since ${formatDay(since)}.` : 'Every website lead has been contacted.'} />
               </div>
             ) : (
               <ul className="divide-y divide-zinc-100 overflow-hidden rounded-lg border border-zinc-200 bg-white">

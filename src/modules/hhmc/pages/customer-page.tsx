@@ -68,8 +68,7 @@ function Prices({ e }: { e: typeof hhmcEstimates.$inferSelect }) {
 const LOGO_SRC = `data:image/jpeg;base64,${HHMC_LOGO_JPEG_BASE64}`;
 
 function Shell({ business, title, brand, children }: { business: string; title: string; brand?: Brand; children: ReactNode }) {
-  // The shipped footer carries a "[PLACEHOLDER – manager to replace]" note for managers: never show it to a customer.
-  const footer = (brand?.footer ?? '').replace(/\s*\[?\(?PLACEHOLDER[^\])]*[\])]?/gi, '').trim();
+  const footer = brand?.footer ?? '';
   return (
     // Large type throughout: many customers are older and read this on a phone (managers, Dec 2026).
     <div className="space-y-5 text-xl leading-relaxed text-zinc-900">

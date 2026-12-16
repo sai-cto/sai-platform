@@ -192,7 +192,7 @@ the environment, never in the database), a "TEST SITE" banner, forced mock payme
 email, and switches the dev login off. Deployment: `docs/DEPLOY-DEMO.md`.
 
 `PILOT_MODE=true` (`src/core/demo/pilot.ts`) is the real-data alternative: Microsoft sign-in only
-for the accounts in `PILOT_ACCOUNTS`, no access password, a "PILOT" banner, log-only email, and
+for the accounts in `PILOT_ACCOUNTS`, no access password, log-only email, and
 `takePayment()` refuses card payments in Live (Test mode keeps the mock). `demo:prepare` never
 wipes a pilot database and only seeds practice data into Test mode (DECISIONS P5-31 …).
 

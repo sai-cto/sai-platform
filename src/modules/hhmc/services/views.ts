@@ -6,7 +6,6 @@
 import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
 import { appointments, customers, notifications, payments, resources } from '@/core/db/schema/tenant';
 import { withScope } from '@/core/db/scope';
-import { listBusinessActivity } from '@/core/audit/read';
 import { NotFoundError } from '@/core/errors';
 import { can } from '@/core/rbac/permissions';
 import type { BusinessContext } from '@/core/tenancy/context';
@@ -118,15 +117,6 @@ export async function jobPage(ctx: BusinessContext, jobId: string) {
       discounts,
     };
   });
-}
-
-/** The job's activity: the job, its estimates and invoices (what staff need to see on one page). */
-export async function jobActivity(ctx: BusinessContext, jobId: string, ids: string[]) {
-  if (!can(ctx, 'business.activity.read')) return null;
-  const all = await Promise.all(
-    [jobId, ...ids].map((id) => listBusinessActivity(ctx, { entityId: id, limit: 50 }).then((r) => r.rows).catch(() => [])),
-  );
-  return all.flat().sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime()).slice(0, 60);
 }
 
 export async function leadPage(ctx: BusinessContext, leadId: string) {

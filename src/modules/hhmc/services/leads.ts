@@ -2,7 +2,7 @@
  * Leads (ref §3.2): raw inquiries before a job exists. New → Disqualified (reason, date) or
  * Converted (into a Job, reusing the customer when email or phone matches).
  */
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { customers } from '@/core/db/schema/tenant';
 import { takeLock } from '@/core/db/lock';
@@ -19,11 +19,13 @@ import {
   findMatchingCustomer,
   isDateText,
   leadMoveProblem,
+  localTime,
   normalizeEmail,
   normalizePhone,
   probableDuplicates,
 } from '../rules';
 import { hhmcJobs, hhmcLeads, hhmcNotes, LEAD_SOURCES, type LeadStatus } from '../schema';
+import { loadSettings, todayStartOf } from '../settings';
 import { cancelQueued, enqueue } from './automations';
 import { contactMatch } from './contact-search';
 import { loadLead } from './common';
@@ -282,11 +284,13 @@ export const TODAY_NEW_LEADS_LIMIT = 15;
  * you" emails not started.
  */
 export async function untouchedWebsiteLeads(ctx: BusinessContext, limit: number = TODAY_NEW_LEADS_LIMIT) {
+  const since = todayStartOf(ctx, await loadSettings(ctx));
   return withScope(ctx, P.leadsRead, async (s) => {
     const where = and(
       s.where(hhmcLeads),
       eq(hhmcLeads.status, 'new'),
       eq(hhmcLeads.source, 'Website'),
+      since ? gte(hhmcLeads.createdAt, localTime(since, '00:00', ctx.business.timeZone)) : undefined,
       sql`${hhmcLeads.noContactStartedAt} is null`,
       sql`not exists (select 1 from ${hhmcNotes} n where n.business_id = ${hhmcLeads.businessId} and n.environment = ${hhmcLeads.environment} and n.lead_id = ${hhmcLeads.id})`,
     );

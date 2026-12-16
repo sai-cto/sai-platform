@@ -21,6 +21,7 @@ import { estimateEntity } from '../entities';
 import { CORE, P } from '../permissions';
 import { addDays, localDate, localTime } from '../rules';
 import { hhmcCustomerEmails, hhmcEstimates, hhmcInvoices, hhmcJobDays, hhmcJobs, type JobTruckSize } from '../schema';
+import { loadSettings, todayStartOf } from '../settings';
 import { depositCovered, JOB_DAY_KIND, timeEntriesOf } from './booking';
 import { pendingRefunds } from './card-payments';
 import { money, personName } from './common';
@@ -147,7 +148,7 @@ export async function paidNeedsScheduling(s: Scope) {
   return out;
 }
 
-export async function exceptionsInScope(s: Scope, now: Date, health: ReconcileHealth | null): Promise<TodayException[]> {
+export async function exceptionsInScope(s: Scope, now: Date, health: ReconcileHealth | null, since: string | null = null): Promise<TodayException[]> {
   const tz = s.ctx.business.timeZone;
   const today = localDate(now, tz);
   const out: TodayException[] = [];
@@ -176,7 +177,7 @@ export async function exceptionsInScope(s: Scope, now: Date, health: ReconcileHe
       .from(hhmcJobDays)
       .innerJoin(hhmcJobs, eq(hhmcJobs.id, hhmcJobDays.jobId))
       .innerJoin(customers, eq(customers.id, hhmcJobs.customerId))
-      .where(and(s.where(hhmcJobDays), eq(hhmcJobs.stage, 'booked'), lt(hhmcJobDays.dayDate, today), gte(hhmcJobDays.dayDate, addDays(today, -60)), isNull(hhmcJobDays.timeDecision)));
+      .where(and(s.where(hhmcJobDays), eq(hhmcJobs.stage, 'booked'), lt(hhmcJobDays.dayDate, today), gte(hhmcJobDays.dayDate, since && since > addDays(today, -60) ? since : addDays(today, -60)), isNull(hhmcJobDays.timeDecision)));
     const byJob = new Map<string, { job: typeof hhmcJobs.$inferSelect; customer: string; days: string[] }>();
     for (const r of past) {
       if (timeEntriesOf(r.day).length > 0) continue;
@@ -344,17 +345,30 @@ export async function exceptionsInScope(s: Scope, now: Date, health: ReconcileHe
   return out.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || (a.when ?? '').localeCompare(b.when ?? ''));
 }
 
-export type TodayData = { today: string; departures: Departure[]; exceptions: TodayException[] };
+/**
+ * Is this to-do from before the date Today starts fresh on (Settings)? `when` is the day the thing
+ * happened, or the move date. Money still at risk is never left out: a paid deposit or an invite
+ * for a move still to come (or with no date), a refund nobody has verified, a stale payment check.
+ */
+export function isBeforeStart(e: Pick<TodayException, 'kind' | 'when'>, since: string | null): boolean {
+  if (!since || !e.when || e.kind === 'refund_pending' || e.kind === 'payment_check_stale') return false;
+  return e.when < since;
+}
+
+/** `since`: the date the Live to-dos start from (Settings), or null when everything is listed. */
+export type TodayData = { today: string; since: string | null; departures: Departure[]; exceptions: TodayException[] };
 
 /** Everything the Today page shows. */
 export async function todayFor(ctx: BusinessContext, now: Date = new Date()): Promise<TodayData> {
   const today = localDate(now, ctx.business.timeZone);
+  const since = todayStartOf(ctx, await loadSettings(ctx));
   const health = can(ctx, P.paymentMethodsRead) && !ctx.link
     ? await withScope(ctx, P.paymentMethodsRead, (s) => reconcileHealth({ ...s, ctx: { ...s.ctx, permissions: new Set([...s.ctx.permissions, CORE.paymentsRead]) } }, now)).catch(() => null)
     : null;
   return withScope(ctx, P.jobsRead, async (s) => {
     // Today and the next two days: the morning check covers tomorrow's early departures too.
     const departures = can(ctx, CORE.schedulingRead) ? await departuresBetween(s, today, addDays(today, 4)) : [];
-    return { today, departures, exceptions: await exceptionsInScope(s, now, health) };
+    const exceptions = (await exceptionsInScope(s, now, health, since)).filter((e) => !isBeforeStart(e, since));
+    return { today, since, departures, exceptions };
   });
 }

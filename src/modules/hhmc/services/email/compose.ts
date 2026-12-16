@@ -31,7 +31,7 @@ import type { BusinessContext } from '@/core/tenancy/context';
 import { formatDateTime, formatDay, formatMoney } from '@/ui/format';
 import { customerEmailEntity, estimateEntity, invoiceEntity, jobEntity } from '../../entities';
 import { CORE, P } from '../../permissions';
-import { renderTemplate, scopeOfWorkBlock, SERVICE_TYPE_LABELS, TERMS_LABELS } from '../../rules';
+import { localDate, renderTemplate, scopeOfWorkBlock, SERVICE_TYPE_LABELS, TERMS_LABELS } from '../../rules';
 import { hhmcCustomerEmails, hhmcEstimates, hhmcInvoices, type CalendarInvite, type CustomerEmailAttachment, type CustomerEmailKind } from '../../schema';
 import { brandOf, loadSettings, termsUrlOf } from '../../settings';
 import { estimateLink, invoiceLink, loadCustomer, loadEstimate, loadInvoice, loadJob, loadTemplate, personName } from '../common';
@@ -220,7 +220,7 @@ async function build(s: Scope, kind: EmailKind, recordId: string, now: Date): Pr
               ['Arrival window', snap.arrivalWindow ?? '—'],
               ['Service', `${SERVICE_TYPE_LABELS[snap.serviceType]} · ${snap.jobType} · ${snap.crewSize} movers, ${snap.trucks} truck${snap.trucks === 1 ? '' : 's'}`],
               ['Work request', job.jobNumber],
-              ['Date', e.sentAt ? formatDay(e.sentAt.toISOString().slice(0, 10)) : formatDay(now.toISOString().slice(0, 10))],
+              ['Date', formatDay(localDate(e.sentAt ?? now, s.ctx.business.timeZone))],
               ...(e.expiresAt && !e.signedAt ? ([['Valid until', formatDateTime(e.expiresAt)]] as [string, string][]) : []),
             ],
             lines: snap.lines.map((l) => ({ ...l, description: l.description ?? null })),

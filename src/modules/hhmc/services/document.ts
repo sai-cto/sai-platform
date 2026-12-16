@@ -29,7 +29,7 @@ export function estimateDocument(businessName: string, e: typeof hhmcEstimates.$
     })
     .join('');
   const signature = e.signedAt
-    ? `<h2>Signature</h2><p>Valuation initialed: <b>${esc(e.valuationInitials)}</b></p><p>Signed by <b>${esc(e.signatureName)}</b> on ${esc(e.signedAt.toISOString())} (IP ${esc(e.signedIp ?? 'unknown')}).</p>`
+    ? `<h2>Signature</h2>${e.valuationInitials ? `<p>Valuation initialed: <b>${esc(e.valuationInitials)}</b></p>` : ''}<p>Signed by <b>${esc(e.signatureName)}</b> on ${esc(e.signedAt.toISOString())} (IP ${esc(e.signedIp ?? 'unknown')}).</p>`
     : '<p><i>Not signed yet.</i></p>';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(e.estimateNumber)} v${e.version}</title>
 <style>body{font:14px/1.5 system-ui,sans-serif;max-width:800px;margin:2rem auto;padding:0 1rem;color:#18181b}table{width:100%;border-collapse:collapse;margin:.5rem 0}td,th{border-bottom:1px solid #e4e4e7;padding:4px;text-align:left}pre{white-space:pre-wrap;font:inherit}.band{color:#fff;padding:12px 16px;border-radius:6px}.foot{margin-top:2rem;border-top:1px solid #e4e4e7;padding-top:.5rem;color:#52525b;font-size:12px}</style></head><body>

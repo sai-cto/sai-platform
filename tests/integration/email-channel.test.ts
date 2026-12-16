@@ -15,7 +15,6 @@ import {
   type NotificationChannel,
 } from '@/core/notifications/notifications';
 import { sesEmailChannel } from '@/core/notifications/ses';
-import { customerEmailsLive, pilotBannerText } from '@/core/demo/pilot';
 import { P } from '@/modules/hhmc/permissions';
 import { fakeMailChannel } from '@/modules/hhmc/services/email/channel';
 import { hhmcNotificationChannel } from '@/modules/hhmc/services/email/notify';
@@ -144,18 +143,5 @@ describe('Hired Hands mailbox for automatic emails', () => {
     expect(sent[0].html).toContain('See you tomorrow.');
     expect(hhmcNotificationChannel(fakeMailChannel())).toBeNull();
     expect(hhmcNotificationChannel(null)).toBeNull();
-  });
-});
-
-describe('pilot banner', () => {
-  it('says what is actually switched on', () => {
-    expect(pilotBannerText({ emailsReachCustomers: true, realCardPayments: true })).toBe(
-      'PILOT – emails reach customers, and card payments are real (Authorize.net live account). Test mode has practice data: no email to customers and no real charge.',
-    );
-    expect(pilotBannerText({ emailsReachCustomers: false, realCardPayments: false })).toMatch(/no email reaches customers, and card payments run in the Authorize.net sandbox/);
-    delete process.env.EMAIL_ALLOWED_RECIPIENTS;
-    expect(customerEmailsLive()).toBe(true);
-    process.env.EMAIL_ALLOWED_RECIPIENTS = 'tester@example.com';
-    expect(customerEmailsLive()).toBe(false);
   });
 });
