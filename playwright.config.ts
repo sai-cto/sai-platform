@@ -18,6 +18,9 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   timeout: 60_000,
+  // The dev server builds a page the first time a test opens it; on a busy CI runner that can take
+  // longer than Playwright's default 5 seconds, which failed deploys on pages that were fine.
+  expect: { timeout: 20_000 },
   use: { baseURL: `http://localhost:${PORT}`, trace: 'off', launchOptions: { executablePath } },
   projects: [
     {
