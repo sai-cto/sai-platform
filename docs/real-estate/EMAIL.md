@@ -9,7 +9,7 @@ emailed.**
 - Everything the portal sends (sign-in codes, notices, alerts to the office) goes out through
   Microsoft 365 as one Real Estate mailbox. A copy stays in its Sent folder, and replies arrive there.
 - Connecting the mailbox and emailing residents are **two separate steps**. With only the first done,
-  email reaches just the addresses in `EMAIL_ALLOWED_RECIPIENTS`. Everyone else's is written in the log
+  email reaches just the addresses in `EMAIL_ALLOWED_RECIPIENTS` (nobody, if it is empty). Everyone else's is written in the log
   and not sent.
 - Test mode never emails anyone outside that list, even after the second step.
 - Sign-in codes are never kept in the log.

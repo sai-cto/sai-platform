@@ -19,7 +19,7 @@ import { cleanEmail } from './auth';
 import { ownPersonIds, type Account, type Resident } from './access';
 import { portalUrl } from './config';
 import { residentNoticeEntity } from './entities';
-import { residentMail } from './mail';
+import { residentMailOptions } from './mail';
 import { sarePortalAccounts, sareResidentNotices, type NoticeKind } from './schema';
 
 export type Notice = {
@@ -86,7 +86,7 @@ async function emailAll(ctx: BusinessContext, addresses: string[], notice: Notic
 async function emailOne(ctx: BusinessContext, recipient: string, notice: Notice): Promise<void> {
   const body = `${notice.body ? `${notice.body}\n\n` : ''}Open it in your resident portal:\n${portalUrl(notice.path)}\n\nStudent Agencies Real Estate\n\nYou can choose which emails you get under Profile in the portal.`;
   try {
-    await withScope(ctx, 'notifications.write', (s) => sendNotification(s, { recipient, subject: notice.title, body, subjectType: residentNoticeEntity.key }, { channel: residentMail() }));
+    await withScope(ctx, 'notifications.write', (s) => sendNotification(s, { recipient, subject: notice.title, body, subjectType: residentNoticeEntity.key }, residentMailOptions()));
   } catch (error) {
     console.error('A resident email could not be sent:', error instanceof Error ? error.message : error);
   }
@@ -103,7 +103,7 @@ export async function tellOffice(caller: Scope, news: { subject: string; body: s
   const link = `${siteUrl()}/console/${s.ctx.business.slug}/${s.ctx.environment}/app/${news.path}`;
   afterCommit(s, async () => {
     try {
-      await withScope(s.ctx, 'notifications.write', (inner) => sendNotification(inner, { recipient: officeEmail, subject: news.subject, body: `${news.body}\n\nOpen it in the console:\n${link}`, subjectType: residentNoticeEntity.key }, { channel: residentMail() }));
+      await withScope(s.ctx, 'notifications.write', (inner) => sendNotification(inner, { recipient: officeEmail, subject: news.subject, body: `${news.body}\n\nOpen it in the console:\n${link}`, subjectType: residentNoticeEntity.key }, residentMailOptions()));
     } catch (error) {
       console.error('The office could not be emailed:', error instanceof Error ? error.message : error);
     }

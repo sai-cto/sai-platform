@@ -7,8 +7,8 @@
  *   SARE_MAIL_TENANT_ID                            only if it is not MICROSOFT_TENANT_ID
  *   SARE_MAIL_RESIDENTS                            "true" = may email real residents. The owner's decision
  *
- * Until SARE_MAIL_RESIDENTS is on, EMAIL_ALLOWED_RECIPIENTS decides who gets email, as everywhere else,
- * and everyone else's email is only written down (core notifications.ts). Test mode never emails anyone
+ * Until SARE_MAIL_RESIDENTS is on, only EMAIL_ALLOWED_RECIPIENTS get email (nobody, when it is empty), and
+ * everyone else's is only written down (core notifications.ts). Test mode never emails anyone
  * outside that list.
  */
 import { and, eq, gt, inArray } from 'drizzle-orm';
@@ -52,6 +52,11 @@ export function residentMail(): NotificationChannel | undefined {
   const key = JSON.stringify([mailbox, residentsOn(process.env)]);
   if (channel?.key !== key) channel = { key, value: { ...graphEmailChannel(mailbox), reachesEveryone: residentsOn(process.env) } };
   return channel.value;
+}
+
+/** How every portal email is sent: through the mailbox, and before approval only to the allowed addresses. */
+export function residentMailOptions(): { channel?: NotificationChannel; allowedOnly: boolean } {
+  return { channel: residentMail(), allowedOnly: !residentsOn(process.env) };
 }
 
 export function setResidentMailForTests(fake: NotificationChannel | undefined): void {

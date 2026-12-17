@@ -5,7 +5,7 @@ import { ForbiddenError } from '@/core/errors';
 import { sendNotification, type NotificationChannel, type OutgoingMessage } from '@/core/notifications/notifications';
 import { P } from '@/modules/sare/permissions';
 import { requestCode } from '@/modules/sare/portal/auth';
-import { failedEmails, sendTestEmail, setResidentMailForTests } from '@/modules/sare/portal/mail';
+import { failedEmails, residentMailOptions, sendTestEmail, setResidentMailForTests } from '@/modules/sare/portal/mail';
 import { notify } from '@/modules/sare/portal/notices';
 import { USERS, ctxFor } from './helpers';
 import { cleanUp, household, office, portalCtx, portalSettings, resident } from './sare-portal-helpers';
@@ -36,6 +36,15 @@ describe('sare email', () => {
     expect(sent).toHaveLength(0);
     expect((await email('live', mailbox({ reachesEveryone: true }))).adapter).toBe('recorder');
     expect(sent).toHaveLength(1);
+  });
+
+  it('reaches nobody before the approval when there is no list of allowed addresses', async () => {
+    vi.stubEnv('EMAIL_ALLOWED_RECIPIENTS', '');
+    setResidentMailForTests(mailbox());
+    const send = async () => withScope(await live(), P.portalWrite, (s) => sendNotification(s, { recipient: 'resident@example.com', subject: 'Hi', body: 'x' }, residentMailOptions()));
+    expect((await send()).adapter).toBe('console-email');
+    vi.stubEnv('SARE_MAIL_RESIDENTS', 'true');
+    expect((await send()).adapter).toBe('recorder');
   });
 
   it('sends sign-in codes and notices through the mailbox, and keeps no code', async () => {
