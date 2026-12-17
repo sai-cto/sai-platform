@@ -74,6 +74,8 @@ export type PaymentOutcome = {
   card: CardSummary | null;
   failureReason: string | null;
   failureCode: string | null;
+  /** Cancelled in Authorize.net before it settled (reported as succeeded: it was charged, then voided). */
+  voided?: boolean;
 };
 
 /** A sentence the customer or a manager can act on. */
@@ -327,16 +329,36 @@ export async function loadPayment(account: AnetAccount, transId: string): Promis
     card: last4 ? { brand: brandKey(t.payment?.creditCard?.cardType), last4, expMonth: 0, expYear: 0, funding, cardholderName: billing.name, billingAddress: billing.address } : null,
     failureReason: status === 'failed' ? declineMessage(String(t.responseCode ?? ''), t.transactionStatus) : null,
     failureCode: status === 'failed' ? (t.transactionStatus ?? null) : null,
+    ...(t.transactionStatus === 'voided' ? { voided: true } : {}),
   };
 }
 
-/** After a lost answer (a crash or timeout): the approved transaction a retry would duplicate, if any. */
-export async function findRecentCharge(account: AnetAccount, invoiceNumber: string, idempotencyKey: string): Promise<PaymentOutcome | null> {
-  const response = await anetRequest(account, 'getUnsettledTransactionListRequest', { sorting: { orderBy: 'submitTimeUTC', orderDescending: true }, paging: { limit: 100, offset: 1 } });
-  const list = (response.transactions as { transId: string; invoiceNumber?: string }[]) ?? [];
-  for (const t of list.filter((x) => x.invoiceNumber === invoiceNumber).slice(0, 10)) {
-    const found = await loadPayment(account, t.transId);
-    if (found?.metadata.idempotency_key === idempotencyKey && found.status === 'succeeded') return found;
+/** settledTransactions looks back 31 days at most. */
+const SETTLED_LOOKBACK_MS = 30 * 86_400_000;
+
+/**
+ * After a lost answer (a crash or timeout): the approved or held transaction a retry would
+ * duplicate, if any. `chargedAt` also searches what settled since then (it leaves the unsettled
+ * list overnight). Null means Authorize.net answered and has no such charge; when it cannot or
+ * will not say, this throws AnetUnreachableError, so "no answer" is never read as "not charged".
+ */
+export async function findRecentCharge(account: AnetAccount, invoiceNumber: string, idempotencyKey: string, chargedAt?: Date): Promise<PaymentOutcome | null> {
+  const response = await anetRequest(account, 'getUnsettledTransactionListRequest', { sorting: { orderBy: 'submitTimeUTC', orderDescending: true }, paging: { limit: 1000, offset: 1 } });
+  if (response.messages.resultCode !== 'Ok') throw new AnetUnreachableError(`Authorize.net refused the transaction list (${firstMessage(response).code}).`);
+  const unsettled = ((response.transactions as { transId: string; invoiceNumber?: string }[]) ?? []).filter((x) => x.invoiceNumber === invoiceNumber);
+  const unsettledMatch = await chargeWithKey(account, unsettled.map((x) => x.transId), idempotencyKey);
+  if (unsettledMatch || !chargedAt) return unsettledMatch;
+  const now = Date.now();
+  const from = new Date(Math.max(Math.min(chargedAt.getTime(), now), now - SETTLED_LOOKBACK_MS));
+  const settled = (await settledTransactions(account, from, new Date(now))).filter((x) => x.type === 'charge' && x.invoiceNumber === invoiceNumber);
+  return chargeWithKey(account, settled.map((x) => x.transId), idempotencyKey);
+}
+
+async function chargeWithKey(account: AnetAccount, transIds: string[], idempotencyKey: string): Promise<PaymentOutcome | null> {
+  for (const transId of transIds) {
+    const found = await loadPayment(account, transId);
+    if (!found) throw new AnetUnreachableError('Authorize.net lists a charge but did not give its details.');
+    if (found.metadata.idempotency_key === idempotencyKey && found.status !== 'failed') return found;
   }
   return null;
 }

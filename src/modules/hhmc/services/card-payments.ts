@@ -40,6 +40,7 @@ import {
   takePayment,
   verifyPendingRefunds,
 } from '@/core/payments/payments';
+import { HELD_REASON, NO_ANSWER_REASON } from '@/core/payments/authorizenet-provider';
 import type { CardFunding } from '@/core/payments/provider';
 import { ACCEPT_UI_SCRIPT } from '@/core/payments/authorizenet-api';
 import {
@@ -47,6 +48,7 @@ import {
   AnetUnreachableError,
   chargeToken,
   findRecentCharge,
+  loadPayment,
   isOpaque,
   paymentProfileCard,
   refundsOf,
@@ -55,6 +57,7 @@ import {
   type PaymentOutcome,
   type ProviderEvent,
 } from '@/core/payments/authorizenet-gateway';
+import { paymentEntity } from '@/core/records/core-entities';
 import { authorize, can } from '@/core/rbac/permissions';
 import { daysToReconcile, reconcileDay, reconcileHealth, recentReconciliations, type ReconcileHealth } from '@/core/payments/reconcile';
 import { createRecord, updateRecord } from '@/core/records/records';
@@ -65,7 +68,7 @@ import { invoiceStatusAfterPayment } from '../rules';
 import { hhmcEstimates, hhmcInvoices } from '../schema';
 import { loadSettings } from '../settings';
 import { cancelQueued, receiptWillBeEmailed } from './automations';
-import { afterDepositPaid, depositCovered, releaseAppointments } from './booking';
+import { afterDepositPaid, depositCovered, markNeedsScheduling, releaseAppointments } from './booking';
 import { loadCustomer, loadEstimate, loadInvoice, loadJob, money, personName, PURPOSE } from './common';
 import { applyDeposit, depositJob, estimateForDeposit } from './estimates';
 import { assertInvoiceOpen, balanceOf, creditInvoice } from './invoices';
@@ -155,6 +158,9 @@ async function depositPayable(s: Scope, estimateId: string): Promise<Payable> {
 }
 
 async function invoicePayable(s: Scope, invoiceId: string): Promise<Payable> {
+  // The job's lock first, then the invoice's, like settlePayment: the webhook for this very payment
+  // can arrive while it is being recorded, and the two must wait for each other, not collide.
+  await takeLock(s, `hhmc-estimates:${(await loadInvoice(s, invoiceId)).jobId}`);
   await takeLock(s, `hhmc-invoice-pay:${invoiceId}`);
   const invoice = await loadInvoice(s, invoiceId);
   assertInvoiceOpen(invoice);
@@ -280,8 +286,12 @@ export async function payByLink(ctx: BusinessContext, input: PayByLinkInput, now
   const billing = cleanBilling(input.billing);
   const account = anetAccountFor(ctx.environment);
   if (!account || cardMode(ctx) !== 'authorizenet') throw new ValidationError('Card payments are not available right now.');
-  const done = await withScope(ctx, linkPermission(ctx), async (s) => {
+  // An earlier payment that is held or got no answer is looked up first: never two charges for one amount.
+  const earlier = await checkPaymentByLink(ctx, now);
+  if (earlier) return earlier;
+  const done = await withScope(ctx, linkPermission(ctx), async (s): Promise<Settled> => {
     const p = await linkPayable(s);
+    await refuseWhilePending(s, p);
     const quote = quoteFor(p, { label: '', funding });
     if (quote.totalCents !== input.expectedTotalCents) throw new ValidationError('The total has changed. Check the amount and confirm again.');
     const customer = await loadCustomer(s, p.job.customerId);
@@ -311,11 +321,12 @@ export async function payByLink(ctx: BusinessContext, input: PayByLinkInput, now
       if (!(error instanceof AnetUnreachableError)) throw error;
       console.error('Authorize.net payment: no answer:', error.message);
       const found = await findRecentCharge(account, invoiceNumber, idempotencyKey).catch(() => null);
-      if (!found) throw new ValidationError('We could not get an answer from the card company. Please wait two minutes and reload this page before trying again: if your payment went through, it will show here.');
-      outcome = found;
+      // Not found does not mean not charged: kept as pending until Authorize.net can say.
+      outcome = found ?? { account, id: '', status: 'held', amountCents: quote.totalCents, metadata, customerRef: null, paymentMethodRef: null, card: null, failureReason: NO_ANSWER_REASON, failureCode: null };
     }
     return settlePayment(s, outcome, now);
   });
+  if (done.pending) await tellManagersPending(ctx, done.pending);
   if (done.confirmJobId) return { ...done.result, message: depositMessage(await afterDepositPaid(ctx, done.confirmJobId, now), done.receipt) };
   return done.result;
 }
@@ -330,7 +341,12 @@ export function depositMessage(booked: boolean, receipt: boolean): string {
 
 // ---------------------------------------------------------------- recording what Authorize.net did
 
-type Settled = { result: PayResult; confirmJobId: string | null; receipt: boolean };
+/** A card payment that is held or got no answer, as the managers are told about it. */
+type PendingAlert = { jobId: string; jobNumber: string; amount: string; what: string; reason: string };
+type Settled = { result: PayResult; confirmJobId: string | null; receipt: boolean; pending?: PendingAlert };
+
+const HELD_MESSAGE = 'Your payment is being reviewed by the card company. Please do not pay again: this page will show it once it is approved.';
+const NO_ANSWER_MESSAGE = 'The card company did not answer, so we do not know yet whether your payment went through. Please do not pay again: check here in a few minutes.';
 
 const cents = (text: string | undefined): number => (/^\d{1,10}$/.test(text ?? '') ? Number(text) : 0);
 
@@ -367,19 +383,18 @@ async function keepCard(s: Scope, customerId: string, outcome: PaymentOutcome): 
 export async function settlePayment(s: Scope, outcome: PaymentOutcome, now: Date = new Date()): Promise<Settled> {
   const m = outcome.metadata;
   if (m.sai_business !== s.ctx.business.id || m.sai_env !== s.ctx.environment || m.sai_module !== 'hhmc') throw new NotFoundError();
-  if (outcome.status === 'held')
-    return { result: { status: 'processing', message: 'Your payment is being reviewed by the card company. This page will show it once it is approved.' }, confirmJobId: null, receipt: false };
   if (!m.idempotency_key || !isUuid(m.job_id ?? '')) throw new NotFoundError();
   // The job's lock first, then the invoice's: the same order as everything else that touches them.
   await takeLock(s, `hhmc-estimates:${m.job_id}`);
   if (m.kind === 'invoice' && isUuid(m.invoice_id ?? '')) await takeLock(s, `hhmc-invoice-pay:${m.invoice_id}`);
   const succeeded = outcome.status === 'succeeded';
+  const held = outcome.status === 'held';
   let feeCents = cents(m.fee_cents);
   if (cents(m.base_cents) + feeCents !== outcome.amountCents) feeCents = 0;
   const base = m.kind === 'deposit' ? `Deposit for ${m.job_number} (${m.estimate_number})` : `Payment on ${m.invoice_number} (${m.job_number})`;
-  const { payment, created } = await recordProviderPayment(s, {
+  const { payment, created, opened } = await recordProviderPayment(s, {
     idempotencyKey: m.idempotency_key,
-    status: succeeded ? 'succeeded' : 'failed',
+    status: succeeded ? 'succeeded' : held ? 'pending' : 'failed',
     amountCents: outcome.amountCents,
     feeCents,
     description: `${base}${feeCents ? `, incl. credit card fee ${money(feeCents)}` : ''}`,
@@ -389,9 +404,19 @@ export async function settlePayment(s: Scope, outcome: PaymentOutcome, now: Date
     providerRef: outcome.id || null,
     cardBrand: outcome.card ? brandLabel(outcome.card.brand) : null,
     cardLast4: outcome.card?.last4 ?? null,
-    failureReason: outcome.failureReason,
+    failureReason: held ? (outcome.failureReason ?? HELD_REASON) : outcome.failureReason,
   });
-  if (!succeeded) return { result: { status: 'failed', message: outcome.failureReason ?? 'The card was declined. Please try another card.' }, confirmJobId: null, receipt: false };
+  if (held && payment.status !== 'succeeded') {
+    const reason = payment.failureReason ?? HELD_REASON;
+    if (opened) await pendingNote(s, m.job_id, payment.amountCents, reason);
+    return {
+      result: { status: 'processing', message: outcome.id ? HELD_MESSAGE : NO_ANSWER_MESSAGE },
+      confirmJobId: null,
+      receipt: false,
+      ...(opened ? { pending: { jobId: m.job_id, jobNumber: m.job_number, amount: money(payment.amountCents), what: base, reason } } : {}),
+    };
+  }
+  if (!succeeded && !held) return { result: { status: 'failed', message: outcome.failureReason ?? 'The card was declined. Please try another card.' }, confirmJobId: null, receipt: false };
   const receipt = await receiptWillBeEmailed(s);
   const thanks = m.kind === 'deposit' ? depositMessage((await loadJob(s, m.job_id)).stage === 'booked', receipt) : `Thank you! Your payment was received.${receipt ? ' A receipt is on its way by email.' : ''}`;
   if (!created) return { result: { status: 'succeeded', message: thanks }, confirmJobId: null, receipt };
@@ -418,6 +443,143 @@ export async function settlePayment(s: Scope, outcome: PaymentOutcome, now: Date
     await note(`A card payment of ${money(payment.amountCents)} arrived on ${invoice.invoiceNumber} for more than its balance. Refund the difference from Payments.`);
   if (credit > 0) await creditInvoice(s, invoice, payment, credit, now);
   return { result: { status: 'succeeded', message: thanks }, confirmJobId: null, receipt };
+}
+
+// ---------------------------------------------------------------- payments held, or with no answer
+
+/** How long Authorize.net gets to show a charge it never answered about, before it counts as not made. */
+const NO_ANSWER_WAIT_MS = 10 * 60_000;
+
+function pendingNote(s: Scope, jobId: string, amountCents: number, reason: string) {
+  return createRecord(s, noteEntity, {
+    jobId,
+    kind: 'note',
+    body: `A card payment of ${money(amountCents)} is not settled yet: ${reason} Do not charge the customer again until it is checked (Payments > Check with Authorize.net).`,
+    authorName: 'System',
+  });
+}
+
+async function tellManagersPending(ctx: BusinessContext, p: PendingAlert) {
+  await notifyManagers(ctx, {
+    subject: `Card payment to check: ${p.jobNumber} (${p.amount})`,
+    body: `${p.what}: ${p.amount}.\n\n${p.reason}\n\nDo not charge the customer again until it is checked. It is checked automatically every time the scheduler runs. To check it now, open the work request, find the payment and press "Check with Authorize.net". A payment held for review is approved or declined in Authorize.net:\n${siteUrl()}/console/${ctx.business.slug}/${ctx.environment}/app/jobs/${p.jobId}`,
+    subjectType: jobEntity.key,
+    subjectId: p.jobId,
+  });
+}
+
+const pendingWhere = (s: Scope, subjectId?: string) =>
+  and(s.where(payments, 'include'), eq(payments.provider, 'authorizenet'), eq(payments.status, 'pending'), subjectId ? eq(payments.subjectId, subjectId) : undefined);
+
+/** Inside the charge's own transaction (its lock is held): refuses while an earlier payment is pending. */
+async function refuseWhilePending(s: Scope, p: Payable): Promise<void> {
+  const [row] = await s.db.select({ id: payments.id }).from(payments).where(pendingWhere(s, (p.invoice ?? p.estimate)!.id)).limit(1);
+  if (row) throw new ValidationError('An earlier card payment is still being checked. Please do not pay again: reload this page in a few minutes.');
+}
+
+/**
+ * Asks Authorize.net what became of one pending payment and records it: paid, declined, still
+ * held, or (after ten minutes with no trace of it) never charged. Null = nothing is pending any more
+ * and no money was taken.
+ */
+async function settlePending(s: Scope, row: typeof payments.$inferSelect, now: Date): Promise<Settled | null> {
+  const waiting = (message: string): Settled => ({ result: { status: 'processing', message }, confirmJobId: null, receipt: false });
+  const account = anetAccountFor(s.ctx.environment);
+  const subject = await jobOfPayment(s, row);
+  if (!account || !subject || !row.idempotencyKey) return waiting(NO_ANSWER_MESSAGE);
+  const job = await loadJob(s, subject.jobId);
+  let outcome: PaymentOutcome | null;
+  try {
+    outcome = row.providerRef ? await loadPayment(account, row.providerRef) : await findRecentCharge(account, anetInvoiceNumber({ job, estimate: subject.estimate, invoice: subject.invoice }), row.idempotencyKey, row.createdAt);
+  } catch (error) {
+    if (!(error instanceof AnetUnreachableError)) throw error;
+    console.error('Authorize.net pending payment: no answer:', error.message);
+    return waiting(NO_ANSWER_MESSAGE);
+  }
+  if (!outcome && row.providerRef) return waiting(HELD_MESSAGE);
+  if (outcome && !outcome.voided) {
+    const done = await settlePayment(s, outcome, now);
+    return done.result.status === 'failed' ? null : done;
+  }
+  if (!outcome && now.getTime() - row.createdAt.getTime() < NO_ANSWER_WAIT_MS) return waiting(NO_ANSWER_MESSAGE);
+  await takeLock(s, `hhmc-estimates:${job.id}`);
+  const failureReason = outcome ? 'Cancelled in Authorize.net: the card was not charged.' : 'Authorize.net has no record of this charge: the card was not charged.';
+  // The webhook may have recorded it while we asked: only a payment still pending is closed.
+  const [still] = await s.db.select({ id: payments.id }).from(payments).where(and(pendingWhere(s), eq(payments.id, row.id))).limit(1);
+  if (!still) return null;
+  await updateRecord(s, paymentEntity, row.id, { status: 'failed', failureReason });
+  await createRecord(s, noteEntity, { jobId: job.id, kind: 'note', body: `The card payment of ${money(row.amountCents)} that was being checked did not go through. ${failureReason}`, authorName: 'System' });
+  return null;
+}
+
+/** Checks every pending card payment on one estimate or invoice. Null when none is pending any more and none was paid. */
+async function checkPending(ctx: BusinessContext, permission: string, subjectId: string, now: Date): Promise<PayResult | null> {
+  const rows = await withScope(ctx, permission, (s) => s.db.select().from(payments).where(pendingWhere(s, subjectId)).orderBy(payments.createdAt));
+  let answer: PayResult | null = null;
+  for (const row of rows) {
+    const done = await withScope(ctx, permission, (s) => settlePending(s, row, now));
+    if (!done) continue;
+    const message = done.confirmJobId ? depositMessage(await afterDepositPaid(ctx, done.confirmJobId, now), done.receipt) : done.result.message;
+    if (answer?.status !== 'succeeded') answer = { ...done.result, message };
+  }
+  return answer;
+}
+
+/** The customer's page: checks a payment that is held or got no answer. Null = nothing pending, so they may pay. */
+export async function checkPaymentByLink(ctx: BusinessContext, now: Date = new Date()): Promise<PayResult | null> {
+  return checkPending(ctx, linkPermission(ctx), ctx.link?.subjectId ?? '', now);
+}
+
+/** Whether the customer's page must show "being checked" instead of the payment form. */
+export async function hasPendingPaymentByLink(ctx: BusinessContext): Promise<boolean> {
+  const subjectId = ctx.link?.subjectId ?? '';
+  return withScope(ctx, linkPermission(ctx), async (s) => (await s.db.select({ id: payments.id }).from(payments).where(pendingWhere(s, subjectId)).limit(1)).length > 0);
+}
+
+/** "Check with Authorize.net" (managers) on a card payment that is held or got no answer. */
+export async function checkPendingPayment(ctx: BusinessContext, paymentId: string, now: Date = new Date()): Promise<string> {
+  if (ctx.link) throw new ForbiddenError(P.paymentsCharge);
+  if (!isUuid(paymentId)) throw new NotFoundError();
+  const row = await withScope(ctx, P.paymentsCharge, async (s) => {
+    authorize(ctx, CORE.paymentsWrite);
+    authorize(ctx, P.jobsWrite);
+    authorize(ctx, P.estimatesWrite);
+    authorize(ctx, P.invoicesWrite);
+    const [found] = await s.db.select().from(payments).where(and(s.where(payments), eq(payments.id, paymentId))).limit(1);
+    return found;
+  });
+  if (!row?.subjectId) throw new NotFoundError();
+  if (row.status !== 'pending') return 'This payment is already settled: reload the page.';
+  const result = await checkPending(ctx, P.paymentsCharge, row.subjectId, now);
+  if (!result) {
+    // The webhook or the scheduler may have settled it while we asked.
+    const status = await withScope(ctx, P.paymentsCharge, async (s) => (await s.db.select({ status: payments.status }).from(payments).where(and(s.where(payments), eq(payments.id, paymentId))).limit(1))[0]?.status);
+    return status === 'succeeded' ? 'Checked: the payment went through and is recorded.' : 'Checked: the card was not charged. The customer can pay again.';
+  }
+  if (result.status === 'succeeded') return 'Checked: the payment went through and is recorded.';
+  return 'Still open at Authorize.net. If it is held for review, approve or decline it there; otherwise check again in a few minutes. Do not charge the customer again yet.';
+}
+
+/** Run by the scheduler: every pending card payment, so none waits for somebody to look. */
+export async function checkPendingInScope(s: Scope, now: Date = new Date()): Promise<string> {
+  const rows = await s.db.select().from(payments).where(pendingWhere(s)).orderBy(payments.createdAt);
+  let settled = 0;
+  let failed = 0;
+  for (const row of rows) {
+    try {
+      // Each in its own transaction: one that cannot be read must not undo or stop the others.
+      const open = await withScope(s.ctx, 'business.overview.read', async (own) => {
+        const done = await settlePending(own, row, now);
+        if (done?.confirmJobId) await markNeedsScheduling(own, done.confirmJobId, now);
+        return done?.result.status === 'processing';
+      });
+      if (!open) settled += 1;
+    } catch (error) {
+      failed += 1;
+      console.error(`Pending card payment ${row.id} could not be checked:`, error instanceof Error ? error.message : error);
+    }
+  }
+  return `checked ${rows.length}, settled ${settled}${failed ? `, failed ${failed}` : ''}`;
 }
 
 // ---------------------------------------------------------------- a manager charges the balance
@@ -481,11 +643,15 @@ export async function chargeBalance(
 ): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
   if (ctx.link) throw new ForbiddenError(P.paymentsCharge);
   if (!ATTEMPT_KEY.test(input.attemptKey)) throw new ValidationError('Reload the page and try again.');
+  const earlier = isUuid(invoiceId) ? await checkPending(ctx, P.paymentsCharge, invoiceId, now) : null;
+  if (earlier?.status === 'succeeded') return { ok: true, message: 'An earlier card payment on this invoice went through and is now recorded. Nothing more was charged.' };
+  if (earlier) return { ok: false, message: 'An earlier card payment on this invoice is still being checked with Authorize.net, so nothing was charged now. Do not charge it again yet.' };
   const done = await withScope(ctx, P.paymentsCharge, async (s) => {
     authorize(ctx, CORE.paymentsWrite);
     authorize(ctx, P.invoicesWrite);
     authorize(ctx, P.jobsWrite);
     const p = await invoicePayable(s, invoiceId);
+    await refuseWhilePending(s, p);
     const invoice = p.invoice!;
     await takeLock(s, `hhmc-estimates:${p.job.id}`);
     const charge = await balanceChargeFor(s, invoice);
@@ -513,6 +679,10 @@ export async function chargeBalance(
       subjectType: invoiceEntity.key,
       subjectId: invoice.id,
     });
+    if (payment.status === 'pending') {
+      await pendingNote(s, p.job.id, payment.amountCents, payment.failureReason ?? NO_ANSWER_REASON);
+      return { ok: false as const, reason: payment.failureReason ?? NO_ANSWER_REASON, alert: null };
+    }
     if (payment.status !== 'succeeded') {
       const reason = payment.failureReason ?? 'The card was declined.';
       await createRecord(s, noteEntity, { jobId: p.job.id, kind: 'note', body: `The saved card (${quote.card}) could not be charged ${money(quote.totalCents)} for ${invoice.invoiceNumber}: ${reason} The invoice stays open; send the customer the payment link.`, authorName: ctx.actor.name });
@@ -524,6 +694,7 @@ export async function chargeBalance(
   });
   if (done.ok) return { ok: true, message: `Charged ${money(done.total)}.${done.receipt ? ' The receipt is on its way to the customer.' : ' No receipt email is sent (automatic customer emails are off): send one from the invoice if needed.'}` };
   const a = done.alert;
+  if (!a) return { ok: false, message: `Not settled yet. ${done.reason} Do not charge the customer again: press "Check with Authorize.net" on the payment in a few minutes.` };
   await notifyManagers(ctx, {
     subject: `Card declined: ${a.invoiceNumber} (${a.customer})`,
     body: `The saved card ${a.card} was declined when ${ctx.actor.name} tried to charge ${a.total} for invoice ${a.invoiceNumber} (${a.jobNumber}, ${a.customer}).\n\nReason: ${done.reason}\n\nThe invoice is still open. Open it and press "Send payment link" so the customer can pay with another card:\n${siteUrl()}/console/${ctx.business.slug}/${ctx.environment}/app/invoices/${invoiceId}`,
@@ -547,8 +718,11 @@ export async function savedCardForLink(ctx: BusinessContext): Promise<BalanceCha
 export async function paySavedCardByLink(ctx: BusinessContext, input: { attemptKey: string; expectedTotalCents: number }, now: Date = new Date()): Promise<PayResult> {
   if (ctx.link?.purpose !== PURPOSE.invoice) throw new NotFoundError();
   if (!ATTEMPT_KEY.test(input.attemptKey)) throw new ValidationError('Reload the page and try again.');
-  return withScope(ctx, P.customerInvoice, async (s) => {
+  const earlier = await checkPaymentByLink(ctx, now);
+  if (earlier) return earlier;
+  const done = await withScope(ctx, P.customerInvoice, async (s): Promise<{ result: PayResult; pending?: PendingAlert }> => {
     const p = await linkPayable(s);
+    await refuseWhilePending(s, p);
     const invoice = p.invoice!;
     await takeLock(s, `hhmc-estimates:${p.job.id}`);
     const charge = await balanceChargeFor(s, invoice);
@@ -557,7 +731,7 @@ export async function paySavedCardByLink(ctx: BusinessContext, input: { attemptK
     if (quote.totalCents !== input.expectedTotalCents) throw new ValidationError('The total has changed. Check the amount and confirm again.');
     const idempotencyKey = `${p.keyPrefix}:${input.attemptKey}`;
     const [already] = await s.db.select().from(payments).where(and(s.where(payments, 'include'), eq(payments.idempotencyKey, idempotencyKey))).limit(1);
-    if (already?.status === 'succeeded') return { status: 'succeeded', message: 'Thank you! Your payment was received.' };
+    if (already?.status === 'succeeded') return { result: { status: 'succeeded', message: 'Thank you! Your payment was received.' } };
     const payment = await takePayment(s, {
       amountCents: quote.totalCents,
       feeCents: quote.feeCents,
@@ -574,10 +748,17 @@ export async function paySavedCardByLink(ctx: BusinessContext, input: { attemptK
       subjectType: invoiceEntity.key,
       subjectId: invoice.id,
     });
-    if (payment.status !== 'succeeded') return { status: 'failed', message: `${payment.failureReason ?? 'The card was declined.'} Please enter another card.` };
+    if (payment.status === 'pending') {
+      const reason = payment.failureReason ?? NO_ANSWER_REASON;
+      await pendingNote(s, p.job.id, payment.amountCents, reason);
+      return { result: { status: 'processing', message: payment.providerRef ? HELD_MESSAGE : NO_ANSWER_MESSAGE }, pending: { jobId: p.job.id, jobNumber: p.job.jobNumber, amount: money(payment.amountCents), what: p.description, reason } };
+    }
+    if (payment.status !== 'succeeded') return { result: { status: 'failed', message: `${payment.failureReason ?? 'The card was declined.'} Please enter another card.` } };
     await creditInvoice(s, invoice, payment, quote.baseCents, now);
-    return { status: 'succeeded', message: `Thank you! Your payment was received.${(await receiptWillBeEmailed(s)) ? ' A receipt is on its way by email.' : ''}` };
+    return { result: { status: 'succeeded', message: `Thank you! Your payment was received.${(await receiptWillBeEmailed(s)) ? ' A receipt is on its way by email.' : ''}` } };
   });
+  if (done.pending) await tellManagersPending(ctx, done.pending);
+  return done.result;
 }
 
 /** Tells the managers by email (the company address in Settings, and whoever is acting). Best effort. */
@@ -628,9 +809,11 @@ async function applyRefund(s: Scope, payment: typeof payments.$inferSelect, amou
   const baseShare = payment.amountCents > 0 ? mulDivRound(amountCents, payment.amountCents - payment.feeCents, payment.amountCents) : 0;
   const notes: string[] = [];
   let invoice = subject.invoice;
-  if (subject.estimate) {
+  // A deposit: paid on the estimate, or (moves brought over from Movegistics) on the work request.
+  if (!subject.invoice) {
     const estimate = subject.estimate;
-    if (estimate.depositPaymentId === payment.id)
+    // An imported deposit has no payment id on the estimate.
+    if (estimate && (estimate.depositPaymentId === payment.id || estimate.depositPaymentId === null))
       await updateRecord(system, estimateEntity, estimate.id, { depositPaidCents: Math.max(0, estimate.depositPaidCents - amountCents) });
     const [billed] = await s.db
       .select()
@@ -648,7 +831,7 @@ async function applyRefund(s: Scope, payment: typeof payments.$inferSelect, amou
       const wholePaymentBack = payment.refundedCents + amountCents >= payment.amountCents;
       if (job.stage === 'booked' && !wholePaymentBack) {
         notes.push('The move stays booked (a partial refund). Cancel it on the work request if the customer is not moving with us.');
-      } else if (job.stage === 'booked' && !depositCovered(await depositsReceived(s, job.id), estimate.depositCents)) {
+      } else if (job.stage === 'booked' && estimate && !depositCovered(await depositsReceived(s, job.id), estimate.depositCents)) {
         await releaseAppointments(system, job.id, 'Deposit refunded');
         await moveStage(system, job.id, 'estimate_sent', {}, now);
         await cancelQueued(system, { triggers: ['job_booked', 'move_reminder'], jobId: job.id }, 'The deposit was refunded.');

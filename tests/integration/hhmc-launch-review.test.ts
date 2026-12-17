@@ -154,12 +154,12 @@ describe('#1 with Authorize.net: the browser loses the answer and the webhook ar
     const { job, estimate } = await signedJob(ctx, date);
     const customer = await linkOf(ctx, estimate.id);
     const quote = await quoteByLink(customer, 'credit');
-    // The charge goes through, but the answer and the look-up both fail: the customer sees an error.
+    // The charge goes through, but the answer and the look-up both fail: the customer is told not to pay again.
     anet.loseNextAnswer();
     anet.outage('getUnsettledTransactionListRequest');
-    await expect(payByLink(customer, { opaque: anet.token('visa'), funding: 'credit', billing: BILLING, attemptKey: `a${tag()}`, expectedTotalCents: quote.totalCents, ip: null })).rejects.toThrow(/could not get an answer/);
+    expect(await payByLink(customer, { opaque: anet.token('visa'), funding: 'credit', billing: BILLING, attemptKey: `a${tag()}`, expectedTotalCents: quote.totalCents, ip: null })).toMatchObject({ status: 'processing', message: expect.stringMatching(/did not answer/) });
     anet.up();
-    expect(await paymentsOf(ctx, estimate.id)).toHaveLength(0);
+    expect((await paymentsOf(ctx, estimate.id)).map((p) => p.status)).toEqual(['pending']);
     // Later: Authorize.net's webhook.
     const charge = anet.all().filter((t) => t.type === 'charge').pop()!;
     const n = anet.notification('net.authorize.payment.authcapture.created', charge.transId);
@@ -179,7 +179,8 @@ describe('#1 with Authorize.net: the browser loses the answer and the webhook ar
     const quote = await quoteByLink(customer, 'debit');
     anet.loseNextAnswer();
     anet.outage('getUnsettledTransactionListRequest');
-    await expect(payByLink(customer, { opaque: anet.token('visa'), funding: 'debit', billing: BILLING, attemptKey: `a${tag()}`, expectedTotalCents: quote.totalCents, ip: null })).rejects.toThrow();
+    // Not known yet: kept as pending (REV-2), and the webhook settles it.
+    expect((await payByLink(customer, { opaque: anet.token('visa'), funding: 'debit', billing: BILLING, attemptKey: `a${tag()}`, expectedTotalCents: quote.totalCents, ip: null })).status).toBe('processing');
     anet.up();
     const charge = anet.all().filter((t) => t.type === 'charge').pop()!;
     const n = anet.notification('net.authorize.payment.authcapture.created', charge.transId);

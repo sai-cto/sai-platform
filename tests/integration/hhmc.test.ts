@@ -759,8 +759,8 @@ describe('review gate round 2: regressions', () => {
     const fs = await import('node:fs');
     const source = fs.readFileSync('src/modules/hhmc/actions.ts', 'utf8');
     const linkActions = source.split('export async function ').filter((block) => block.includes('requireLinkContext('));
-    // "Sign and pay deposit" (estimate link) and "Pay" (invoice link).
-    expect(linkActions.length).toBe(2);
+    // "Sign and pay deposit" (estimate link), "Pay" (invoice link) and "Check my payment" (both).
+    expect(linkActions.length).toBe(3);
     for (const block of linkActions) {
       const called = [...block.matchAll(/await (\w+)\(ctx/g)].map((m) => m[1]);
       expect(called.length).toBeGreaterThan(0);

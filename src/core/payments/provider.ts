@@ -52,7 +52,8 @@ export type ChargeRequest = {
 
 export type ChargeResult =
   | { ok: true; providerRef: string; cardBrand?: string; cardLast4?: string }
-  | { ok: false; failureReason: string; failureCode?: string; providerRef?: string };
+  /** pending: held for review, or no answer: the card may have been charged, so never just try again. */
+  | { ok: false; failureReason: string; failureCode?: string; providerRef?: string; pending?: boolean };
 
 export type RefundRequest = {
   providerRef: string;

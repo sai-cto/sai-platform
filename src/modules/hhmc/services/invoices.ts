@@ -43,7 +43,7 @@ import {
   renderEmail,
 } from './common';
 import { jobDaysOf, timeEntriesOf } from './booking';
-import { moveStage } from './jobs';
+import { depositCredit, depositPending, moveStage } from './jobs';
 import { isTruckDayLine, truckDaysCovered } from './day-charges';
 import { describeManual, manualDetails, type ManualPaymentInput } from './manual-payment';
 import { pageOf } from './paging';
@@ -110,6 +110,9 @@ export async function createInvoice(
       .where(and(s.where(hhmcEstimates, 'include'), eq(hhmcEstimates.jobId, jobId), eq(hhmcEstimates.status, 'signed')))
       .limit(1);
     if (!estimate) throw new ValidationError('The job has no signed estimate.');
+    // Its result decides what this invoice credits: without it the customer would be billed the deposit again.
+    if (await depositPending(s, jobId))
+      throw new ValidationError('The card payment for the deposit is still being checked. Press "Check with Authorize.net" on it under Payments, then create the invoice.');
     const settings = await loadSettings(ctx);
     let days = await jobDaysOf(s, jobId);
     // QA, Dec 3 2026: an invoice made weeks before the move marked it Completed early. From the
@@ -144,8 +147,7 @@ export async function createInvoice(
       convenienceFeeOn: false,
       serviceTaxBp: estimate.snapshot.serviceTaxBp,
       convenienceFeeBp: 0,
-      // The deposit's base amount: the card fee paid on it was a fee, not a credit (H4).
-      depositReceivedCents: estimate.depositPaidCents > 0 ? estimate.depositCents : 0,
+      depositReceivedCents: await depositCredit(s, jobId, estimate),
     });
     for (const [i, l] of lines.lines.entries()) {
       await createRecord(s, invoiceLineEntity, {

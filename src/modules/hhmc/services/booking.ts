@@ -295,6 +295,13 @@ async function confirmBooking(s: Scope, job: typeof hhmcJobs.$inferSelect, days:
   await queueMoveReminders(s, job, days[0], customer.email, now);
 }
 
+/** A paid move that is not on the calendar yet goes to "Paid, needs scheduling", with a note. */
+export async function markNeedsScheduling(s: Scope, jobId: string, now: Date): Promise<void> {
+  if ((await loadJob(s, jobId)).stage !== 'estimate_sent') return;
+  await updateRecord(s, jobEntity, jobId, { bookingStatus: 'needs_scheduling', bookingIssue: 'Deposit paid. Check the date with the customer, then press Confirm move.', bookingCheckedAt: now });
+  await createRecord(s, noteEntity, { jobId, kind: 'note', body: 'Deposit paid by card. The move is not on the calendar yet: check the date with the customer, then press Confirm move.', authorName: 'System' });
+}
+
 /**
  * The deposit was just paid by card (BOOK-2: confirming is a manager's step, never automatic).
  * The move is NOT put on the calendar: customers sometimes pay and then want to change the date.
@@ -312,8 +319,7 @@ export async function afterDepositPaid(ctx: BusinessContext, jobId: string, now:
       const job = await loadJob(s, jobId);
       if (job.stage === 'booked') return true;
       if (job.stage !== 'estimate_sent') return false;
-      await updateRecord(s, jobEntity, jobId, { bookingStatus: 'needs_scheduling', bookingIssue: 'Deposit paid. Check the date with the customer, then press Confirm move.', bookingCheckedAt: now });
-      await createRecord(s, noteEntity, { jobId, kind: 'note', body: 'Deposit paid by card. The move is not on the calendar yet: check the date with the customer, then press Confirm move.', authorName: 'System' });
+      await markNeedsScheduling(s, jobId, now);
       return false;
     });
   } catch (error) {

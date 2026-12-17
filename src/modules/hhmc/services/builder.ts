@@ -33,7 +33,7 @@ import { loadJob } from './common';
 import { parseQty, type SectionKey } from './pricing';
 import { editableQuote, quoteLines, syncMileageLines } from './quote';
 import { refreshServiceType } from './jobs';
-import { syncDayLines } from './day-charges';
+import { followCrew, syncDayLines } from './day-charges';
 import { sectionOfItem } from '../charge-groups';
 
 import { quoteEditable, TRUCK_SIZES, type TruckSize } from '../rules';
@@ -94,6 +94,11 @@ export function isTruckLine(name: string): boolean {
   return /\btruck\b.*\b(local|long distance)\b/i.test(name);
 }
 
+/** A labor line the builder makes: "3 Men", "3 Men – Load" (a later day's "3 Men – Day 2" is not one). */
+export function isBuilderLaborLine(name: string): boolean {
+  return /^\d+ Men( [–-] (Load|Drive|Unload))?$/i.test(name.trim());
+}
+
 function find(catalog: CatalogRow[], name: string): CatalogRow {
   const row = catalog.find((c) => c.isActive && sameName(c.name, name));
   if (!row) throw new ValidationError(`The line item "${name}" is missing or switched off. Add it in Settings › Line items.`);
@@ -149,7 +154,7 @@ export function buildLines(
   if (!lines.length) throw new ValidationError('Enter the labor hours (load, drive and unload, or one total).');
 
   let truckPricing: BuildResult['truckPricing'] = 'own_truck';
-  if (!input.ownTruck) {
+  if (!input.ownTruck && input.truckCount > 0) {
     const longDistance = input.distanceTenths !== null && input.distanceTenths > Math.round(settings.longDistanceMiles * 10);
     if (input.distanceTenths === null) warnings.push('No mileage yet: priced as a local move. Enter the miles to check.');
     const days = input.truckDaysHundredths > 0 ? input.truckDaysHundredths : 100;
@@ -215,7 +220,8 @@ const builderForm = z.object({
   cornellian: z.boolean().default(false),
   ownTruck: z.boolean().default(false),
   truckSize: z.enum(TRUCK_SIZES).default('16'),
-  truckCount: z.coerce.number().int().min(1).max(10).default(1),
+  /** 0 = labor only: no truck is charged. */
+  truckCount: z.coerce.number().int().min(0).max(10).default(1),
   /** Price the trucks picked on the work request (each at its own size). */
   usePickedTrucks: z.boolean().default(false),
   truckDays: hours('Truck days'),
@@ -289,12 +295,15 @@ export async function applyBuilder(ctx: BusinessContext, jobId: string, raw: unk
       settings,
     );
     const existing = await quoteLines(s, quote.id);
-    // The builder prices the truck, so a truck line already on the quote (e.g. the default
-    // "16' Truck Local" every new local work request starts with) is replaced, never doubled.
-    const remove = f.replace ? existing : existing.filter((l) => isTruckLine(l.name));
+    // What the builder prices is replaced, never doubled, when it is used again: the labor, and the
+    // truck (also the default "16' Truck Local" a new local work request starts with). Everything
+    // else on the quote stays, including the coverage somebody chose.
+    const remove = f.replace ? existing : existing.filter((l) => isTruckLine(l.name) || (!l.jobDayId && isBuilderLaborLine(l.name)));
+    const hasCoverage = !f.replace && existing.some((l) => l.section === 'valuation');
+    const lines = hasCoverage ? result.lines.filter((l) => l.section !== 'valuation') : result.lines;
     for (const l of remove) await archiveRecord(s, quoteLineEntity, l.id);
     let order = existing.length - remove.length;
-    for (const l of result.lines) await createRecord(s, quoteLineEntity, { ...l, quoteId: quote.id, sortOrder: order++ });
+    for (const l of lines) await createRecord(s, quoteLineEntity, { ...l, quoteId: quote.id, sortOrder: order++ });
     await updateRecord(s, jobEntity, job.id, {
       crewSize: f.crewSize,
       cornellian: f.cornellian,
@@ -310,9 +319,10 @@ export async function applyBuilder(ctx: BusinessContext, jobId: string, raw: unk
     });
     // Typed-in miles can make a one-state move Intrastate (over the local miles setting).
     await refreshServiceType(s, jobId);
+    await followCrew(s, job, f.crewSize);
     // Every day after the first keeps its own labor and truck-day charges (DAY-1).
     await syncDayLines(s, jobId);
-    return result;
+    return { ...result, lines };
   });
 }
 

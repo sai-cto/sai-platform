@@ -4,6 +4,7 @@
  * HTML, not PDF: no PDF library is approved (DECISIONS A3); a browser prints it to PDF.
  */
 import type { hhmcEstimates } from '../schema';
+import { forCustomer } from '../imported-text';
 import type { Brand } from '../settings';
 import { computeDeposit, formatQty, SECTIONS } from './pricing';
 
@@ -14,7 +15,7 @@ const usd = (cents: number) =>
 const pct = (bp: number) => `${(bp / 100).toString()}%`;
 
 export function estimateDocument(businessName: string, e: typeof hhmcEstimates.$inferSelect, brand?: Brand): string {
-  const snap = e.snapshot;
+  const snap = forCustomer(e.snapshot);
   const deposit = computeDeposit(e, snap.depositBp, { byCard: snap.convenienceFeeOn, convenienceFeeBp: snap.convenienceFeeBp });
   const sections = SECTIONS.filter((sec) => snap.lines.some((l) => l.section === sec.key))
     .map((sec) => {

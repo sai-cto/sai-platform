@@ -316,7 +316,10 @@ export function SignAndPay(p: CardFormProps) {
             </fieldset>
           ) : null}
 
-          {usingSaved ? null : p.mode === 'mock' ? (
+          {/* Hidden, not removed, while the saved card is chosen: Authorize.net's script binds to its
+              button once, when it loads, so a button added later would do nothing. */}
+          <div className="space-y-3" hidden={usingSaved}>
+          {p.mode === 'mock' ? (
             <div className="text-xl">
               <label className="mb-1 block font-medium" htmlFor={`${id}-mock`}>Card (test mode)</label>
               <select id={`${id}-mock`} className={`${inputClass} !text-xl`} value={mockCard} onChange={(e) => setMockCard(e.target.value)} data-testid="mock-card" aria-describedby={`${id}-mock-hint`}>
@@ -380,6 +383,7 @@ export function SignAndPay(p: CardFormProps) {
               <p className="text-lg text-zinc-500">{`Card details are entered in Authorize.net's secure form and never reach our servers.${anet.sandbox ? ' Test mode: no real card is charged.' : ''}`}</p>
             </>
           )}
+          </div>
         </section>
       )}
 

@@ -19,7 +19,7 @@ import { SERVICE_TYPE_LABELS, TERMS_LABELS } from '../rules';
 import type { hhmcEstimates } from '../schema';
 import { brandOf, loadSettings, termsUrlOf, type Brand } from '../settings';
 import { PURPOSE } from '../services/common';
-import { cardFormConfig, cardMode, receiptByLink, savedCardForLink, type ReceiptLine } from '../services/card-payments';
+import { cardFormConfig, cardMode, hasPendingPaymentByLink, receiptByLink, savedCardForLink, type ReceiptLine } from '../services/card-payments';
 import { clausesFor, consentLabelFor, ESIGN_CONSENT_TEXT, SIGNATURE_INTENT, signingFlowFor } from '../services/esign';
 import type { SignPart } from './sign-and-pay';
 import { bookingOutcomeByLink, depositDueByCard, openEstimateByLink, SIGNED_COPY_LINK_NAME, type BookingOutcome } from '../services/estimates';
@@ -27,6 +27,8 @@ import { balanceOf, cardBalanceOf, openInvoiceByLink } from '../services/invoice
 import { baseTotalCents, formatQty, lineTotalCents, SECTIONS } from '../services/pricing';
 import { formatDay } from './parts';
 import { PrintButton } from './print-button';
+import { customerLineName, forCustomer } from '../imported-text';
+import { CheckPayment } from './check-payment';
 import { SignAndPay } from './sign-and-pay';
 
 const pct = (bp: number) => `${bp / 100}%`;
@@ -51,7 +53,7 @@ function Receipt({ lines }: { lines: ReceiptLine[] }) {
 }
 
 function Prices({ e }: { e: typeof hhmcEstimates.$inferSelect }) {
-  const s = e.snapshot;
+  const s = forCustomer(e.snapshot);
   return (
     <dl className="space-y-1 text-xl tabular-nums">
       {SECTIONS.filter((sec) => s.lines.some((l) => l.section === sec.key)).map((sec) => (
@@ -136,7 +138,7 @@ function billingOf(s: { customerName: string; originAddress: string | null }) {
 async function EstimateReview({ ctx, basePath, searchParams, linkToken }: PortalPageProps) {
   const preview = searchParams.preview === '1';
   const { estimate: e, settings, expired, termsPdf } = await openEstimateByLink(ctx, new Date(), { markViewed: !preview });
-  const s = e.snapshot;
+  const s = forCustomer(e.snapshot);
   const business = ctx.business.name;
   const brand = brandOf(await loadSettings(ctx), business);
   if (e.status === 'void')
@@ -152,7 +154,8 @@ async function EstimateReview({ ctx, basePath, searchParams, linkToken }: Portal
   const receipt = paid ? await receiptByLink(ctx) : [];
   // What the page says about the date comes from the booking itself, never from the payment.
   const outcome = paid ? await bookingOutcomeByLink(ctx) : null;
-  const anet = !paid && !expired && !preview ? await cardFormConfig(ctx) : null;
+  const checking = signed && !paid && (await hasPendingPaymentByLink(ctx));
+  const anet = !paid && !expired && !preview && !checking ? await cardFormConfig(ctx) : null;
   // The same clauses (and words) the server fingerprints when the customer signs.
   const termsVersion = termsPdf?.version ?? NO_TERMS_PDF;
   // NY moves sign once; interstate moves keep the initials (SIGN-1).
@@ -277,8 +280,10 @@ async function EstimateReview({ ctx, basePath, searchParams, linkToken }: Portal
                     <p className="font-semibold text-emerald-800" data-testid="signed-done">{`✓ SIGNED by ${e.signatureName} on ${formatDateTime(e.signedAt)}`}</p>
                     <SignedCopyLink basePath={basePath} />
                   </div>
+                  {checking ? <CheckPayment token={tokenOf({ linkToken, basePath })} preview={preview} /> : (<>
                   <p className="mb-4 text-xl">{`Pay the deposit: ${formatMoney(deposit.depositCents)} (${settings.depositPercent}% of the price). Then press `}<strong>PAY DEPOSIT</strong>.</p>
                   <SignAndPay key="pay" token={tokenOf({ linkToken, basePath })} mode={mode} anet={anet} sign={null} kind="deposit" debitTotalCents={deposit.depositCents} creditTotalCents={deposit.totalDueCents} feeLabel={null} billing={billingOf(s)} savedCard={null} brandColor={brand.color} preview={preview} />
+                  </>)}
                   <p className="mt-4 text-xl text-zinc-600">Once the deposit is paid, our office confirms your move date with you.</p>
                 </>
               ) : (
@@ -346,7 +351,8 @@ async function InvoicePay({ ctx, basePath, searchParams, linkToken }: PortalPage
   const brand = brandOf(await loadSettings(ctx), ctx.business.name);
   const receipt = await receiptByLink(ctx);
   const open = invoice.status !== 'paid' && invoice.status !== 'void' && balance > 0;
-  const anet = open && !preview ? await cardFormConfig(ctx) : null;
+  const checking = open && (await hasPendingPaymentByLink(ctx));
+  const anet = open && !preview && !checking ? await cardFormConfig(ctx) : null;
   const saved = open ? await savedCardForLink(ctx) : null;
   return (
     <Shell business={ctx.business.name} brand={brand} title={`Invoice ${invoice.invoiceNumber}`}>
@@ -354,7 +360,7 @@ async function InvoicePay({ ctx, basePath, searchParams, linkToken }: PortalPage
         <p className="mb-3 text-xl text-zinc-600">{`${formatDay(invoice.invoiceDate)} · ${TERMS_LABELS[invoice.terms]} · due ${formatDay(invoice.dueDate)}`}</p>
         <ul className="space-y-1 text-xl">
           {lines.map((l) => (
-            <li key={l.id} className="flex justify-between gap-2"><span>{`${l.name} · ${formatQty(l.qtyHundredths)} ${l.unit}`}</span><span className="tabular-nums">{formatMoney(lineTotalCents(l))}</span></li>
+            <li key={l.id} className="flex justify-between gap-2"><span>{`${customerLineName(l.name)} · ${formatQty(l.qtyHundredths)} ${l.unit}`}</span><span className="tabular-nums">{formatMoney(lineTotalCents(l))}</span></li>
           ))}
         </ul>
         <dl className="mt-3 space-y-1 border-t border-zinc-200 pt-2 text-xl tabular-nums">
@@ -373,7 +379,7 @@ async function InvoicePay({ ctx, basePath, searchParams, linkToken }: PortalPage
         <BigCard><p className="text-xl">This invoice was cancelled.</p></BigCard>
       ) : (
         <StepCard step={1} title="Please pay" brandColor={brand.color}>
-          <SignAndPay
+          {checking ? <CheckPayment token={tokenOf({ linkToken, basePath })} preview={preview} /> : <SignAndPay
             token={tokenOf({ linkToken, basePath })}
             mode={mode}
             anet={anet}
@@ -386,7 +392,7 @@ async function InvoicePay({ ctx, basePath, searchParams, linkToken }: PortalPage
             savedCard={saved ? { label: saved.card, totalCents: saved.totalCents } : null}
             brandColor={brand.color}
             preview={preview}
-          />
+          />}
         </StepCard>
       )}
     </Shell>

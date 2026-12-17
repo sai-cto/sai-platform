@@ -50,6 +50,8 @@ export function installFakeAnet() {
   const down = new Set<string>();
   /** The next refund or void goes through, but its answer is lost. */
   let loseRefundAnswer = false;
+  /** The next charge is held by the fraud review. */
+  let holdOnce = false;
   const calls: string[] = [];
   const id = () => String(++next);
   const ok = (extra: Record<string, unknown> = {}) => ({ ...extra, messages: { resultCode: 'Ok', message: [{ code: 'I00001', text: 'Successful.' }] } });
@@ -60,9 +62,9 @@ export function installFakeAnet() {
     return Array.isArray(raw) ? raw : [];
   };
 
-  function txResponse(t: Txn, code: '1' | '2', errors?: { errorCode: string; errorText: string }[]) {
-    const body = { transactionResponse: { responseCode: code, transId: code === '1' ? t.transId : '0', accountNumber: last4(t.card.number), accountType: t.card.type, ...(errors ? { errors } : { messages: [{ code: '1', description: 'This transaction has been approved.' }] }) } };
-    return code === '1' ? ok(body) : err('E00027', 'The transaction was unsuccessful.', body);
+  function txResponse(t: Txn, code: '1' | '2' | '4', errors?: { errorCode: string; errorText: string }[]) {
+    const body = { transactionResponse: { responseCode: code, transId: code === '2' ? '0' : t.transId, accountNumber: last4(t.card.number), accountType: t.card.type, ...(errors ? { errors } : { messages: [{ code: '1', description: 'This transaction has been approved.' }] }) } };
+    return code !== '2' ? ok(body) : err('E00027', 'The transaction was unsuccessful.', body);
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a fake reading loosely shaped Authorize.net JSON
@@ -112,12 +114,16 @@ export function installFakeAnet() {
           txns.set(t.transId, t);
           return txResponse(t, '2', [{ errorCode: '2', errorText: 'This transaction has been declined.' }]);
         }
+        if (holdOnce) {
+          holdOnce = false;
+          t.status = 'FDSPendingReview';
+        }
         txns.set(t.transId, t);
         if (unreachableOnce) {
           unreachableOnce = false;
           throw new Error('socket hang up');
         }
-        return txResponse(t, '1');
+        return txResponse(t, t.status === 'FDSPendingReview' ? '4' : '1');
       }
       case 'createCustomerProfileFromTransactionRequest': {
         const t = txns.get(r.transId);
@@ -230,6 +236,10 @@ export function installFakeAnet() {
     /** The next refund goes through but its answer is lost on the way back. */
     loseNextRefundAnswer() {
       loseRefundAnswer = true;
+    },
+    /** The next charge is held for review; set its txn(...).status to decide it. */
+    holdNext() {
+      holdOnce = true;
     },
     /** The next charge goes through but its answer is lost on the way back. */
     loseNextAnswer() {

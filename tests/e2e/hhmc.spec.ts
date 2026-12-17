@@ -111,6 +111,22 @@ test('a move from lead to Completed · paid, with the customer signing and payin
   await expect(customer.getByTestId('signed-done')).toContainText(`SIGNED by Robin Browser${tag}`);
   await expect(customer.getByTestId('signed-copy').first()).toBeVisible();
   await expect(customer.getByTestId('sign-and-pay-button')).toHaveText('Pay deposit $136.50');
+
+  // A card payment that is held, or got no answer: "being checked" instead of the payment form.
+  await asOwner(async (sql) => sql`
+    insert into payments (business_id, environment, amount_cents, status, provider, subject_type, subject_id, idempotency_key, failure_reason)
+    select e.business_id, e.environment, e.deposit_cents, 'pending', 'authorizenet', 'hhmc.estimate', e.id, ${`e2e-pending-${tag}`}, 'Held for review.'
+    from hhmc_estimates e where e.signature_name = ${`Robin Browser${tag}`}`);
+  await customer.reload();
+  await expect(customer.getByTestId('payment-pending')).toContainText('Please do not pay again.');
+  await expect(customer.getByTestId('sign-and-pay-button')).toHaveCount(0);
+  await customer.getByRole('button', { name: 'Check my payment' }).click();
+  await expect(customer.getByTestId('payment-pending').getByRole('status')).toContainText('Please do not pay again');
+  await page.reload();
+  await expect(page.getByTestId('payment-being-checked').first()).toContainText('Do not charge the customer again');
+  await asOwner(async (sql) => sql`delete from payments where idempotency_key = ${`e2e-pending-${tag}`}`);
+  await customer.reload();
+  await expect(customer.getByTestId('sign-and-pay-button')).toHaveText('Pay deposit $136.50');
   // A declined card first: the estimate stays signed and the page asks for another card.
   await customer.getByTestId('mock-card').selectOption('mock_declined');
   await customer.getByTestId('sign-and-pay-button').click();

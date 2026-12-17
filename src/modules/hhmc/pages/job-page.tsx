@@ -31,6 +31,7 @@ import {
   releaseBookingAction,
   rescheduleJobAction,
   removeJobDayAction,
+  updateJobDayAction,
   removeQuoteLineAction,
   updateQuoteLineAction,
   reopenJobAction,
@@ -699,6 +700,21 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
               </div>
             ) : null}
             {canWrite && quoteEditable(job.stage) ? (
+              <>
+              {days.map((d) => (
+                <Disclosure key={d.id} summary={`Change ${formatDay(d.dayDate)} (start time, hours, crew)`}>
+                  <ActionForm action={updateJobDayAction.bind(null, slug, mode, job.id, d.id)} submitLabel="Save day" resetOnSuccess={false}>
+                    <input type="hidden" name="dayDate" value={d.dayDate} />
+                    <input type="hidden" name="notes" value={d.notes ?? ''} />
+                    <div className="grid gap-3 sm:grid-cols-4">
+                      <Field label="Start" htmlFor={`jd-start-${d.id}`}><input id={`jd-start-${d.id}`} name="startTime" type="time" required defaultValue={d.startTime.slice(0, 5)} className={inputClass} /></Field>
+                      <Field label="Hours" htmlFor={`jd-hours-${d.id}`}><input id={`jd-hours-${d.id}`} name="hours" inputMode="decimal" required defaultValue={String(d.durationMinutes / 60)} className={inputClass} /></Field>
+                      <Field label="Movers" htmlFor={`jd-crew-${d.id}`}><input id={`jd-crew-${d.id}`} name="crewSize" type="number" min={1} required defaultValue={d.crewSize} className={inputClass} /></Field>
+                      <Field label="Trucks" htmlFor={`jd-trucks-${d.id}`}><input id={`jd-trucks-${d.id}`} name="trucks" type="number" min={0} required defaultValue={d.trucks} className={inputClass} /></Field>
+                    </div>
+                  </ActionForm>
+                </Disclosure>
+              ))}
               <Disclosure summary="Add a day (multi-day move)">
                 <ActionForm action={addJobDayAction.bind(null, slug, mode, job.id)} submitLabel="Add day">
                   <div className="grid gap-3 sm:grid-cols-5">
@@ -710,6 +726,7 @@ export async function JobPage({ ctx, params, basePath }: PortalPageProps) {
                   </div>
                 </ActionForm>
               </Disclosure>
+              </>
             ) : null}
           </Card>
 

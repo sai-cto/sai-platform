@@ -29,6 +29,7 @@ import {
   markSoldOut,
   releaseBooking,
   removeJobDay,
+  updateJobDay,
   setActualTime,
   setDayTime,
   setTimeDecision,
@@ -85,8 +86,9 @@ import {
 import { applyBuilder, refreshMileage, setMileageByHand } from './services/builder';
 import { teamMemberOrSelf } from './services/team';
 import { leadRouteStops, leadStops, refreshLeadRoute } from './services/lead-route';
+import { clientIp } from '@/core/http/client-ip';
 import { createCatalogItem, updateCatalogItem, updateTemplate } from './services/settings';
-import { chargeBalance, depositMessage, parseFunding, payByLink, paySavedCardByLink, refundJobPayment, retryReconciliation, verifyRefund, type BillingInput, type PayResult } from './services/card-payments';
+import { chargeBalance, checkPaymentByLink, checkPendingPayment, depositMessage, parseFunding, payByLink, paySavedCardByLink, refundJobPayment, retryReconciliation, verifyRefund, type BillingInput, type PayResult } from './services/card-payments';
 import type { Opaque } from '@/core/payments/authorizenet-gateway';
 import { revealSavedCard, type CardDetails } from './services/saved-cards';
 
@@ -338,7 +340,7 @@ export async function buildQuoteAction(slug: string, mode: string, jobId: string
       originNotes: text(form, 'originNotes'),
       destinationNotes: text(form, 'destinationNotes'),
     });
-    const kind = result.truckPricing === 'long_distance' ? 'long-distance truck pricing' : result.truckPricing === 'local' ? 'local truck pricing' : 'labor only (customer\'s truck)';
+    const kind = result.truckPricing === 'long_distance' ? 'long-distance truck pricing' : result.truckPricing === 'local' ? 'local truck pricing' : 'labor only (no truck)';
     return [`Added ${result.lines.length} line${result.lines.length === 1 ? '' : 's'} with ${kind}.`, ...result.warnings].join(' ');
   });
 }
@@ -469,6 +471,21 @@ export async function addJobDayAction(slug: string, mode: string, jobId: string,
       notes: text(form, 'notes'),
     });
     return 'Day added.';
+  });
+}
+
+/** Changes one day's start, hours, crew or trucks (the date itself changes with the move date). */
+export async function updateJobDayAction(slug: string, mode: string, jobId: string, dayId: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    await updateJobDay(ctx, jobId, dayId, {
+      dayDate: text(form, 'dayDate'),
+      startTime: text(form, 'startTime'),
+      hours: text(form, 'hours'),
+      crewSize: text(form, 'crewSize'),
+      trucks: text(form, 'trucks'),
+      notes: text(form, 'notes'),
+    });
+    return 'Day saved.';
   });
 }
 
@@ -638,8 +655,7 @@ export async function termsPdfAction(slug: string, mode: string, _p: Form, form:
 async function linkRequestFacts() {
   const h = await headers();
   return {
-    // AWS's load balancer appends the address it saw to whatever the browser sent: the last one is real.
-    ip: (h.get('x-forwarded-for') ?? '').split(',').map((v) => v.trim()).filter(Boolean).pop() || h.get('x-real-ip') || null,
+    ip: clientIp(h),
     userAgent: h.get('user-agent'),
   };
 }
@@ -728,6 +744,21 @@ export async function payLinkAction(token: string, card: LinkCardInput): Promise
     const facts = await linkRequestFacts();
     return { ok: true as const, ...(await payCardByLink(ctx, card, facts.ip)) };
   });
+}
+
+/** "Check my payment" on the customer's page: a payment that was held or got no answer. */
+export async function checkPaymentLinkAction(token: string): Promise<{ message: string }> {
+  const result = await answer(async () => {
+    const ctx = await requireLinkContext(token);
+    const found = await checkPaymentByLink(ctx);
+    return { ok: true as const, message: found?.message ?? 'Your card was not charged. You can pay now.' };
+  });
+  return { message: result.message };
+}
+
+/** "Check with Authorize.net" (managers) on a card payment that is held or got no answer. */
+export async function checkPendingPaymentAction(slug: string, mode: string, paymentId: string) {
+  return run(slug, mode, (ctx) => checkPendingPayment(ctx, paymentId));
 }
 
 /** "Charge remaining balance" (managers): the amount and attempt key were shown in the confirm dialog. */

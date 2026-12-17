@@ -72,3 +72,17 @@ test('cancel a booked move that had a deposit: the deposit outcome is recorded',
   await expect(page.getByText('Cancelled', { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/Moving next year instead · Deposit \$[\d,.]+: kept \(not refunded\)/).first()).toBeVisible();
 });
+
+test("a day's start time, crew and hours can be changed before the move is booked", async ({ page }) => {
+  const job = await jobOf('J-000002');
+  await loginAs(page, SEED.hhmcAdmin);
+  await page.goto(`${APP}/jobs/${job.id}`);
+  const start = page.locator('[id^="jd-start-"]').first();
+  await unfold(page, '(start time, hours, crew)', start);
+  await start.fill('13:30');
+  await page.locator('[id^="jd-crew-"]').first().fill('4');
+  await page.getByRole('button', { name: 'Save day' }).first().click();
+  await expect(page.getByText('Day saved.')).toBeVisible();
+  const [day] = await asOwner(async (sql) => sql`select start_time::text as start, crew_size from hhmc_job_days where job_id = ${job.id} and archived_at is null order by day_date limit 1`);
+  expect(day).toMatchObject({ start: '13:30', crew_size: 4 });
+});

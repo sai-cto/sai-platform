@@ -57,7 +57,7 @@ export function EstimateBuilder({
           {route.embed ? <iframe title="Route map (estimate)" src={route.embed} className="h-56 w-full border-t border-zinc-200" loading="lazy" referrerPolicy="strict-origin-when-cross-origin" /> : null}
         </div>
       ) : null}
-      <ActionForm action={buildQuoteAction.bind(null, slug, mode, job.id)} submitLabel={hasLines ? 'Add to quote' : 'Build quote'} resetOnSuccess={false}>
+      <ActionForm action={buildQuoteAction.bind(null, slug, mode, job.id)} submitLabel={hasLines ? 'Update quote' : 'Build quote'} resetOnSuccess={false}>
         <fieldset className="grid gap-3 sm:grid-cols-4">
           <legend className="mb-1 text-sm font-medium">Crew and time</legend>
           <Field label="Movers" htmlFor="b-crew">
@@ -84,7 +84,7 @@ export function EstimateBuilder({
             round 1): the stored values and the usual choices are sent as they are. */}
         {job.ownTruck ? <input type="hidden" name="ownTruck" value="on" /> : null}
         <input type="hidden" name="truckSize" value={job.truckSize} />
-        <input type="hidden" name="truckCount" value={Math.max(job.trucks, 1)} />
+        <input type="hidden" name="truckCount" value={job.trucks} />
         <input type="hidden" name="truckDays" value="1" />
         <input type="hidden" name="miles" value={miles} />
         <input type="hidden" name="driveMinutes" value={job.driveMinutes ?? ''} />
@@ -113,7 +113,7 @@ export function EstimateBuilder({
             </div>
           ))}
         </fieldset>
-        {hasLines ? <Check name="replace" label="Replace all lines already on the quote (a truck line already there is always replaced)" /> : null}
+        {hasLines ? <Check name="replace" label="Replace all lines already on the quote (labor and truck lines from here are always replaced)" /> : null}
       </ActionForm>
     </div>
   );
