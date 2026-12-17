@@ -6,7 +6,8 @@
 import { z } from 'zod';
 import { loadModuleSettings } from '@/core/modules/config';
 import type { SettingField } from '@/core/modules/contract';
-import type { BusinessContext } from '@/core/tenancy/context';
+import type { BusinessContext, Environment } from '@/core/tenancy/context';
+import { portalEnvironment } from './portal/config';
 
 export const settingsSchema = z.object({
   autoMonthlyBilling: z.boolean(),
@@ -15,6 +16,16 @@ export const settingsSchema = z.object({
   lateFeeDollars: z.number().min(0).max(1000),
   lateFeeGraceDays: z.number().int().min(0).max(28),
   lateFeesOnCommercial: z.boolean(),
+  residentPortal: z.boolean(),
+  onlinePayments: z.boolean(),
+  acceptCards: z.boolean(),
+  cardFeePercent: z.number().min(0).max(5),
+  cardFeeFixedDollars: z.number().min(0).max(5),
+  bankFeeDollars: z.number().min(0).max(25),
+  rentReminderDays: z.number().int().min(0).max(14),
+  officeEmail: z.union([z.literal(''), z.email('The office email is not a valid address').max(200)]),
+  officePhone: z.string().trim().max(40),
+  emergencyPhone: z.string().trim().max(40),
 });
 
 export type SareSettings = z.infer<typeof settingsSchema>;
@@ -31,6 +42,20 @@ export const settingsDefaults: SareSettings = {
   lateFeeGraceDays: 5,
   // No commercial tenant was ever charged a late fee in AppFolio.
   lateFeesOnCommercial: false,
+  // Off until the managers open the portal to residents: merging the code changes nothing for them.
+  residentPortal: false,
+  // Separate from the portal: residents can use it for maintenance and messages before payments start.
+  onlinePayments: false,
+  acceptCards: true,
+  // What a card costs us (Stripe, December 2026: 2.9% + 30¢). Never more than 3% reaches a resident.
+  cardFeePercent: 2.9,
+  cardFeeFixedDollars: 0.3,
+  // Free for residents, as in AppFolio.
+  bankFeeDollars: 0,
+  rentReminderDays: 3,
+  officeEmail: '',
+  officePhone: '',
+  emergencyPhone: '',
 };
 
 export const settingsFields: SettingField[] = [
@@ -40,6 +65,16 @@ export const settingsFields: SettingField[] = [
   { key: 'lateFeeDollars', label: 'Late fee ($)', type: 'number' },
   { key: 'lateFeeGraceDays', label: 'Grace days after the 1st before rent is late', type: 'number', help: '5 = late from the 6th.' },
   { key: 'lateFeesOnCommercial', label: 'Charge late fees to commercial tenants', type: 'boolean' },
+  { key: 'residentPortal', label: 'Open the resident portal', type: 'boolean', help: 'For real residents. Until the portal goes live on the server this does nothing: it is being tried in Test mode, where it is always open.' },
+  { key: 'onlinePayments', label: 'Let residents pay online', type: 'boolean', help: 'For real residents, once a live payment account is approved and connected. Test mode always takes pretend payments.' },
+  { key: 'acceptCards', label: 'Accept credit and debit cards (bank accounts are always accepted)', type: 'boolean' },
+  { key: 'cardFeePercent', label: 'What a credit card costs us (%)', type: 'number', help: 'Passed on to residents who pay by credit card, capped at 3%. Debit cards are never charged a fee.' },
+  { key: 'cardFeeFixedDollars', label: 'What a credit card costs us per payment ($)', type: 'number' },
+  { key: 'bankFeeDollars', label: 'Fee for paying from a bank account ($)', type: 'number', help: '0 = free, as in AppFolio.' },
+  { key: 'rentReminderDays', label: 'Days before the 1st to remind residents about rent (0 = no reminder)', type: 'number' },
+  { key: 'officeEmail', label: 'Office email', type: 'text', help: 'Shown to residents. New repair requests and messages are also emailed here.' },
+  { key: 'officePhone', label: 'Office phone shown to residents', type: 'text' },
+  { key: 'emergencyPhone', label: 'After-hours emergency phone shown to residents', type: 'text' },
 ];
 
 /**
@@ -55,6 +90,16 @@ export function mergeSettings(stored: Record<string, unknown> | null | undefined
   return out as SareSettings;
 }
 
+/**
+ * Live and test mode share one set of settings, so the portal's two switches are for real residents
+ * only. In test mode the portal is always open, with pretend payments. On live data the switch counts
+ * only once the server runs the portal live; until then nobody real is let in, notified or emailed.
+ */
+export function settingsIn(environment: Environment, stored: SareSettings, env: NodeJS.ProcessEnv = process.env): SareSettings {
+  if (environment === 'sandbox') return { ...stored, residentPortal: true, onlinePayments: true };
+  return { ...stored, residentPortal: stored.residentPortal && portalEnvironment(env) === 'live' };
+}
+
 export async function loadSettings(ctx: BusinessContext): Promise<SareSettings> {
-  return mergeSettings(await loadModuleSettings<Record<string, unknown>>(ctx));
+  return settingsIn(ctx.environment, mergeSettings(await loadModuleSettings<Record<string, unknown>>(ctx)));
 }

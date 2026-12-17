@@ -5,6 +5,7 @@
  */
 import type { EntityDef } from '@/core/modules/contract';
 import { P } from './permissions';
+import { PORTAL_ENTITIES } from './portal/entities';
 import {
   sareApplications,
   sareDepositDeductions,
@@ -108,7 +109,7 @@ export const leasePartyEntity: EntityDef<typeof sareLeaseParties> = {
 /** Why a ledger line cannot be voided, or null when it can. */
 export function ledgerLineLocked(row: Record<string, unknown>): string | null {
   if (!row.billingKey) return 'Only lines posted in the console can be voided; this one came from AppFolio.';
-  if (row.kind !== 'charge') return 'Only charges can be voided.';
+  if (row.kind !== 'charge') return 'Only charges can be voided. Refund or reverse a payment instead.';
   if (Number(row.paidCents ?? 0) !== 0) return 'Part of this charge has been paid, so it cannot be voided. Add a credit instead.';
   return null;
 }
@@ -282,4 +283,5 @@ export const ENTITIES = [
   inspectionEntity,
   unitTurnEntity,
   depositDeductionEntity,
+  ...PORTAL_ENTITIES,
 ] as const;

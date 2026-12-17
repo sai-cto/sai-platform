@@ -5,7 +5,7 @@ import { buildBusinessContext } from '@/core/tenancy/context';
 import { currentPrincipal } from '@/server/session';
 
 /** Types shown in the browser; anything else is downloaded (never rendered on our origin). */
-const INLINE = new Set(['application/pdf', 'image/png', 'image/jpeg']);
+const INLINE = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']);
 
 /** A file the business's staff app makes on request (ModuleManifest.staffFiles). */
 export async function GET(_request: Request, { params }: { params: Promise<{ business: string; mode: string; name: string[] }> }) {

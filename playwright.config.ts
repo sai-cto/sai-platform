@@ -2,7 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 import { loadEnv, requireEnv } from './scripts/lib/env';
 
 loadEnv();
-const PORT = 3100;
+/** Another checkout on this machine may be running its own tests: E2E_PORT=3110 npm run test:e2e. */
+const PORT = Number(process.env.E2E_PORT ?? 3100);
 // Optional: use an already-installed Chromium instead of the one `npx playwright install` downloads.
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined;
 
@@ -18,6 +19,9 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   timeout: 60_000,
+  // The dev server builds a page the first time a test opens it. On GitHub's machines that alone can
+  // pass the default 5 seconds, which stopped deploys of working code.
+  expect: { timeout: 20_000 },
   use: { baseURL: `http://localhost:${PORT}`, trace: 'off', launchOptions: { executablePath } },
   projects: [
     {
@@ -39,6 +43,9 @@ export default defineConfig({
       HHMC_TEST_EMAIL_TO: 'test.inbox@example.com',
       FILE_STORAGE_DIR: './storage/e2e',
       APP_URL: `http://localhost:${PORT}`,
+      // The resident portal on test data, with pretend payments (tenant-portal.spec.ts).
+      RESIDENT_PORTAL_ENVIRONMENT: 'sandbox',
+      RENT_PAYMENTS_PROVIDER: 'simulator',
       NEXT_TELEMETRY_DISABLED: '1',
       // The dev server compiles every page the tests open; with HHMC's pages it reached Next's
       // default memory threshold and restarted mid-run (logins then failed). More heap, no restart.

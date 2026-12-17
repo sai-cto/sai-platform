@@ -87,7 +87,8 @@ export function channelFor(s: Scope, recipient: string, own?: NotificationChanne
 export async function sendNotification(
   s: Scope,
   input: OutgoingMessage & { subjectType?: string; subjectId?: string },
-  options: { channel?: NotificationChannel } = {},
+  /** `storedSubject`, `storedBody`: what the log keeps instead, for a message holding a sign-in code. */
+  options: { channel?: NotificationChannel; storedSubject?: string; storedBody?: string } = {},
 ): Promise<Row<typeof notifications>> {
   // Permission first: nobody without notifications.write can make the platform send anything.
   authorize(s.ctx, 'notifications.write');
@@ -100,8 +101,8 @@ export async function sendNotification(
   return createRecord(s, notificationEntity, {
     channel: 'email',
     recipient: input.recipient,
-    subject: input.subject,
-    body: input.body,
+    subject: options.storedSubject ?? input.subject,
+    body: options.storedBody ?? input.body,
     status: result.ok ? 'sent' : 'failed',
     adapter: channel.name,
     error: result.ok ? null : result.error,

@@ -7,6 +7,7 @@ import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { workOrderEntity } from '../entities';
 import { P } from '../permissions';
+import { tellAboutOrder } from '../portal/maintenance';
 import { sareProperties, sareUnits, sareVendors, sareWorkOrders, type WorkOrderPriority, type WorkOrderStatus, type WorkOrderType } from '../schema';
 import { CLOSED_WORK_ORDER_STATUSES } from './dashboard';
 import { PAGE_SIZE, requireId } from './leases';
@@ -83,7 +84,7 @@ const newOrder = z.object({
 });
 
 /** The next number after the highest one used ("947" after AppFolio's "946-1"). */
-async function nextNumber(s: Scope): Promise<string> {
+export async function nextNumber(s: Scope): Promise<string> {
   const [row] = await s.db.select({ max: sql<number>`coalesce(max(nullif(regexp_replace(${sareWorkOrders.number}, '-.*$', ''), '')::int), 0)` }).from(sareWorkOrders).where(and(s.where(sareWorkOrders, 'include'), sql`${sareWorkOrders.number} ~ '^[0-9]+(-[0-9]+)?$'`));
   return String(Number(row.max) + 1);
 }
@@ -123,6 +124,8 @@ export function updateWorkOrder(ctx: BusinessContext, id: string, raw: unknown) 
     }
     if (input.status === 'scheduled' && !input.scheduledOn) throw new ValidationError('Give the date it is scheduled for.');
     const completedOn = input.status === 'completed' ? (order.completedOn ?? today()) : null;
-    return updateRecord(s, workOrderEntity, id, { status: input.status, assignee: input.assignee || null, vendorId: input.vendorId || null, scheduledOn: input.scheduledOn || null, statusNotes: input.statusNotes || null, completedOn });
+    const updated = await updateRecord(s, workOrderEntity, id, { status: input.status, assignee: input.assignee || null, vendorId: input.vendorId || null, scheduledOn: input.scheduledOn || null, statusNotes: input.statusNotes || null, completedOn });
+    await tellAboutOrder(s, order, updated);
+    return updated;
   });
 }

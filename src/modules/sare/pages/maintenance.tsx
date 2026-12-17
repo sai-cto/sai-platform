@@ -12,8 +12,12 @@ import { Pagination } from '@/ui/pagination';
 import { RowLink } from '@/ui/row-link';
 import { createWorkOrderAction, updateWorkOrderAction } from '../actions';
 import { P } from '../permissions';
+import { photosOf } from '../portal/maintenance';
+import { orderThread } from '../portal/messages';
 import { PAGE_SIZE, pageOf } from '../services/leases';
 import { WORK_ORDER_PRIORITIES, WORK_ORDER_STATUSES, WORK_ORDER_TYPES, getWorkOrder, listVendors, listWorkOrders, unitOptions, vendorUse } from '../services/maintenance';
+import { personNames } from '../services/portfolio';
+import { ResidentRequestCard } from './portal-cards';
 import { Chips, Fact, Facts, PRIORITY_LABELS, PageLink, PriorityBadge, SearchBox, Select, WORK_ORDER_STATUS_LABELS, WORK_ORDER_TYPE_LABELS, WorkOrderStatusBadge, formatDay, hrefWith } from './parts';
 
 export async function WorkOrdersPage({ ctx, basePath, searchParams }: PortalPageProps) {
@@ -84,6 +88,13 @@ export async function WorkOrderPage({ ctx, basePath, params }: PortalPageProps) 
   const canWrite = can(ctx, P.maintenanceWrite);
   const { row, vendors } = await withScope(ctx, P.maintenanceRead, async (s) => ({ row: await getWorkOrder(s, params.id), vendors: await listVendors(s) }));
   const { order, unitName, property } = row;
+  const [photos, resident, thread] = order.residentId
+    ? await Promise.all([
+        withScope(ctx, P.maintenanceRead, (s) => photosOf(s, order.id)),
+        withScope(ctx, P.maintenanceRead, (s) => personNames(s, [order.residentId!])).then((names) => ({ id: order.residentId!, name: names.get(order.residentId!) ?? '' })),
+        can(ctx, P.portalWrite) ? orderThread(ctx, order) : null,
+      ])
+    : [[], null, null];
   const vendor = vendors.find((v) => v.id === order.vendorId);
 
   return (
@@ -104,6 +115,8 @@ export async function WorkOrderPage({ ctx, basePath, params }: PortalPageProps) 
           </Facts>
         </div>
       </Card>
+
+      <ResidentRequestCard ctx={ctx} basePath={basePath} order={order} resident={resident} photos={photos} thread={thread} />
 
       {canWrite ? (
         <Card title="Update" description="Who has it and where it stands.">
@@ -126,7 +139,7 @@ export async function WorkOrderPage({ ctx, basePath, params }: PortalPageProps) 
               <input id="wo-scheduled" type="date" name="scheduledOn" defaultValue={order.scheduledOn ?? ''} className={inputClass} />
             </Field>
             <Field label="Notes" htmlFor="wo-notes" className="sm:col-span-2">
-              <textarea id="wo-notes" name="statusNotes" defaultValue={order.statusNotes ?? ''} rows={3} maxLength={2000} className={inputClass} />
+              <textarea id="wo-notes" name="statusNotes" defaultValue={order.statusNotes ?? ''} rows={3} maxLength={2000} className={`${inputClass} h-auto`} />
             </Field>
           </ActionForm>
         </Card>
@@ -165,7 +178,7 @@ export async function NewWorkOrderPage({ ctx, basePath, searchParams }: PortalPa
             </Select>
           </Field>
           <Field label="What needs doing" htmlFor="new-wo-description" className="sm:col-span-2">
-            <textarea id="new-wo-description" name="description" required rows={4} maxLength={4000} className={inputClass} />
+            <textarea id="new-wo-description" name="description" required rows={4} maxLength={4000} className={`${inputClass} h-auto`} />
           </Field>
         </ActionForm>
       </Card>

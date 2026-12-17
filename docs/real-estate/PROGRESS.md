@@ -133,3 +133,17 @@ in as Real Estate Admin, and every figure was the same.
 | Migration file regenerated | `0034_sare_real_estate.sql` was regenerated as the tables settled (see DECISIONS RE-27). One regeneration went wrong (the journal pointed at a deleted file); repaired from `origin/main`'s journal. The final file creates 13 `sare_*` tables and touches nothing else. |
 | The in-app browser stopped drawing near the end | The last screen check was done with a headless browser instead. Earlier checks, the write actions and the staff view were done in the in-app browser. |
 
+
+## Resident portal (December 2026)
+
+Built on the branch `sare/tenant-portal`, test mode only, not deployed. What it does, the payment
+recommendation and the go-live list are in [TENANT_PORTAL.md](TENANT_PORTAL.md).
+
+| Check | Result |
+|---|---|
+| All tests | 1,323 passed, 7 skipped. New ones cover sign-in, isolation between residents, payments, autopay, refunds and the managers' side. |
+| End-to-end, full suite on this laptop | 105 tests: 104 passed. The other (`modules.spec.ts`) counted an empty alert the framework keeps on every page; the test was corrected and passes. |
+| Production build, lint, types, secret and personal-data scan | Pass. |
+| Reviews of the code and its security | No critical or high security findings. Money and sign-in findings fixed, most with a test. |
+| By hand | Every page on a desktop and a phone size; emailed code, payment, repair with photo, and the managers' answers. |
+| Not checked | A real Stripe test account (none exists yet), and real email. |

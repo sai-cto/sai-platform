@@ -201,6 +201,7 @@ export const sareVendors = tenantTable(
 export type WorkOrderStatus = 'new' | 'assigned' | 'scheduled' | 'waiting' | 'work_done' | 'completed' | 'canceled';
 export type WorkOrderType = 'resident' | 'internal' | 'unit_turn';
 export type WorkOrderPriority = 'urgent' | 'normal' | 'low';
+export type EntryPermission = 'anytime' | 'call_first';
 
 export const sareWorkOrders = tenantTable(
   'sare_work_orders',
@@ -221,9 +222,20 @@ export const sareWorkOrders = tenantTable(
     completedOn: date('completed_on'),
     amountCents: integer('amount_cents'),
     statusNotes: text('status_notes'),
+    // Set when a resident sent it from the portal (portal/maintenance.ts).
+    /** The resident who sent it: the only one who sees it there, unless they share it. */
+    residentId: uuid('resident_id'),
+    leaseId: uuid('lease_id'),
+    category: text('category'),
+    entryPermission: text('entry_permission').$type<EntryPermission>(),
+    entryNotes: text('entry_notes'),
+    /** The resident chose to let the others on the lease follow it. */
+    sharedWithLease: boolean('shared_with_lease').notNull().default(false),
   },
   (t) => [
     afUnique('sare_work_orders', t),
+    sameTenant('sare_work_orders_resident_fk', t, t.residentId, sarePeople),
+    sameTenant('sare_work_orders_lease_fk', t, t.leaseId, sareLeases),
     sameTenant('sare_work_orders_property_fk', t, t.propertyId, sareProperties),
     sameTenant('sare_work_orders_unit_fk', t, t.unitId, sareUnits),
     sameTenant('sare_work_orders_vendor_fk', t, t.vendorId, sareVendors),
@@ -231,6 +243,7 @@ export const sareWorkOrders = tenantTable(
     uniqueIndex('sare_work_orders_number').on(t.businessId, t.environment, t.number),
     index('sare_work_orders_status_idx').on(t.businessId, t.environment, t.status),
     index('sare_work_orders_unit_idx').on(t.businessId, t.environment, t.unitId),
+    index('sare_work_orders_resident_idx').on(t.businessId, t.environment, t.residentId),
   ],
 );
 
