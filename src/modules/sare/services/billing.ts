@@ -13,21 +13,16 @@ import { ValidationError } from '@/core/errors';
 import { createRecord } from '@/core/records/records';
 import { authorize } from '@/core/rbac/permissions';
 import type { BusinessContext } from '@/core/tenancy/context';
-import { POSTABLE_MONTHS_BACK, coveredDays, isBillable, isMonth, isPostableMonth, lateCutoff, lateFeeDue, monthLabel, monthOf, monthRange, nextMonth, prorate, rentLines, spanIn, withoutOverlaps } from '../billing-rules';
+import { ACCOUNTS, RENT_ACCOUNTS, POSTABLE_MONTHS_BACK, coveredDays, isBillable, isMonth, isPostableMonth, lateCutoff, lateFeeDue, monthLabel, monthOf, monthRange, nextMonth, prorate, rentLines, spanIn, withoutOverlaps } from '../billing-rules';
 import { ledgerEntryEntity } from '../entities';
 import { P } from '../permissions';
+import { pendingByLease } from '../portal/balance';
+import { applyCredit, lockLeaseMoney } from '../portal/ledger';
 import { sareLeaseParties, sareLeases, sareLedgerEntries, sareProperties, sareRecurringCharges, sareUnits, type PropertyKind } from '../schema';
 import { loadSettings, type SareSettings } from '../settings';
 import { leaseNames, personNames, today } from './portfolio';
 
-/** The accounts the billing posts to, named as in AppFolio so old and new lines group together. */
-export const ACCOUNTS = {
-  residentialRent: 'Residential Rent Revenue',
-  commercialRent: 'Commercial Base Rent Revenue',
-  lateFee: 'Late Fee',
-  utility: 'Utility Reimbursement Fee',
-} as const;
-const RENT_ACCOUNTS = [ACCOUNTS.residentialRent, ACCOUNTS.commercialRent];
+export { ACCOUNTS };
 
 export type BillKind = 'rent' | 'recurring' | 'late_fee' | 'utility' | 'manual';
 export type BillLine = {
@@ -127,12 +122,16 @@ export async function appFolioLines(s: Scope, month: string, accounts?: string[]
 export async function postLines(s: Scope, lines: BillLine[]): Promise<Posted> {
   const used = await usedKeys(s, lines.map((l) => l.key));
   const fresh = lines.filter((l) => !used.has(l.key));
+  // One at a time per lease with the payments, so money paid ahead is used exactly once.
+  const leaseIds = [...new Set(fresh.map((l) => l.leaseId))].sort();
+  for (const id of leaseIds) await lockLeaseMoney(s, id);
   for (const l of fresh) {
     await createRecord(s, ledgerEntryEntity, {
       leaseId: l.leaseId, unitId: l.unitId, personId: l.personId, day: l.day, kind: 'charge', account: l.account,
       description: l.description, amountCents: l.amountCents, paidCents: 0, party: l.name, billingKey: l.key,
     });
   }
+  for (const id of leaseIds) await applyCredit(s, id);
   return { posted: fresh.length, totalCents: fresh.reduce((a, l) => a + l.amountCents, 0) };
 }
 
@@ -225,7 +224,7 @@ export async function lateFeesFor(s: Scope, month: string, day: string, settings
     .from(sareLedgerEntries)
     .where(and(s.where(sareLedgerEntries), eq(sareLedgerEntries.kind, 'charge'), inArray(sareLedgerEntries.account, RENT_ACCOUNTS), isNotNull(sareLedgerEntries.leaseId), inMonth(month), lte(sareLedgerEntries.day, lateCutoff(day, settings.lateFeeGraceDays))))
     .groupBy(sareLedgerEntries.leaseId, sareLedgerEntries.personId);
-  const late = owing.filter((r) => Number(r.cents) > 0);
+  const late = withoutPending(owing.filter((r) => Number(r.cents) > 0), await pendingByLease(s));
   const [imported, all] = await Promise.all([appFolioLines(s, month, [ACCOUNTS.lateFee]), leasesWithUnits(s)]);
   const byId = new Map(all.filter((l) => settings.lateFeesOnCommercial || l.kind !== 'commercial').map((l) => [l.id, l]));
   const due = late.filter((r) => byId.has(r.leaseId!) && !imported.has(`${r.leaseId}|${ACCOUNTS.lateFee}`));
@@ -241,6 +240,19 @@ export async function lateFeesFor(s: Scope, month: string, day: string, settings
   });
   const used = await usedKeys(s, lines.map((l) => l.key));
   return lines.filter((l) => !used.has(l.key)).sort((a, b) => a.unitName.localeCompare(b.unitName));
+}
+
+/**
+ * Leaves out rent that a payment on its way covers: a bank takes days to confirm, and the day that
+ * counts is the day the resident paid. Where roommates are charged separately, only their own
+ * payment counts for them.
+ */
+function withoutPending<R extends { leaseId: string | null; personId: string | null; cents: number }>(late: R[], pending: { leaseId: string; personId: string; cents: number }[]): R[] {
+  const charged = (leaseId: string | null) => late.filter((r) => r.leaseId === leaseId).length;
+  return late.filter((r) => {
+    const mine = pending.filter((p) => p.leaseId === r.leaseId && (charged(r.leaseId) === 1 || p.personId === r.personId));
+    return Number(r.cents) > mine.reduce((a, p) => a + p.cents, 0);
+  });
 }
 
 /** The Billing page: what posting the month would charge, and the late fees due today. */

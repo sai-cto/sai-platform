@@ -2,7 +2,7 @@
  * The executive dashboard counts money a module records in a table of its own (BRSS's payment
  * records, Real Estate's ledger), next to the payments the console itself takes.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { lastDays, revenueByBusiness, revenueSeriesByBusiness } from '@/core/analytics/analytics';
 import { executiveDashboard } from '@/core/analytics/executive';
 import { withPlatformScope, withScope } from '@/core/db/scope';
@@ -25,7 +25,15 @@ const brssPayment = async (values: { amountCents: number; refundedCents?: number
   withScope(await ctxFor(USERS.brssAdmin, 'brss', mode), BRSS.crewUse, (s) => createRecord(s, paymentEntity, { kind: 'charge', method: 'cash', ...values }));
 
 const sareLine = async (values: { amountCents: number; day?: string; kind?: 'charge' | 'payment'; paidCents?: number; account?: string }, mode: 'live' | 'sandbox' = 'live') =>
-  withScope(await ctxFor(USERS.sareAdmin, 'sare', mode), SARE.billingWrite, (s) => createRecord(s, ledgerEntryEntity, { day: today(), kind: 'payment', description: 'Online payment', ...values }));
+  withScope(await ctxFor(USERS.sareAdmin, 'sare', mode), SARE.billingWrite, async (s) => {
+    const line = await createRecord(s, ledgerEntryEntity, { day: today(), kind: 'payment', description: 'Online payment', ...values });
+    sareLines.push(line.id);
+    return line;
+  });
+
+// Takes them away again: the Real Estate tests count what is on the ledger, whichever file runs first.
+const sareLines: string[] = [];
+afterAll(() => asOwner((sql) => sql`update sare_ledger_entries set archived_at = now() where id = any(${sareLines})`));
 
 describe('executive dashboard: money a module records itself', () => {
   it('counts a BRSS payment record: charges only, less what was refunded on it', async () => {
