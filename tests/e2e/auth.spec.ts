@@ -62,8 +62,8 @@ test('signing out ends the session', async ({ page }) => {
   await expect(page).toHaveURL(/\/login/);
 });
 
-test('a forged session cookie is rejected', async ({ page, context }) => {
-  await context.addCookies([{ name: 'sai_session', value: 'forged-token', url: 'http://localhost:3100' }]);
+test('a forged session cookie is rejected', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: 'sai_session', value: 'forged-token', url: baseURL! }]);
   await page.goto('/console');
   await expect(page).toHaveURL(/\/login/);
 });

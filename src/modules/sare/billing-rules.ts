@@ -186,3 +186,12 @@ export function lateFeeDue(day: string, month: string, graceDays: number): boole
 export function lateCutoff(day: string, graceDays: number): string {
   return addDays(day, -graceDays);
 }
+
+/** The accounts the billing posts to, named as in AppFolio so old and new lines group together. */
+export const ACCOUNTS = {
+  residentialRent: 'Residential Rent Revenue',
+  commercialRent: 'Commercial Base Rent Revenue',
+  lateFee: 'Late Fee',
+  utility: 'Utility Reimbursement Fee',
+} as const;
+export const RENT_ACCOUNTS = [ACCOUNTS.residentialRent, ACCOUNTS.commercialRent];

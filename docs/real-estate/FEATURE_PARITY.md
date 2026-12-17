@@ -16,10 +16,10 @@ with the reason. The status of each built item is checked in PROGRESS.md.
 | Tenant ledger | **Built** (view only) | Charges, receipts, running balance per lease. |
 | Delinquency report with aging | **Built** | Residential and commercial apart (the commercial balances dwarf the residential ones). |
 | Security deposits held | **Built** | Per lease; total checked against AppFolio. |
-| Taking payments online (eCheck, card), FolioSpace portal | Planned | Authorize.net comes later, as it did for HHMC. 99% of units pay online today, so this is required before AppFolio can be switched off. |
+| Taking payments online (eCheck, card), FolioSpace portal | Built, test mode | The resident portal (`TENANT_PORTAL.md`). Live payments need a Stripe account and approval. 99% of units pay online today, so this is required before AppFolio can be switched off. |
 | Recurring charges, late fees, utility reimbursement billing | **Built** (Billing; posting is by hand until switched on) | Rent on the 1st with proration, late fees, utility bill splits, one-off charges and credits, recurring extras (DECISIONS RE-30). The managers confirm the rules on Monday. Commercial recurring charges are entered per lease for now. |
 | Work orders: list by status, create, assign, change status | **Built** | |
-| Service requests from residents (portal) | Planned | Needs a resident portal (resident sign-in). |
+| Service requests from residents (portal) | Built, not open yet | Sent from the resident portal into Maintenance, with photos and messages. |
 | Vendors directory | **Built** (list) | Only 6 work orders ever used a vendor. |
 | Estimates, owner approval, purchase orders, labor, inventory, fixed assets, projects | Dropped (for now) | Unused in the data; SA owns the building, so there is no owner to approve. |
 | Recurring work orders | Planned | Ask whether they are used (e.g. filters, inspections). |

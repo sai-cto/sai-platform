@@ -34,6 +34,9 @@ fi
 
 # Optional secrets: passed to the app only once they exist (scripts/aws/set-secret.sh).
 secret_arn() { aws secretsmanager describe-secret --secret-id "sai/console/$1" --query ARN --output text 2>/dev/null || true; }
+# The resident portal's address, once scripts/aws/resident-portal.sh has made it.
+RESIDENT_PORTAL_URL=$(aws cloudformation describe-stacks --stack-name sai-resident-portal \
+  --query "Stacks[0].Outputs[?OutputKey=='PortalUrl'].OutputValue" --output text 2>/dev/null || true)
 MAPS_SERVER=$(secret_arn google-maps-server-key); MAPS_BROWSER=$(secret_arn google-maps-browser-key)
 # Authorize.net: card payments switch on once the three SANDBOX keys exist (docs/hhmc-payments.md).
 # The real account is used only with AUTHORIZENET_LIVE=true in .env.aws AND its three keys (CTO approval).
@@ -45,7 +48,7 @@ SHOPIFY_ID=$(secret_arn cornellian-shopify-client-id); SHOPIFY_SECRET=$(secret_a
 ANET_SB_LOGIN=$(secret_arn authorizenet-sandbox-api-login-id); ANET_SB_KEY=$(secret_arn authorizenet-sandbox-transaction-key); ANET_SB_SIG=$(secret_arn authorizenet-sandbox-signature-key)
 ANET_LV_LOGIN=$(secret_arn authorizenet-live-api-login-id); ANET_LV_KEY=$(secret_arn authorizenet-live-transaction-key); ANET_LV_SIG=$(secret_arn authorizenet-live-signature-key)
 
-CONTAINER=$(SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
+CONTAINER=$(RESIDENT_PORTAL_URL="$RESIDENT_PORTAL_URL" SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
   DB_SECRET="$(out DatabaseOwnerSecretArn)" LINK_SECRET="$(out LinkSigningSecretArn)" CRON_SECRET_ARN="$(out CronSecretArn)" \
   MS_SECRET="$(out MicrosoftClientSecretArn)" LOG_GROUP="$(out LogGroupName)" node -e '
 const e = process.env;
@@ -69,6 +72,9 @@ const env = {
   // once that address works (docs/aws.md): links in emails then use it.
   ...(e.CUSTOMER_LINK_URL ? { CUSTOMER_LINK_URL: e.CUSTOMER_LINK_URL } : {}),
   ...(e.CUSTOMER_LINK_HOME_URL ? { CUSTOMER_LINK_HOME_URL: e.CUSTOMER_LINK_HOME_URL } : {}),
+  // Test mode until RESIDENT_PORTAL_ENVIRONMENT=live is put in .env.aws (CTO approval).
+  ...(e.RESIDENT_PORTAL_URL ? { RESIDENT_PORTAL_URL: e.RESIDENT_PORTAL_URL } : {}),
+  ...(e.RESIDENT_PORTAL_ENVIRONMENT ? { RESIDENT_PORTAL_ENVIRONMENT: e.RESIDENT_PORTAL_ENVIRONMENT } : {}),
   ...(anet ? { PAYMENT_PROVIDER: "authorizenet" } : {}),
   ...(anetLive ? { AUTHORIZENET_LIVE_ENABLED: "true" } : {}),
   ...(hhmcMail ? { HHMC_MAIL_PROVIDER: "graph", HHMC_MAIL_CLIENT_ID: e.HHMC_MAIL_CLIENT_ID, HHMC_MAIL_FROM: e.HHMC_MAIL_FROM || "hiredhands@studentagencies.com", HHMC_TEST_EMAIL_TO: e.HHMC_TEST_EMAIL_TO } : {}),

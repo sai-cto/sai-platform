@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import './theme-dark.css';
+@import './resident-theme.css';
 
 /* White text that stays white in dark mode too: on brand colours and solid coloured buttons
    (text-white itself turns dark there, with the light buttons dark mode uses; theme-dark.css). */

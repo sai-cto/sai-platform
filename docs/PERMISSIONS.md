@@ -126,7 +126,9 @@ tech, executive and business admin and 🔑 for staff; a `write` permission is t
 | Change an application’s status | `sare.leasing.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
 | Record move-out deposit deductions | `sare.turnover.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
 | Edit properties, units, residents and leases | `sare.records.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
-| Post rent, late fees, utility bills, charges and credits | `sare.billing.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Post rent, late fees, utility bills, charges and credits; record and refund payments | `sare.billing.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See residents’ messages, announcements, shared documents and portal accounts | `sare.portal.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Message residents, publish announcements and documents, and manage portal access | `sare.portal.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
 
 ### Big Red Shipping & Storage (`brss`)
 
