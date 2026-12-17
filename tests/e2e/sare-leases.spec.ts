@@ -33,7 +33,7 @@ test('a manager makes a lease, adds a roommate, renews it and moves them out', a
   await expect(page.getByRole('link', { name: 'Kit Example' }).first()).toBeVisible();
 
   await page.getByRole('link', { name: 'Renew', exact: true }).click();
-  await page.getByLabel('Kit Example').uncheck();
+  await page.getByRole('checkbox', { name: /Kit Example/ }).uncheck();
   await page.getByLabel('Rent a month ($)').fill('1550');
   await page.getByRole('button', { name: 'Create the new lease' }).click();
   await expect(page).not.toHaveURL(lease);
