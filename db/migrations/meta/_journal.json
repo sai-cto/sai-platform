@@ -299,22 +299,15 @@
     {
       "idx": 42,
       "version": "7",
-      "when": 1797488761708,
-      "tag": "0042_sare_go_live",
+      "when": 1797485006029,
+      "tag": "0042_labs",
       "breakpoints": true
     },
     {
       "idx": 43,
       "version": "7",
-      "when": 1797489684189,
-      "tag": "0043_sare_payouts",
-      "breakpoints": true
-    },
-    {
-      "idx": 44,
-      "version": "7",
-      "when": 1797490375923,
-      "tag": "0044_sare_end_before_notice",
+      "when": 1797498027540,
+      "tag": "0043_sare_go_live",
       "breakpoints": true
     }
   ]

@@ -332,7 +332,7 @@ test('odd query strings do not break pages', async ({ page }) => {
   expect((await page.request.get('/console/executive?days=30&days=90')).status()).toBe(200);
 });
 
-test('executive view: nine businesses, all-SAI totals, nothing to edit', async ({ page }) => {
+test('executive view: every business, all-SAI totals, nothing to edit', async ({ page }) => {
   await loginAs(page, SEED.executive);
   await page.goto('/console/executive');
   await expect(page.getByRole('heading', { name: 'Executive view' })).toBeVisible();

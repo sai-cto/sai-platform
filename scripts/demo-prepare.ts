@@ -6,7 +6,8 @@
  *      URL, unless DATABASE_URL is given explicitly);
  *   2. with --reset (or DEMO_RESET_ON_DEPLOY=yes): wipes the demo database;
  *   3. applies migrations;
- *   4. seeds the fake businesses and data if the database is empty;
+ *   4. seeds the fake businesses and data if the database is empty; on a seeded database, adds
+ *      only a business that is new in the code (with fake data in test mode only on the pilot);
  *   5. creates or updates the demo accounts from DEMO_ACCOUNTS (passwords stay in the env).
  *
  * Safety, because it can change roles and wipe data:
@@ -119,6 +120,11 @@ async function main() {
     }
   } else {
     console.log('  Demo data already there (use npm run demo:seed to start again).');
+    // A business added to the code since this database was seeded: add it (and only it), with
+    // fake data where the first seed put it (test mode only on the pilot).
+    const { seedNewBusinesses } = await import('../src/seed/run');
+    const added = await seedNewBusinesses({ demoEnvironments: pilot ? ['sandbox'] : ['live', 'sandbox'] });
+    if (added.length) console.log(`  Added new business${added.length === 1 ? '' : 'es'}: ${added.join(', ')}${pilot ? ' (live data empty; fake data in test mode only)' : ''}.`);
   }
   const { upsertDemoAccounts, upsertPilotAccounts } = await import('../src/seed/demo-accounts');
   if (demo)

@@ -12,6 +12,7 @@ import { tutModule } from './tut/manifest';
 import { cbbModule } from './cbb/manifest';
 import { brmModule } from './brm/manifest';
 import { cpModule } from './cp/manifest';
+import { labsModule } from './labs/manifest';
 
 export const MODULES: ModuleManifest[] = [
   hhmcModule,
@@ -23,4 +24,5 @@ export const MODULES: ModuleManifest[] = [
   cbbModule,
   brmModule,
   cpModule,
+  labsModule,
 ];

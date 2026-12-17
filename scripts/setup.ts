@@ -4,7 +4,7 @@
  *   2. starts PostgreSQL in Docker
  *   3. creates the restricted app role and the test database
  *   4. runs migrations on the dev and test databases
- *   5. seeds the dev database with the 9 businesses, test users and fake data
+ *   5. seeds the dev database with the businesses, test users and fake data
  * Safe to run again: every step checks before it acts.
  */
 import { execSync } from 'node:child_process';

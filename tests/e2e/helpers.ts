@@ -17,7 +17,7 @@ export const SEED = {
   multi: 'multi@sai.example',
 } as const;
 
-export const ALL_CODES = ['HHMC', 'SARE', 'BRSS', 'CORN', 'CFR', 'TUT', 'CBB', 'BRM', 'CP'];
+export const ALL_CODES = ['HHMC', 'SARE', 'BRSS', 'CORN', 'CFR', 'TUT', 'CBB', 'BRM', 'CP', 'LABS'];
 export const ALL_SLUGS = ALL_CODES.map((c) => c.toLowerCase());
 
 /** Signs in through the dev login page as the seed user with this email. */

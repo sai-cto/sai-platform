@@ -1,5 +1,5 @@
 /**
- * Seeds a database: the 9 businesses, their module rows, the fake users and (optionally)
+ * Seeds a database: the businesses, their module rows, the fake users and (optionally)
  * fake demo data in both live and sandbox. Safe to run repeatedly — it only adds what is
  * missing. Used by `npm run db:seed` and by the automated tests.
  */
@@ -127,4 +127,46 @@ export async function seedAll(options: {
       });
     }
   }
+}
+
+/**
+ * For a database that was seeded before a business was added to SEED_BUSINESSES (the hosted demo
+ * and pilot only seed an EMPTY database): adds each business that is missing, its module row with
+ * the default settings, and its fake demo data in `demoEnvironments`. Businesses that already
+ * exist are not touched in any way (not even their name or colour, which their admins may have
+ * changed), and no user, membership or grant is added: platform roles already see every business,
+ * and business people are added by hand in People and access. Returns the slugs it added.
+ */
+export async function seedNewBusinesses(options: { demoEnvironments: ('live' | 'sandbox')[] }): Promise<string[]> {
+  const db = getDb();
+  const added: string[] = [];
+  for (const [index, b] of SEED_BUSINESSES.entries()) {
+    const [row] = await db
+      .insert(businesses)
+      .values({ ...b, secondaryColor: b.secondaryColor ?? null, sortOrder: index + 1 })
+      .onConflictDoNothing({ target: businesses.slug })
+      .returning();
+    if (!row) continue;
+    const mod = getModule(b.slug);
+    await db
+      .insert(businessModules)
+      .values({
+        businessId: row.id,
+        moduleKey: b.slug,
+        staffPortalEnabled: true,
+        customerPortalEnabled: Boolean(mod?.portals.customer),
+        fieldPortalEnabled: false,
+        settings: mod?.settings?.defaults ?? {},
+      })
+      .onConflictDoNothing();
+    for (const environment of options.demoEnvironments) {
+      const ctx = await systemContext(b.slug, environment);
+      await withScope(ctx, 'customers.read', async (s) => {
+        const existing = await s.db.$count(customers, s.where(customers, 'include'));
+        if (existing === 0) await seedDemoData(s);
+      });
+    }
+    added.push(b.slug);
+  }
+  return added;
 }

@@ -24,7 +24,7 @@ npm run dev
 
 Then open <http://localhost:3000>.
 
-`npm run setup` does everything else: it creates `.env.local` with local-only passwords, starts PostgreSQL in Docker, creates the database, and fills it with the 9 businesses, fake test users for every role and fake demo data. It is safe to run again.
+`npm run setup` does everything else: it creates `.env.local` with local-only passwords, starts PostgreSQL in Docker, creates the database, and fills it with the businesses (10 at the moment), fake test users for every role and fake demo data. It is safe to run again.
 
 ## Signing in
 
@@ -38,6 +38,7 @@ Locally you sign in with **dev login**: the login page lists fake test users, on
 | Business admin | `brss.admin@sai.example` (one per business: `hhmc.admin@…`, `sare.admin@…` …) | Their own business only |
 | HHMC general manager | `hhmc.admin@sai.example` | Hired Hands: open **Hired Hands Moving Company → App** for leads, jobs, schedule, invoices |
 | Business staff | `brss.staff@sai.example` | Their own business, limited permissions |
+| SAI Labs staff | `labs.staff@sai.example` | SAI Labs: clients, estate, monitors and the Vault; no money until granted |
 | Staff with nothing granted | `brss.newhire@sai.example` | Almost nothing — shows what "limited" means |
 | Two businesses | `multi@sai.example` | Admin of Tutoring, staff of Bigger Beds |
 
@@ -73,13 +74,15 @@ Dev login only exists when `AUTH_DEV_LOGIN=true` and the app is not running in p
 - **Never commit credentials, API keys or real customer data.** Secrets live in `.env.local` (git-ignored). `.env.example` lists variable *names* only.
 - Run `npm run check` before every commit.
 - Seed and sandbox data is fake. Keep it that way.
-- Work on a branch; `main` only moves by merging a finished, reviewed branch.
+- Work on a branch named `phase-<n>/<topic>` (`docs/BRANCHES.md`); `main` only moves by merging a finished, reviewed branch, and the branch is then deleted.
 
 ## Documentation
 
 | File | Read it when |
 |---|---|
 | [`docs/PROGRESS.md`](docs/PROGRESS.md) | You want to know what exists and what is next |
+| [`docs/CODE-MAP.md`](docs/CODE-MAP.md) | You want to see one part's code (Console, BRSS, Hired Hands, Real Estate …) |
+| [`docs/BRANCHES.md`](docs/BRANCHES.md) | You start new work: branch names by phase (`phase-5/…`), deleted after merge |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | You are about to change code |
 | [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) | You are building or changing a business module |
 | [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) | You need to know who can do what |

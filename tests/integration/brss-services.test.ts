@@ -73,13 +73,20 @@ const key = () => `test-${tag()}`;
 const W9 = '9 AM - 11 AM';
 const W1 = '1 PM - 3 PM';
 /** A day well clear of the seeded blocked dates (today + 40, 47, 48) and of other tests. */
-const farDay = (n: number) => {
+/**
+ * Far-off visit days, 100 + n days ahead (n up to 75), kept out of May as a block: May holds the
+ * peak fee (May 8 to 22) and the peak packing month, which would add charges these tests do not
+ * expect. Without this the tests failed every year from mid-December (100 + 42 days = May 8).
+ * Tests about the peak use mayDay().
+ */
+const FAR_BASE = (() => {
   const base = addDays(today(), 100);
-  const day = addDays(base, n);
-  // Past the next peak fee window (May 8 to 22), which would add a fee from mid-December on.
-  const year = Number(base.slice(0, 4)) + (base.slice(5) > '05-22' ? 1 : 0);
-  return day >= `${year}-05-08` ? addDays(day, 15) : day;
-};
+  const end = addDays(base, 75);
+  for (const year of new Set([base.slice(0, 4), end.slice(0, 4)]))
+    if (base <= `${year}-05-31` && end >= `${year}-05-01`) return `${year}-06-01`;
+  return base;
+})();
+const farDay = (n: number) => addDays(FAR_BASE, n);
 /** May 10 of next year: inside the peak window (May 8 to 22) and the peak packing month. */
 const mayDay = (day = 10) => `${Number(today().slice(0, 4)) + 1}-05-${String(day).padStart(2, '0')}`;
 

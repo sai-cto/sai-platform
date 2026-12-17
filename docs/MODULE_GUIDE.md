@@ -11,7 +11,7 @@ them contains a business's name.
 - The contract: `ModuleManifest` in `src/core/modules/contract.ts`.
 - A working example to copy: `src/modules/_template/` (type-checked, not registered).
 - A complete real module to learn from: `src/modules/brss/` (start with its `README.md`, then `rules.ts`).
-- The nine registered modules: `src/modules/registry.ts`.
+- The registered modules: `src/modules/registry.ts`.
 
 ## The contract
 

@@ -45,6 +45,9 @@ CREATE TABLE "sare_payouts" (
 );
 --> statement-breakpoint
 ALTER TABLE "sare_payouts" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "sare_leases" ADD COLUMN "billed_here_from" text;--> statement-breakpoint
+ALTER TABLE "sare_leases" ADD COLUMN "end_before_notice" text;--> statement-breakpoint
+ALTER TABLE "sare_ledger_entries" ADD COLUMN "counts_here" boolean;--> statement-breakpoint
 ALTER TABLE "sare_payout_items" ADD CONSTRAINT "sare_payout_items_business_id_businesses_id_fk" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "sare_payout_items" ADD CONSTRAINT "sare_payout_items_payout_fk" FOREIGN KEY ("business_id","environment","payout_id") REFERENCES "public"."sare_payouts"("business_id","environment","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "sare_payout_items" ADD CONSTRAINT "sare_payout_items_payment_fk" FOREIGN KEY ("business_id","environment","payment_id") REFERENCES "public"."sare_rent_payments"("business_id","environment","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
