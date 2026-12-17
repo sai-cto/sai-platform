@@ -89,6 +89,7 @@ secret value in a file in this repository.
 | `EMAIL_PROVIDER` (`ses`), `EMAIL_FROM`, `EMAIL_ALLOWED_RECIPIENTS` | service settings (docs/hhmc-emails.md) |
 | `HHMC_MAIL_PROVIDER` (`graph`), `HHMC_MAIL_CLIENT_ID`, `HHMC_MAIL_FROM`; `HHMC_MAIL_CLIENT_SECRET` | service settings; secret `sai/console/hhmc-mail-client-secret` (HHMC customer emails through Microsoft 365: `scripts/aws/hhmc-mail-setup.sh <client-id>`, docs/hhmc-emails.md) |
 | `GOOGLE_MAPS_API_KEY` (server), `GOOGLE_MAPS_EMBED_KEY` (browser) | secrets `sai/console/google-maps-server-key`, `sai/console/google-maps-browser-key` (optional) |
+| `CORNELLIAN_SHOPIFY_CLIENT_ID`, `CORNELLIAN_SHOPIFY_CLIENT_SECRET` (or `CORNELLIAN_SHOPIFY_ADMIN_TOKEN` for an older custom app) | secrets `sai/console/cornellian-shopify-{client-id,client-secret,admin-token}` (optional, read only: `scripts/aws/cornellian-shopify-setup.sh`, docs/cornellian.md) |
 | `AUTHORIZENET_SANDBOX_API_LOGIN_ID`, `AUTHORIZENET_SANDBOX_TRANSACTION_KEY`, `AUTHORIZENET_SANDBOX_SIGNATURE_KEY` | secrets `sai/console/authorizenet-sandbox-{api-login-id,transaction-key,signature-key}` (docs/hhmc-payments.md) |
 | `AUTHORIZENET_LIVE_*` and `AUTHORIZENET_LIVE_ENABLED` | secrets `sai/console/authorizenet-live-…`; passed only when `.env.aws` has `AUTHORIZENET_LIVE=true` (CTO approval) |
 | `PAYMENT_PROVIDER` (`authorizenet`) | set by `scripts/aws/console-service.sh` once the three sandbox secrets exist |

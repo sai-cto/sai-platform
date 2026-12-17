@@ -73,7 +73,7 @@ Everything appears in the Real Estate pages they already use.
 - **Code:** `src/modules/sare/portal/` (services, pages, processors; `app.tsx` lists the pages).
   `src/app/resident/` and `src/app/api/resident-payments/webhook/` only pass requests on to it,
   through the module's manifest, so the shared app names no business. Manager pages: `src/modules/sare/pages/portal-*.tsx`.
-- **Database:** migration `0040_sare_resident_portal.sql` adds tables for accounts, sign-in codes,
+- **Database:** migration `0041_sare_resident_portal.sql` adds tables for accounts, sign-in codes,
   sessions, saved accounts, payments and what each one paid, autopay, processor events,
   conversations, announcements, documents, emergency contacts, notices and renewal offers, plus a
   few columns on work orders. Charges, leases, people and work orders stay in their existing tables.

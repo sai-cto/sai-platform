@@ -546,3 +546,15 @@ No new dependencies (one removed: `stripe`).
 | REV-4 | **The crew on the move days follows the work request and the estimate builder** until the move is booked; a day with its own crew keeps it. Start time, hours, crew and trucks of a day can be changed under Job days. | The calendar showed the crew from when the work request was created. Booked moves: Reschedule, or release the booking first. |
 | REV-5 | **Using the estimate builder again replaces its labor and truck lines**; other lines stay, including the coverage chosen. **0 trucks means no truck line;** on a local move the line comes back when a truck is added. | It doubled the labor, and labor-only moves were charged for a truck. |
 | REV-6 | **Customers do not see the staff notes on imported estimates and invoices** ("imported from Movegistics", "line items were not in the export"): the one line reads "Moving services". The stored records are unchanged (`src/modules/hhmc/imported-text.ts`). | Those notes were written for staff. |
+
+## The Cornellian's own app (Dec 16, 2026)
+
+| # | Decision | Why / how to change it |
+| --- | --- | --- |
+| CORN-1 | **Shopify, the "Dedication Orders" sheet and the Google Form stay the source of truth; the console only reads them.** No checkout, payments, product editing or fulfilment here, no email to buyers, and no write to Shopify, the sheet or the form. | The store and its automation already work. The console keeps what they cannot: who has each dedication, how far it is, and the book's pages. |
+| CORN-2 | **One record per dedication, not per order.** A quantity of two, or a dedication and an add-on page in one order, are separate rows. The free hoodie in the bundle is not a dedication. | Each one is its own page in the book. |
+| CORN-3 | **A form answer is joined by order number**, and by email only when there is exactly one order it could be. Anything else waits under "Form answers without an order" for a person, and what a person chose is never undone by an import. | Buyers type order numbers by hand. A wrong guess puts one family's photos on another family's page. |
+| CORN-4 | **Imports can be repeated and never change people's work** (status, assignee, due date, page, notes). A fully refunded or cancelled order is marked cancelled, not removed. | The same files are brought in again every week. |
+| CORN-5 | **Only orders from July 1, 2026 create work**; older Shopify orders count in Sales only (Settings › Business settings). | Last year's dedications are already printed. |
+| CORN-6 | **Sales are net of refunds, before tax and shipping**, and compare the same days of last year. Staff do not see Sales. | Comparing a part year with a whole year would always look bad. |
+| CORN-7 | **The Shopify connection is optional** (environment variables); without it the order export is brought in by hand under Update data. | No Shopify credential existed at launch. |

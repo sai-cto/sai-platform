@@ -6,12 +6,14 @@
 set -eu
 . "$(dirname "$0")/lib.sh"
 # (No braces in the usage text: a "}" inside ${1:?…} ends the expansion and corrupts the name.)
-USAGE='usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret'
+USAGE='usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret|cornellian-shopify-(client-id|client-secret|admin-token)'
 NAME="${1:?$USAGE}"
 case "$NAME" in
   microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key) ;;
   # The client secret of the "SAI HHMC Mail" Entra app (sends as hiredhands@studentagencies.com only).
   hhmc-mail-client-secret) ;;
+  # The Cornellian's Shopify app (read only): client ID and secret, or an older custom app's token.
+  cornellian-shopify-client-id|cornellian-shopify-client-secret|cornellian-shopify-admin-token) ;;
   # Authorize.net keys. Sandbox and live are kept apart; the console uses the live ones only with
   # AUTHORIZENET_LIVE=true in .env.aws (scripts/aws/console-service.sh), which needs the CTO's approval.
   authorizenet-sandbox-api-login-id|authorizenet-sandbox-transaction-key|authorizenet-sandbox-signature-key) ;;
@@ -27,7 +29,7 @@ case "$NAME:$VALUE" in
 esac
 FILE=$(mktemp); trap 'rm -f "$FILE"' EXIT; chmod 600 "$FILE"
 printf '%s' "$VALUE" > "$FILE"; unset VALUE
-# The Google Maps, Authorize.net and HHMC mail keys are optional, so their secrets are created the first time a value is set.
+# The Google Maps, Authorize.net, HHMC mail and Cornellian Shopify keys are optional, so their secrets are created the first time a value is set.
 aws secretsmanager describe-secret --secret-id "sai/console/$NAME" >/dev/null 2>&1 || \
   aws secretsmanager create-secret --name "sai/console/$NAME" --tags Key=project,Value=sai-console \
     --description "SAI Console: $NAME" --query Name --output text >/dev/null
