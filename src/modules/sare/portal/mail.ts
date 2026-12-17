@@ -12,7 +12,7 @@
  * outside that list.
  */
 import { and, eq, gt, inArray } from 'drizzle-orm';
-import { notifications } from '@/core/db/schema';
+import { notifications } from '@/core/db/schema/tenant';
 import { withScope, type Scope } from '@/core/db/scope';
 import { ValidationError } from '@/core/errors';
 import { graphEmailChannel, type GraphMailbox } from '@/core/notifications/graph';
