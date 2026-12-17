@@ -88,8 +88,12 @@ describe('sare lease tools: a new lease', () => {
     await expect(add(home.unitId, { startDate: '2020-01-01', endDate: '2020-12-31' })).rejects.toThrow('already ended');
   });
 
-  it('needs a manager', async () => {
+  it('needs a manager who may see money', async () => {
     const home = await living();
+    const ctx = await office();
+    const blind = { ...ctx, permissions: new Set([...ctx.permissions].filter((p) => p !== P.moneyRead)) };
+    await expect(addLease(blind, { ...terms(), unitId: home.unitId, person: someone('b') })).rejects.toThrow(ForbiddenError);
+    await expect(giveNotice(blind, home.leaseId, { moveOut: addDays(DAY, 30), endsLease: true })).rejects.toThrow(ForbiddenError);
     await expect(addLease(await ctxFor(USERS.sareStaff, 'sare'), { ...terms(), unitId: home.unitId, person: someone('s') })).rejects.toThrow(ForbiddenError);
   });
 });
@@ -102,6 +106,17 @@ describe('sare lease tools: notice, moving out and moving in', () => {
     expect(await leaseOf(home.leaseId)).toMatchObject({ status: 'notice', moveOut: leaves });
     await withdrawNotice(await office(), home.leaseId);
     expect(await leaseOf(home.leaseId)).toMatchObject({ status: 'current', moveOut: null, endDate: addDays(DAY, 200) });
+  });
+
+  it('gives back the end the lease had before the notice: a date, or none', async () => {
+    const [dated, monthly] = [await living(), await living()];
+    await giveNotice(await office(), dated.leaseId, { moveOut: addDays(DAY, 30), endsLease: true });
+    await giveNotice(await office(), dated.leaseId, { moveOut: addDays(DAY, 20), endsLease: true });
+    expect(await withdrawNotice(await office(), dated.leaseId)).toEqual({ endDate: addDays(DAY, 200) });
+    await asOwner((sql) => sql`update sare_leases set end_date = null where id = ${monthly.leaseId}`);
+    await giveNotice(await office(), monthly.leaseId, { moveOut: addDays(DAY, 30), endsLease: false });
+    expect(await withdrawNotice(await office(), monthly.leaseId)).toEqual({ endDate: null });
+    expect(await leaseOf(monthly.leaseId)).toMatchObject({ status: 'current', endDate: null, endBeforeNotice: null });
   });
 
   it('can end the lease on the day they leave', async () => {

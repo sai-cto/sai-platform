@@ -3,7 +3,7 @@ import { payoutProblems, placeOf, type ItemFacts, type PaymentFacts, type Payout
 
 const payout = (changes: Partial<PayoutFacts> = {}): PayoutFacts => ({ amountCents: 179500, status: 'paid', automatic: true, arrivesOn: '2027-01-06', failureReason: null, bankSeenOn: null, bankAmountCents: null, ...changes });
 const payment = (changes: Partial<PaymentFacts> = {}): PaymentFacts => ({ number: 'R-000001', amountCents: 180000, feeCents: 0, refundedCents: 0, status: 'succeeded', ...changes });
-const item = (changes: Partial<ItemFacts> = {}): ItemFacts => ({ kind: 'payment', grossCents: 180000, netCents: 179500, payment: payment(), ...changes });
+const item = (changes: Partial<ItemFacts> = {}): ItemFacts => ({ kind: 'payment', grossCents: 180000, netCents: 179500, payment: payment(), wentBack: false, ...changes });
 
 describe('payoutProblems', () => {
   it('has nothing to say when the lines match the portal and add up', () => {
@@ -26,9 +26,11 @@ describe('payoutProblems', () => {
     expect(back('return', payment())[0]).toContain('still shows it as paid');
     expect(back('return', payment({ status: 'returned' }))).toEqual([]);
   });
-  it('lets a failed payment that came in and went straight out again pass', () => {
+  it('lets a failed payment that went out again pass, even in another payout, but not one that stayed', () => {
     const failed = payment({ status: 'failed' });
-    expect(payoutProblems(payout({ amountCents: 0 }), [item({ netCents: 180000, payment: failed }), item({ kind: 'return', grossCents: -180000, netCents: -180000, payment: failed })])).toEqual([]);
+    expect(payoutProblems(payout(), [item({ payment: failed, wentBack: true })])).toEqual([]);
+    expect(payoutProblems(payout({ amountCents: -180000 }), [item({ kind: 'return', grossCents: -180000, netCents: -180000, payment: failed, wentBack: true })])).toEqual([]);
+    expect(payoutProblems(payout(), [item({ payment: failed })])[0]).toContain('does not show the payment as received');
   });
   it('compares with the bank, and explains a failed payout', () => {
     expect(payoutProblems(payout({ bankAmountCents: 179000 }), [item()])[0]).toContain('The bank shows $1,790.00');

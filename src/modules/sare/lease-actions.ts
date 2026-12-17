@@ -103,7 +103,7 @@ export async function giveNoticeAction(slug: string, mode: string, leaseId: stri
 export async function withdrawNoticeAction(slug: string, mode: string, leaseId: string): Promise<ActionResult> {
   return run(slug, mode, async (ctx) => {
     const { endDate } = await withdrawNotice(ctx, leaseId);
-    return endDate ? `They are staying. The lease still ends on ${formatDay(endDate)}.` : 'They are staying.';
+    return endDate ? `They are staying. The lease ends on ${formatDay(endDate)}.` : 'They are staying, month to month.';
   });
 }
 

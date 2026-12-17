@@ -78,6 +78,15 @@ test('a bank payment goes from the resident to the managers and back as a receip
     await office.getByRole('link', { name: number }).click();
     await office.getByRole('button', { name: 'The payment clears' }).click();
     await expect(office.getByText('Paid', { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+
+    // The money reaches the pretend bank with a day's payout, and the manager ticks the deposit off.
+    await office.goto(`${OFFICE}/portal/payouts`);
+    await office.getByRole('button', { name: 'Make a pretend payout' }).click();
+    await expect(office.getByText(/is on its way to the pretend bank/)).toBeVisible();
+    await office.getByTestId('payout-row').first().getByRole('link').click();
+    await expect(office.getByText(/Every line matches a payment in the portal/)).toBeVisible();
+    await office.getByRole('button', { name: 'It is at the bank' }).click();
+    await expect(office.getByText('At the bank', { exact: true })).toBeVisible();
   });
 
   await page.goto(`/resident/payments/${id}`);

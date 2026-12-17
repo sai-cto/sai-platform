@@ -7,7 +7,7 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { withScope, type Scope } from '@/core/db/scope';
 import { NotFoundError, ValidationError } from '@/core/errors';
-import { can } from '@/core/rbac/permissions';
+import { authorize, can } from '@/core/rbac/permissions';
 import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { formatDay } from '@/ui/format';
@@ -64,6 +64,7 @@ async function createLease(s: Scope, unitId: string, terms: ReturnType<typeof te
 /** A new lease with its first resident, who holds the rent. Roommates and co-signers are added on its page. */
 export async function addLease(ctx: BusinessContext, raw: TermsInput & { unitId: string; person: PersonInput; applicationId?: string }): Promise<Lease> {
   const terms = termsOf(raw);
+  authorize(ctx, P.moneyRead); // its rent and deposit, as on the page
   return withScope(ctx, P.recordsWrite, async (s) => {
     const unitId = requireId(raw.unitId, 'unit');
     if ((await s.db.$count(sareUnits, and(s.where(sareUnits), eq(sareUnits.id, unitId)))) === 0) throw new NotFoundError('That unit was not found.');
@@ -99,7 +100,7 @@ export async function updateTerms(ctx: BusinessContext, leaseId: string, raw: Te
     if (lease.moveOut && lease.status === 'notice' && terms.endDate && terms.endDate < lease.moveOut) throw new ValidationError(`They move out on ${formatDay(lease.moveOut)}, after that end date. Change the notice first.`);
     const state: LeaseState = { ...terms, status: reopened ? 'current' : lease.status, moveIn: lease.moveIn, moveOut: reopened ? null : lease.moveOut };
     if (state.status !== 'past') await refuseOverlap(s, { unitId: lease.unitId, ...terms }, lease.id);
-    await updateRecord(s, leaseEntity, lease.id, { ...terms, status: state.status, moveOut: state.moveOut, ...statusPatch(state, now) });
+    await updateRecord(s, leaseEntity, lease.id, { ...terms, status: state.status, moveOut: state.moveOut, ...statusPatch(state, now), ...(terms.endDate === lease.endDate ? {} : { endBeforeNotice: null }) });
     return { sharesCleared: terms.rentCents !== lease.rentCents && (await clearShares(s, parties)) };
   });
 }
@@ -125,6 +126,9 @@ export async function moveIn(ctx: BusinessContext, leaseId: string, rawDay: stri
   });
 }
 
+/** In endBeforeNotice: the lease went month to month. */
+const NO_END = 'none';
+
 /** They told us they are leaving. The lease keeps its end date, and its rent, unless it ends on that day too. */
 export async function giveNotice(ctx: BusinessContext, leaseId: string, input: { moveOut: string; endsLease: boolean }): Promise<{ endDate: string }> {
   const leaving = dayOf(input.moveOut);
@@ -133,17 +137,20 @@ export async function giveNotice(ctx: BusinessContext, leaseId: string, input: {
     if (leaving < today()) throw new ValidationError('That day has passed. Use “Move out” instead.');
     if (lease.endDate && leaving > lease.endDate) throw new ValidationError(`The lease ends on ${formatDay(lease.endDate)}. Change its end date first if they stay longer.`);
     const endDate = input.endsLease || !lease.endDate ? leaving : lease.endDate;
-    await updateRecord(s, leaseEntity, lease.id, { status: 'notice', moveOut: leaving, endDate });
+    await updateRecord(s, leaseEntity, lease.id, { status: 'notice', moveOut: leaving, endDate, endBeforeNotice: lease.status === 'notice' ? lease.endBeforeNotice : (lease.endDate ?? NO_END) });
     return { endDate };
   });
 }
 
-/** They are staying after all. An end date the notice brought forward has to be set again by hand. */
+/** They are staying after all: the lease gets back the last day it had before the notice, unless the unit is taken by then. */
 export async function withdrawNotice(ctx: BusinessContext, leaseId: string): Promise<{ endDate: string | null }> {
   return withScope(ctx, P.recordsWrite, async (s) => {
     const { lease } = await editableLease(s, leaseId, ['notice'], 'This lease is not on notice.');
-    await updateRecord(s, leaseEntity, lease.id, { status: 'current', moveOut: null });
-    return { endDate: lease.endDate };
+    const before = lease.endBeforeNotice;
+    const endDate = before === null ? lease.endDate : before === NO_END ? null : before;
+    if (endDate !== lease.endDate) await refuseOverlap(s, { unitId: lease.unitId, startDate: lease.startDate, endDate }, lease.id);
+    await updateRecord(s, leaseEntity, lease.id, { status: 'current', moveOut: null, endDate, endBeforeNotice: null });
+    return { endDate };
   });
 }
 

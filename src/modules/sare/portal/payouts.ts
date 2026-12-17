@@ -18,12 +18,12 @@ import { addDays } from '../rules';
 import { requireId } from '../services/leases';
 import { today } from '../services/portfolio';
 import { rentProviderName } from './config';
-import { payoutEntity, payoutItemEntity } from './entities';
+import { payoutEntity, payoutItemEntity, providerEventEntity } from './entities';
 import { parseDollars } from './payments';
-import { payoutProblems, placeOf, type ItemFacts, type PayoutPlace } from './payout-rules';
+import { CONFIRMED, payoutProblems, placeOf, type ItemFacts, type PayoutPlace } from './payout-rules';
 import { stripePayoutItems, stripePayouts, type ProviderPayout, type ProviderPayoutItem } from './providers/payouts';
 import { stripeKey } from './providers/stripe';
-import { sarePayoutItems, sarePayouts, sareRentPayments, type RentProviderName } from './schema';
+import { sarePayoutItems, sarePayouts, sareProviderEvents, sareRentPayments, type PayoutItemKind, type RentProviderName } from './schema';
 
 export type Payout = typeof sarePayouts.$inferSelect;
 export type PayoutItem = typeof sarePayoutItems.$inferSelect;
@@ -31,7 +31,7 @@ export type PayoutRow = { payout: Payout; items: (PayoutItem & ItemFacts)[]; pro
 
 const PAGE = 50;
 const DAY_MS = 86_400_000;
-/** A payout can still fail days after it was sent, so the last weeks are always read again. */
+/** A payout can still fail days after it was sent, so the weeks before the newest one are read again. */
 const READ_BACK_DAYS = 60;
 /** Cleared money normally leaves within a few days. Longer than this is worth a question. */
 const PAID_OUT_WITHIN_DAYS = 7;
@@ -41,7 +41,11 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - D
 /** Is there a Stripe account to ask? Before it is connected there is nothing to do, and that is no error. */
 export function payoutsConnected(environment: Environment, env: NodeJS.ProcessEnv = process.env): boolean {
   if (rentProviderName(environment, env) !== 'stripe') return false;
-  return Boolean(environment === 'live' ? env.STRIPE_RENT_LIVE_SECRET_KEY : env.STRIPE_RENT_SECRET_KEY) && Boolean(stripeKey(environment, env));
+  try {
+    return Boolean(stripeKey(environment, env));
+  } catch {
+    return false; // missing, or a key of the wrong kind: the Payouts page lists it as still to do
+  }
 }
 
 async function payoutByRef(s: Scope, provider: RentProviderName, ref: string): Promise<Payout | undefined> {
@@ -51,25 +55,77 @@ async function payoutByRef(s: Scope, provider: RentProviderName, ref: string): P
 const netOf = async (s: Scope, payoutId: string): Promise<number> =>
   Number((await s.db.select({ net: sql<number>`coalesce(sum(${sarePayoutItems.netCents}), 0)::bigint` }).from(sarePayoutItems).where(and(s.where(sarePayoutItems), eq(sarePayoutItems.payoutId, payoutId))))[0].net);
 
-/** Reads Stripe's payouts of the last weeks. Safe to run any number of times. Returns how many were new or changed. */
-export async function syncPayouts(ctx: BusinessContext, now = new Date()): Promise<number> {
+/** Everything the first time; afterwards from some weeks before the newest payout we know. */
+async function readSince(s: Scope): Promise<Date> {
+  const [newest] = await s.db.select({ sentAt: sarePayouts.sentAt }).from(sarePayouts).where(and(s.where(sarePayouts, 'include'), eq(sarePayouts.provider, 'stripe'))).orderBy(desc(sarePayouts.sentAt)).limit(1);
+  return new Date(newest ? newest.sentAt.getTime() - READ_BACK_DAYS * DAY_MS : 0);
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Reads Stripe's payouts. Safe to run any number of times. Returns how many were new or changed. How it
+ * went is written down for the Payouts page, so a daily run that fails does not go unnoticed.
+ */
+export async function syncPayouts(ctx: BusinessContext): Promise<number> {
   authorize(ctx, P.billingWrite);
   if (!payoutsConnected(ctx.environment)) throw new ValidationError('Stripe is not connected, so there are no payouts to read.');
+  try {
+    const changed = await readPayouts(ctx);
+    await noteCheck(ctx, null);
+    return changed;
+  } catch (error) {
+    await noteCheck(ctx, messageOf(error));
+    throw new ValidationError(`Stripe’s payouts could not all be read. ${messageOf(error)}`);
+  }
+}
+
+async function readPayouts(ctx: BusinessContext): Promise<number> {
   let changed = 0;
+  const failures: string[] = [];
   // Stripe is asked outside the transaction, so nothing here stays locked while it answers.
-  for (const payout of await stripePayouts(ctx.environment, new Date(now.getTime() - READ_BACK_DAYS * DAY_MS))) {
-    const complete = await withScope(ctx, P.moneyRead, async (s) => {
-      const known = await payoutByRef(s, 'stripe', payout.ref);
-      if (known?.archivedAt) return true; // a failed one somebody put away stays away
-      return known !== undefined && known.status === payout.status && (!known.automatic || (await netOf(s, known.id)) === known.amountCents);
-    });
-    if (complete) continue;
-    const items = payout.automatic ? await stripePayoutItems(ctx.environment, payout.ref) : [];
-    await withScope(ctx, P.billingWrite, (s) => savePayout(s, 'stripe', payout, items));
-    changed += 1;
+  for (const payout of await stripePayouts(ctx.environment, await withScope(ctx, P.moneyRead, readSince))) {
+    try {
+      if (await readPayout(ctx, payout)) changed += 1;
+    } catch (error) {
+      failures.push(`${payout.ref}: ${messageOf(error)}`); // the others are still read
+    }
   }
   await withScope(ctx, P.billingWrite, matchLeftovers);
+  if (failures.length) throw new Error(failures.join(' '));
   return changed;
+}
+
+/** False when nothing about it is new. */
+async function readPayout(ctx: BusinessContext, payout: ProviderPayout): Promise<boolean> {
+  const complete = await withScope(ctx, P.moneyRead, async (s) => {
+    const known = await payoutByRef(s, 'stripe', payout.ref);
+    if (known?.archivedAt) return true; // a failed one somebody put away stays away
+    return known !== undefined && known.status === payout.status && (!known.automatic || (await netOf(s, known.id)) === known.amountCents);
+  });
+  if (complete) return false;
+  const items = payout.automatic ? await stripePayoutItems(ctx.environment, payout.ref) : [];
+  await withScope(ctx, P.billingWrite, (s) => savePayout(s, 'stripe', payout, items));
+  return true;
+}
+
+const CHECK = 'payout-check';
+
+async function noteCheck(ctx: BusinessContext, problem: string | null): Promise<void> {
+  await withScope(ctx, P.billingWrite, async (s) => {
+    await takeLock(s, CHECK);
+    const [last] = await s.db.select().from(sareProviderEvents).where(and(s.where(sareProviderEvents, 'include'), eq(sareProviderEvents.eventId, CHECK)));
+    const now = { result: problem?.slice(0, 500) ?? null, processedAt: new Date() };
+    if (last) await updateRecord(s, providerEventEntity, last.id, now);
+    else await createRecord(s, providerEventEntity, { eventId: CHECK, type: CHECK, ...now });
+  });
+}
+
+/** When Stripe was last asked, and what went wrong, if anything. Null = never. */
+export async function lastCheck(s: Scope): Promise<{ at: Date | null; problem: string | null } | null> {
+  authorize(s.ctx, P.moneyRead);
+  const [last] = await s.db.select().from(sareProviderEvents).where(and(s.where(sareProviderEvents), eq(sareProviderEvents.eventId, CHECK)));
+  return last ? { at: last.processedAt, problem: last.result } : null;
 }
 
 async function savePayout(s: Scope, provider: RentProviderName, payout: ProviderPayout, items: ProviderPayoutItem[]): Promise<Payout> {
@@ -105,8 +161,11 @@ async function withItems(s: Scope, payouts: Payout[]): Promise<PayoutRow[]> {
     .leftJoin(sareRentPayments, eq(sareRentPayments.id, sarePayoutItems.paymentId))
     .where(and(s.where(sarePayoutItems), inArray(sarePayoutItems.payoutId, payouts.map((p) => p.id))))
     .orderBy(asc(sarePayoutItems.kind), desc(sarePayoutItems.grossCents));
+  const paymentIdsHere = [...new Set(rows.flatMap((r) => r.item.paymentId ?? []))];
+  const back = paymentIdsHere.length ? await s.db.select({ id: sarePayoutItems.paymentId }).from(sarePayoutItems).where(and(s.where(sarePayoutItems), eq(sarePayoutItems.kind, 'return'), inArray(sarePayoutItems.paymentId, paymentIdsHere))) : [];
+  const wentBack = new Set(back.map((b) => b.id));
   return payouts.map((payout) => {
-    const items = rows.filter((r) => r.item.payoutId === payout.id).map((r) => ({ ...r.item, payment: r.payment }));
+    const items = rows.filter((r) => r.item.payoutId === payout.id).map((r) => ({ ...r.item, payment: r.payment, wentBack: wentBack.has(r.item.paymentId) }));
     return { payout, items, problems: payoutProblems(payout, items), place: placeOf(payout, today(), daysBetween), feesCents: items.reduce((sum, i) => sum + (i.kind === 'fee' ? -i.netCents : i.feeCents), 0) };
   });
 }
@@ -133,7 +192,7 @@ export async function notPaidOut(s: Scope): Promise<{ payment: typeof sareRentPa
   const rows = await s.db
     .select({ payment: sareRentPayments })
     .from(sareRentPayments)
-    .where(and(s.where(sareRentPayments), eq(sareRentPayments.provider, rentProviderName(s.ctx.environment)), inArray(sareRentPayments.status, ['succeeded', 'refunded', 'returned']), sql`not exists (select 1 from ${sarePayoutItems} i where i.payment_id = ${sareRentPayments.id} and i.kind = 'payment' and i.archived_at is null)`))
+    .where(and(s.where(sareRentPayments), eq(sareRentPayments.provider, rentProviderName(s.ctx.environment)), inArray(sareRentPayments.status, CONFIRMED), sql`not exists (select 1 from ${sarePayoutItems} i where i.payment_id = ${sareRentPayments.id} and i.kind = 'payment' and i.archived_at is null)`))
     .orderBy(asc(sareRentPayments.settledAt));
   const limit = Date.now() - PAID_OUT_WITHIN_DAYS * DAY_MS;
   return rows.map(({ payment }) => ({ payment, late: (payment.settledAt ?? payment.submittedAt).getTime() < limit }));
@@ -165,21 +224,30 @@ export async function unmarkSeen(ctx: BusinessContext, id: string): Promise<void
 /** Made-up fees, about what Stripe charges: 0.8% up to $5 for a bank payment, 2.9% and 30¢ for a card. */
 const pretendFee = (kind: string, cents: number) => (kind === 'bank' ? Math.min(Math.round(cents * 0.008), 500) : Math.round(cents * 0.029) + 30);
 
-/** Test mode without Stripe: pays out everything that has cleared, the way Stripe would. */
+type PaymentRow = typeof sareRentPayments.$inferSelect;
+
+/** What the bank has not seen of this payment yet: the payment itself, or money that went back since. */
+function pretendItems(p: PaymentRow, sent: PayoutItem[]): ProviderPayoutItem[] {
+  const gross = p.amountCents + p.feeCents;
+  const before = (kind: PayoutItemKind) => -sent.filter((i) => i.kind === kind).reduce((sum, i) => sum + i.grossCents, 0);
+  const line = (kind: PayoutItemKind, cents: number, fee = 0): ProviderPayoutItem => ({ ref: `sim_txn_${randomUUID()}`, kind, grossCents: cents, feeCents: fee, netCents: cents - fee, paymentRef: p.providerRef, description: null });
+  const refunded = (p.status === 'refunded' ? gross : p.refundedCents) - before('refund');
+  const returned = (p.status === 'returned' ? gross - p.refundedCents : 0) - before('return');
+  return [
+    ...(sent.some((i) => i.kind === 'payment') ? [] : [line('payment', gross, pretendFee(p.methodKind, gross))]),
+    ...(refunded > 0 ? [line('refund', -refunded)] : []),
+    ...(returned > 0 ? [line('return', -returned)] : []),
+  ];
+}
+
+/** Test mode without Stripe: pays out everything that has cleared, less what went back, the way Stripe would. */
 export async function pretendPayout(ctx: BusinessContext): Promise<string> {
   if (ctx.environment !== 'sandbox' || rentProviderName('sandbox') !== 'simulator') throw new ValidationError('Only for pretend payments, in test mode.');
   return withScope(ctx, P.billingWrite, async (s) => {
     await takeLock(s, 'pretend-payout');
-    const items = (await notPaidOut(s)).flatMap(({ payment: p }): ProviderPayoutItem[] => {
-      const gross = p.amountCents + p.feeCents;
-      const fee = pretendFee(p.methodKind, gross);
-      const back = (kind: 'refund' | 'return', cents: number) => ({ ref: `sim_txn_${kind}_${p.id}`, kind, grossCents: -cents, feeCents: 0, netCents: -cents, paymentRef: p.providerRef, description: null });
-      return [
-        { ref: `sim_txn_${p.id}`, kind: 'payment', grossCents: gross, feeCents: fee, netCents: gross - fee, paymentRef: p.providerRef, description: null },
-        ...(p.refundedCents > 0 ? [back('refund', p.status === 'refunded' ? gross : p.refundedCents)] : []),
-        ...(p.status === 'returned' ? [back('return', gross - p.refundedCents)] : []),
-      ];
-    });
+    const payments = await s.db.select().from(sareRentPayments).where(and(s.where(sareRentPayments), eq(sareRentPayments.provider, 'simulator'), inArray(sareRentPayments.status, CONFIRMED)));
+    const sent = await s.db.select().from(sarePayoutItems).where(s.where(sarePayoutItems));
+    const items = payments.flatMap((p) => pretendItems(p, sent.filter((i) => i.paymentId === p.id)));
     const amountCents = items.reduce((sum, i) => sum + i.netCents, 0);
     if (amountCents <= 0) throw new ValidationError('Nothing has cleared since the last payout.');
     await savePayout(s, 'simulator', { ref: `sim_po_${randomUUID()}`, amountCents, status: 'paid', automatic: true, sentAt: new Date(), arrivesOn: today(), failureReason: null }, items);

@@ -87,6 +87,8 @@ export const sareLeases = tenantTable(
     afStillCurrent: boolean('af_still_current').notNull().default(false),
     /** An AppFolio lease the console has taken over: the first month it bills ('YYYY-MM'). See switchover.ts. */
     billedHereFrom: text('billed_here_from'),
+    /** While on notice: the last day it had before, 'none' without one, or null when not known. */
+    endBeforeNotice: text('end_before_notice'),
     notes: text('notes'),
   },
   (t) => [

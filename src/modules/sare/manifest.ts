@@ -148,9 +148,9 @@ export const sareModule = defineModule({
     { key: 'sare.payments-catch-up', run: async (s, now) => { afterCommit(s, async () => void (await catchUpPayments(s.ctx, now))); return 'checking open payments'; } },
     {
       key: 'sare.payouts',
-      run: async (s, now) => {
+      run: async (s) => {
         if (!payoutsConnected(s.ctx.environment)) return 'Stripe is not connected';
-        afterCommit(s, async () => void (await syncPayouts(s.ctx, now)));
+        afterCommit(s, async () => void (await syncPayouts(s.ctx)));
         return 'reading payouts';
       },
     },

@@ -162,7 +162,7 @@ export function LeaseToolsCard({ ctx, basePath, lease }: { ctx: BusinessContext;
             <DayField id="lt-notice" label="Moving out" value={lease.moveOut ?? lease.endDate ?? undefined} min={day} max={lease.endDate ?? undefined} />
             {lease.endDate ? <EndsLease label="The lease ends that day too" /> : null}
           </ActionForm>
-          {lease.status === 'notice' ? <div className="mt-3"><ConfirmButton action={withdrawNoticeAction.bind(null, ...bind)} confirmTitle="Are they staying?" confirmBody="Takes the notice back. The lease keeps the end date it has now; change it below if needed." confirmLabel="They are staying" variant="ghost">Withdraw the notice</ConfirmButton></div> : null}
+          {lease.status === 'notice' ? <div className="mt-3"><ConfirmButton action={withdrawNoticeAction.bind(null, ...bind)} confirmTitle="Are they staying?" confirmBody="Takes the notice back, and the lease ends when it did before. Check its end date after." confirmLabel="They are staying" variant="ghost">Withdraw the notice</ConfirmButton></div> : null}
         </Tool>
       ) : null}
       {active ? (

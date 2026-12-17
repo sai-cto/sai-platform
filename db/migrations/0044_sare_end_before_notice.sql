@@ -1,0 +1,1 @@
+ALTER TABLE "sare_leases" ADD COLUMN "end_before_notice" text;

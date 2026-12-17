@@ -4,16 +4,18 @@ import type { PayoutItemKind, PayoutStatus, RentPaymentStatus } from './schema';
 
 export type PayoutFacts = { amountCents: number; status: PayoutStatus; automatic: boolean; arrivesOn: string; failureReason: string | null; bankSeenOn: string | null; bankAmountCents: number | null };
 export type PaymentFacts = { number: string; amountCents: number; feeCents: number; refundedCents: number; status: RentPaymentStatus };
-export type ItemFacts = { kind: PayoutItemKind; grossCents: number; netCents: number; payment: PaymentFacts | null };
+/** `wentBack`: the same payment was also taken back, in this payout or another one. */
+export type ItemFacts = { kind: PayoutItemKind; grossCents: number; netCents: number; payment: PaymentFacts | null; wentBack: boolean };
 
 /** Banks post a deposit a day or two after it was due; after that it is late. */
 const LATE_AFTER_DAYS = 3;
-const CONFIRMED: RentPaymentStatus[] = ['succeeded', 'refunded', 'returned'];
+/** The bank confirmed the money came in, whatever happened to it since. */
+export const CONFIRMED: RentPaymentStatus[] = ['succeeded', 'refunded', 'returned'];
 
-function itemProblem({ kind, grossCents, payment }: ItemFacts, all: ItemFacts[]): string | null {
+function itemProblem({ kind, grossCents, payment, wentBack }: ItemFacts): string | null {
   if (kind === 'fee' || kind === 'other') return null;
-  // A bank payment that failed can show up coming in and going straight out again: nothing was kept.
-  if (payment?.status === 'failed' && all.filter((i) => i.payment?.number === payment.number).reduce((sum, i) => sum + i.grossCents, 0) === 0) return null;
+  // A bank payment that failed can show up coming in and going out again, even in two payouts: nothing was kept.
+  if (payment?.status === 'failed' && wentBack) return null;
   const amount = formatMoney(Math.abs(grossCents));
   if (!payment) return `${kind === 'payment' ? 'A payment' : kind === 'refund' ? 'A refund' : 'A returned payment'} of ${amount} is not one of the portal’s.`;
   const charged = payment.amountCents + payment.feeCents;
@@ -31,7 +33,7 @@ export function payoutProblems(p: PayoutFacts, items: ItemFacts[]): string[] {
   const net = items.reduce((sum, i) => sum + i.netCents, 0);
   if (!p.automatic) out.push('It was sent by hand at Stripe, which does not say which payments are in it. Use Stripe’s automatic payouts.');
   else if (net !== p.amountCents) out.push(`Its lines add up to ${formatMoney(net)}, not ${formatMoney(p.amountCents)}. Check again tomorrow: Stripe may still be adding lines.`);
-  out.push(...items.map((i) => itemProblem(i, items)).filter((x) => x !== null));
+  out.push(...items.map(itemProblem).filter((x) => x !== null));
   if (p.bankAmountCents !== null && p.bankAmountCents !== p.amountCents) out.push(`The bank shows ${formatMoney(p.bankAmountCents)}, Stripe sent ${formatMoney(p.amountCents)}.`);
   return out;
 }

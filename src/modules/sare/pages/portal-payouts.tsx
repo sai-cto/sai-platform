@@ -13,7 +13,7 @@ import { RowLink } from '@/ui/row-link';
 import { P } from '../permissions';
 import { livePaymentsOn, livePaymentSteps, rentProviderName } from '../portal/config';
 import { checkPayoutsAction, markPayoutSeenAction, pretendPayoutAction, unmarkPayoutSeenAction } from '../portal/office-actions';
-import { getPayout, listPayouts, notPaidOut, payoutsConnected } from '../portal/payouts';
+import { getPayout, lastCheck, listPayouts, notPaidOut, payoutsConnected } from '../portal/payouts';
 import type { PayoutPlace } from '../portal/payout-rules';
 import type { PayoutItemKind } from '../portal/schema';
 import { pageOf } from '../services/leases';
@@ -53,7 +53,7 @@ function Buttons({ ctx }: { ctx: BusinessContext }) {
 export async function PayoutsPage({ ctx, basePath, searchParams }: PortalPageProps) {
   const here = `${basePath}/portal/payouts`;
   const page = pageOf(searchParams.page);
-  const { list, waiting } = await withScope(ctx, P.moneyRead, async (s) => ({ list: await listPayouts(s, page), waiting: await notPaidOut(s) }));
+  const { list, waiting, checked } = await withScope(ctx, P.moneyRead, async (s) => ({ list: await listPayouts(s, page), waiting: await notPaidOut(s), checked: await lastCheck(s) }));
   const problems = list.rows.filter((r) => r.problems.length > 0 || r.place === 'late').length;
   const toFind = list.rows.filter((r) => r.place === 'check' || r.place === 'late');
   const late = waiting.filter((w) => w.late);
@@ -62,10 +62,11 @@ export async function PayoutsPage({ ctx, basePath, searchParams }: PortalPagePro
       <PageHeader title="Resident portal" description="Online payments reach the bank together, as one deposit a day less Stripe’s fees. Find each deposit on the bank statement and tick it off here." actions={<Buttons ctx={ctx} />} />
       <PortalTabs ctx={ctx} basePath={basePath} current="payouts" />
       <LiveStatus ctx={ctx} />
+      {checked?.problem ? <Card title="The last check at Stripe failed" description={`${checked.at ? formatDateTime(checked.at) : ''}. Payouts below may be out of date.`} tone="amber"><p className="text-sm break-words">{checked.problem}</p></Card> : checked?.at ? <p className="text-sm text-zinc-600">Last checked at Stripe {formatDateTime(checked.at)}.</p> : null}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Stat label="To find at the bank" value={formatMoney(toFind.reduce((sum, r) => sum + r.payout.amountCents, 0))} />
         <Stat label="Payouts with a question" value={formatNumber(problems)} />
-        <Stat label="Cleared, not paid out yet" value={formatMoney(waiting.reduce((sum, w) => sum + w.payment.amountCents + w.payment.feeCents, 0))} />
+        <Stat label="Cleared, not paid out yet" value={formatMoney(waiting.filter((w) => w.payment.status === 'succeeded').reduce((sum, w) => sum + w.payment.amountCents + w.payment.feeCents - w.payment.refundedCents, 0))} />
       </div>
       {late.length ? (
         <Card title="Cleared more than a week ago, but in no payout" description="Look these up at Stripe by their reference." tone="amber">

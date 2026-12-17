@@ -8,7 +8,7 @@ import { P } from '@/modules/sare/permissions';
 import { addTestMethod } from '@/modules/sare/portal/methods';
 import { pretendBankAnswer, refundPayment } from '@/modules/sare/portal/office-payments';
 import { payNow } from '@/modules/sare/portal/payments';
-import { getPayout, listPayouts, markSeen, notPaidOut, payoutsConnected, pretendPayout, syncPayouts, unmarkSeen } from '@/modules/sare/portal/payouts';
+import { getPayout, lastCheck, listPayouts, markSeen, notPaidOut, payoutsConnected, pretendPayout, syncPayouts, unmarkSeen } from '@/modules/sare/portal/payouts';
 import { setStripeForTests } from '@/modules/sare/portal/providers/stripe';
 import { sarePayouts, sareRentPayments } from '@/modules/sare/portal/schema';
 import { today } from '@/modules/sare/services/portfolio';
@@ -38,8 +38,9 @@ function connect(payouts: object[], txns: Record<string, object[]>) {
   vi.stubEnv('RENT_PAYMENTS_PROVIDER', 'stripe');
   vi.stubEnv('STRIPE_RENT_SECRET_KEY', ['sk', 'test', 'x'].join('_'));
   const list = vi.fn(({ payout }: { payout: string }) => each(txns[payout] ?? []));
-  setStripeForTests({ payouts: { list: () => each(payouts) }, balanceTransactions: { list } } as unknown as Stripe);
-  return list;
+  const listPayouts = vi.fn<(filter: { created: { gte: number } }) => AsyncGenerator<object>>(() => each(payouts));
+  setStripeForTests({ payouts: { list: listPayouts }, balanceTransactions: { list } } as unknown as Stripe);
+  return { list, listPayouts };
 }
 const payout = (id: string, amount: number, more: object = {}) => ({ id, amount, status: 'paid', automatic: true, created: nowSeconds(), arrival_date: nowSeconds(), failure_message: null, ...more });
 const txn = (id: string, type: string, amount: number, fee: number, source: object | null) => ({ id, type, amount, fee, net: amount - fee, description: null, source });
@@ -53,6 +54,7 @@ afterAll(async () => {
   await asOwner(async (sql) => {
     // The sample rows stay: other test files use them.
     await sql`delete from sare_payout_items where payout_id in (select id from sare_payouts where payout_ref not like 'sim_po_seed%')`;
+    await sql`delete from sare_provider_events where event_id = 'payout-check'`;
     await sql`delete from sare_payouts where payout_ref not like 'sim_po_seed%'`;
   });
   await cleanUp();
@@ -63,10 +65,13 @@ describe('sare payouts from Stripe', () => {
     const ref = `pi_${crypto.randomUUID()}`;
     const paid = await cleared(ref);
     const id = `po_${crypto.randomUUID()}`;
-    const list = connect([payout(id, paid.cents - 500)], { [id]: [txn('txn_1', 'payment', paid.cents, 500, { object: 'charge', payment_intent: ref }), txn('txn_p', 'payout', -(paid.cents - 500), 0, null)] });
+    const { list, listPayouts } = connect([payout(id, paid.cents - 500)], { [id]: [txn('txn_1', 'payment', paid.cents, 500, { object: 'charge', payment_intent: ref }), txn('txn_p', 'payout', -(paid.cents - 500), 0, null)] });
     expect(await syncPayouts(await office())).toBe(1);
     expect(await syncPayouts(await office())).toBe(0);
     expect(list).toHaveBeenCalledTimes(1);
+    // Without the expanded source nothing could be matched; and the first read goes back to the start.
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ payout: id, expand: ['data.source'] }));
+    expect(listPayouts.mock.calls.map(([filter]) => filter.created.gte > 0)).toEqual([false, true]);
     const row = (await byRef(id))!;
     expect(row.problems).toEqual([]);
     expect(row.feesCents).toBe(500);
@@ -95,7 +100,19 @@ describe('sare payouts from Stripe', () => {
     await expect(markSeen(await office(), row.payout.id, { day: today(), amount: '10' })).rejects.toThrow('This payout failed');
   });
 
-  it('do nothing until Stripe is connected', async () => {
+  it('go on after one that cannot be read, and tell the managers', async () => {
+    const [bad, good] = [`po_${crypto.randomUUID()}`, `po_${crypto.randomUUID()}`];
+    const { list } = connect([payout(bad, 1000), payout(good, 1000)], { [good]: [txn('txn_4', 'charge', 1000, 0, null)] });
+    list.mockImplementationOnce(() => { throw new Error('Stripe is down'); });
+    await expect(syncPayouts(await office())).rejects.toThrow('Stripe is down');
+    expect(await byRef(good)).not.toBeNull();
+    expect((await read(lastCheck))!.problem).toContain(bad);
+    await syncPayouts(await office());
+    expect((await read(lastCheck))!.problem).toBeNull();
+  });
+
+  it('do nothing until Stripe is connected, or with a key of the wrong kind', async () => {
+    vi.stubEnv('STRIPE_RENT_LIVE_SECRET_KEY', ['sk', 'test', 'x'].join('_'));
     expect(payoutsConnected('sandbox')).toBe(false);
     expect(payoutsConnected('live')).toBe(false);
     await expect(syncPayouts(await office())).rejects.toThrow('not connected');
@@ -115,6 +132,20 @@ describe('sare payouts in test mode, and the bank', () => {
     expect(row.payout.amountCents).toBe(row.items.reduce((sum, i) => sum + i.netCents, 0));
     expect((await read(notPaidOut)).map((w) => w.payment.id)).not.toContain(kept.id);
     await expect(pretendPayout(await office())).rejects.toThrow('Nothing has cleared');
+  });
+
+  it('take a refund and a return off a later payout than the payment', async () => {
+    const [refunded, returned, later] = [await cleared(), await cleared(), await cleared()];
+    await asOwner((sql) => sql`update sare_rent_payments set status = 'processing' where id = ${later.id}`);
+    await pretendPayout(await office());
+    await refundPayment(await office(), refunded.id, { amount: '100', reason: 'Goodwill' });
+    await pretendBankAnswer(await office(), returned.id, 'return');
+    await expect(pretendPayout(await office())).rejects.toThrow('Nothing has cleared');
+    await asOwner((sql) => sql`update sare_rent_payments set status = 'succeeded', amount_cents = 900000 where id = ${later.id}`);
+    await pretendPayout(await office());
+    const [row] = (await read((s) => listPayouts(s, 1))).rows;
+    expect(row.items.map((i) => [i.kind, i.grossCents]).sort()).toEqual([['payment', 900000], ['refund', -10000], ['return', -returned.cents]]);
+    expect(row.problems).toEqual([]);
   });
 
   it('are ticked off with the bank’s own amount, which is flagged when it differs', async () => {

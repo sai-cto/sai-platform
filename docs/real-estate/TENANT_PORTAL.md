@@ -206,6 +206,8 @@ every day, and:
   payment the bank took back, a payout that failed;
 - lists payments that cleared more than a week ago and are in no payout.
 
+The page says when Stripe was last read, and what went wrong if a check failed.
+
 A manager then finds the deposit on the bank statement and ticks it off with the bank's day and
 amount. If that differs, it is kept and flagged. Nothing on this page moves money or changes a lease.
 There is no connection to the bank itself: the statement is read by a person.

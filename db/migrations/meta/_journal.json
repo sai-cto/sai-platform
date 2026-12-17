@@ -309,6 +309,13 @@
       "when": 1797489684189,
       "tag": "0043_sare_payouts",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797490375923,
+      "tag": "0044_sare_end_before_notice",
+      "breakpoints": true
     }
   ]
 }

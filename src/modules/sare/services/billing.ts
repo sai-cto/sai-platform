@@ -17,6 +17,7 @@ import type { BusinessContext } from '@/core/tenancy/context';
 import { ACCOUNTS, RENT_ACCOUNTS, POSTABLE_MONTHS_BACK, coveredDays, isBillable, isMonth, isPostableMonth, lateCutoff, lateFeeCents, lateFeeDue, monthLabel, monthOf, monthRange, nextMonth, prorate, rentLines, spanIn, withoutOverlaps } from '../billing-rules';
 import { ledgerEntryEntity } from '../entities';
 import { P } from '../permissions';
+import { addDays } from '../rules';
 import { pendingByLease } from '../portal/balance';
 import { applyCredit, lockLeaseMoney } from '../portal/ledger';
 import { sareLeaseParties, sareLeases, sareLedgerEntries, sareProperties, sareRecurringCharges, sareUnits, type PropertyKind } from '../schema';
@@ -230,14 +231,15 @@ async function leasesWithLateFee(s: Scope, month: string): Promise<Set<string>> 
  * date). The one person who owes is charged, or the rent holder when several do. A fee voided here
  * was waived and is not charged again; a lease AppFolio already charged one is skipped, and so is one
  * AppFolio bills, or that paid in AppFolio after the switch until a manager has looked at it.
+ * `dueAfter` leaves out the lines due on or before that day.
  */
-export async function lateFeesFor(s: Scope, month: string, day: string, settings: SareSettings): Promise<BillLine[]> {
+export async function lateFeesFor(s: Scope, month: string, day: string, settings: SareSettings, dueAfter?: string): Promise<BillLine[]> {
   requireMonth(month);
   if (settings.lateFeeDollars <= 0 || !lateFeeDue(day, month, settings.lateFeeGraceDays)) return [];
   const owing = await s.db
     .select({ leaseId: sareLedgerEntries.leaseId, personId: sareLedgerEntries.personId, cents: sql<number>`sum(${sareLedgerEntries.amountCents} - coalesce(${sareLedgerEntries.paidCents}, 0))::bigint`, chargedCents: sql<number>`sum(${sareLedgerEntries.amountCents})::bigint` })
     .from(sareLedgerEntries)
-    .where(and(s.where(sareLedgerEntries), eq(sareLedgerEntries.kind, 'charge'), inArray(sareLedgerEntries.account, RENT_ACCOUNTS), isNotNull(sareLedgerEntries.leaseId), inMonth(month), lte(sareLedgerEntries.day, lateCutoff(day, settings.lateFeeGraceDays))))
+    .where(and(s.where(sareLedgerEntries), eq(sareLedgerEntries.kind, 'charge'), inArray(sareLedgerEntries.account, RENT_ACCOUNTS), isNotNull(sareLedgerEntries.leaseId), inMonth(month), lte(sareLedgerEntries.day, lateCutoff(day, settings.lateFeeGraceDays)), dueAfter ? gt(sareLedgerEntries.day, dueAfter) : undefined))
     .groupBy(sareLedgerEntries.leaseId, sareLedgerEntries.personId);
   const late = withoutPending(owing.filter((r) => Number(r.cents) > 0), await pendingByLease(s));
   const [imported, charged, all, paidThere] = await Promise.all([appFolioLines(s, month, [ACCOUNTS.lateFee]), leasesWithLateFee(s, month), leasesWithUnits(s), latePayments(s)]);
@@ -315,7 +317,12 @@ export async function runMonthlyBillingInScope(s: Scope, now: Date, settings?: S
     notes.push(`charges posted ${r.posted}`);
   } else notes.push('monthly charges off');
   if (rules.autoLateFees) {
-    const r = await postLines(s, await lateFeesFor(s, month, day, rules));
+    // Rent of a lease that started in last month's final days turns late in this month. Only that rent:
+    // switching this on must not charge for everything that was still open before.
+    const lastMonth = monthOf(addDays(`${month}-01`, -1));
+    const turnedLateBefore = lateCutoff(addDays(`${month}-01`, -1), rules.lateFeeGraceDays);
+    const lines = [...(await lateFeesFor(s, lastMonth, day, rules, turnedLateBefore)), ...(await lateFeesFor(s, month, day, rules))];
+    const r = await postLines(s, lines);
     notes.push(`late fees posted ${r.posted}`);
   } else notes.push('late fees off');
   return notes.join(', ');

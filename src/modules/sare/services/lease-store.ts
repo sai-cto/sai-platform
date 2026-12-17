@@ -3,8 +3,10 @@ import { and, eq, inArray, ne } from 'drizzle-orm';
 import { takeLock } from '@/core/db/lock';
 import type { Scope } from '@/core/db/scope';
 import { NotFoundError, ValidationError } from '@/core/errors';
+import { authorize } from '@/core/rbac/permissions';
 import { formatDay } from '@/ui/format';
 import { isSigned, spansOverlap } from '../lease-rules';
+import { P } from '../permissions';
 import { lockLeaseMoney } from '../portal/ledger';
 import { sareLeaseParties, sareLeases, type LeaseStatus } from '../schema';
 import { partiesOf, requireId, type Party } from './leases';
@@ -25,6 +27,7 @@ async function find(s: Scope, leaseId: string): Promise<Lease> {
 
 /** The lease and its people, with the unit and the lease's money locked until the change is saved. */
 export async function lockedLease(s: Scope, leaseId: string): Promise<{ lease: Lease; parties: Party[] }> {
+  authorize(s.ctx, P.moneyRead); // every tool decides what rent is owed
   await lockUnit(s, (await find(s, leaseId)).unitId);
   await lockLeaseMoney(s, leaseId);
   const lease = await find(s, leaseId); // read again: it may have changed while we waited
