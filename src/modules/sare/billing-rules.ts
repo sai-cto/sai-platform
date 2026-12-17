@@ -170,21 +170,32 @@ export function rentLines(lease: { rentCents: number }, parties: Party[], amount
   return [{ personId: holder?.personId ?? null, amountCents }];
 }
 
+/** New York Real Property Law 238-a: a late fee on an apartment only after five days, and at most this. */
+export const MIN_GRACE_DAYS = 5;
+const MAX_LATE_FEE_CENTS = 5000;
+const MAX_LATE_FEE_PERCENT = 5;
+
+/** The fee for one late lease: on an apartment $50 or 5% of the monthly rent, whichever is less; a shop pays what is set. */
+export function lateFeeCents(setCents: number, monthlyRentCents: number, kind: string): number {
+  if (kind === 'commercial') return setCents;
+  return Math.min(setCents, MAX_LATE_FEE_CENTS, Math.floor((monthlyRentCents * MAX_LATE_FEE_PERCENT) / 100));
+}
+
 /**
- * Is a late fee due for a month's rent on this day? Rent is due on the 1st; with 5 grace days it is
- * late from the 6th (AppFolio's "first notice" late fees were posted on the 6th).
+ * Is a late fee due for a month's rent on this day? Rent is due on the 1st; with 5 grace days it can
+ * be paid through the 6th, and the fee comes on the 7th (a day later than AppFolio posted it).
  */
 export function lateFeeDue(day: string, month: string, graceDays: number): boolean {
   const { from } = monthRange(month);
-  return daysBetween(from, day) >= graceDays;
+  return daysBetween(from, day) > graceDays;
 }
 
 /**
  * The last day a charge can be dated and still be late on `day`. Each rent line is due on its own
- * date (the 1st, or the day a lease starts mid-month), so a lease starting the 20th is not late on the 6th.
+ * date (the 1st, or the day a lease starts mid-month), so a lease starting the 20th is not late on the 7th.
  */
 export function lateCutoff(day: string, graceDays: number): string {
-  return addDays(day, -graceDays);
+  return addDays(day, -graceDays - 1);
 }
 
 /** The accounts the billing posts to, named as in AppFolio so old and new lines group together. */

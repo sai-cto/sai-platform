@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ledgerLineLocked } from './entities';
 import { mergeSettings, settingsDefaults } from './settings';
-import { coveredDays, isBillable, isDay, isPostableMonth, lateCutoff, lateFeeDue, monthOf, monthRange, monthsBetween, nextMonth, prorate, rentLines, splitTotal, withoutOverlaps } from './billing-rules';
+import { coveredDays, isBillable, isDay, isPostableMonth, lateCutoff, lateFeeCents, lateFeeDue, monthOf, monthRange, monthsBetween, nextMonth, prorate, rentLines, splitTotal, withoutOverlaps } from './billing-rules';
 
 describe('billing months', () => {
   it('knows the first and last day of a month, and how many days it has', () => {
@@ -98,8 +98,20 @@ describe('who rent is charged to', () => {
 
 describe('late fees', () => {
   it('are due once the grace days after the 1st have passed', () => {
-    expect(lateFeeDue('2027-01-05', '2027-01', 5)).toBe(false);
-    expect(lateFeeDue('2027-01-06', '2027-01', 5)).toBe(true);
+    // Rent due the 1st may be paid until the 6th (five full days); New York allows a fee from the 7th.
+    expect(lateFeeDue('2027-01-06', '2027-01', 5)).toBe(false);
+    expect(lateFeeDue('2027-01-07', '2027-01', 5)).toBe(true);
+  });
+
+  it('are at most 5% of the monthly rent on an apartment, rounded down', () => {
+    expect(lateFeeCents(5000, 90000, 'residential')).toBe(4500);
+    expect(lateFeeCents(5000, 90010, 'residential')).toBe(4500);
+    expect(lateFeeCents(5000, 200000, 'residential')).toBe(5000);
+  });
+
+  it('are at most $50 on an apartment, whatever the setting says; a shop pays what is set', () => {
+    expect(lateFeeCents(7500, 400000, 'residential')).toBe(5000);
+    expect(lateFeeCents(7500, 400000, 'commercial')).toBe(7500);
   });
 
   it('are due for a past month any time later', () => {
@@ -193,8 +205,8 @@ describe('which leases are billed', () => {
 
 describe('when rent is late', () => {
   it('a line is late once the grace days have passed since its own date', () => {
-    expect(lateCutoff('2027-01-06', 5)).toBe('2027-01-01');
-    expect(lateCutoff('2027-01-25', 5)).toBe('2027-01-20');
+    expect(lateCutoff('2027-01-07', 5)).toBe('2027-01-01');
+    expect(lateCutoff('2027-01-26', 5)).toBe('2027-01-20');
   });
 });
 
@@ -210,7 +222,9 @@ describe('voiding a ledger line', () => {
 
 describe('billing settings', () => {
   it('a stored value that no longer fits falls back to its default; the others are kept', () => {
-    expect(mergeSettings({ lateFeeDollars: 'fifty', lateFeeGraceDays: 3 })).toEqual({ ...settingsDefaults, lateFeeGraceDays: 3 });
+    expect(mergeSettings({ lateFeeDollars: 'fifty', lateFeeGraceDays: 7 })).toEqual({ ...settingsDefaults, lateFeeGraceDays: 7 });
+    // Fewer than five grace days is not allowed in New York.
+    expect(mergeSettings({ lateFeeGraceDays: 3 })).toEqual(settingsDefaults);
     expect(mergeSettings(null)).toEqual(settingsDefaults);
   });
 });

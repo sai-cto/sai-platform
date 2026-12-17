@@ -111,7 +111,33 @@ describe('sare billing: leases that cannot be billed', () => {
 
 describe('sare billing: late fees', () => {
   it('none within the grace days', async () => {
-    expect((await preview(THIS_MONTH, `${THIS_MONTH}-05`)).lateFees).toEqual([]);
+    expect((await preview(THIS_MONTH, `${THIS_MONTH}-06`)).lateFees).toEqual([]);
+  });
+
+  it('roommates who are charged separately and both owe get one fee for the lease, not one each', async () => {
+    const ctx = await admin();
+    const lease = (await unitNamed('A202')).active!;
+    const parties = await read((s) => s.db.select().from(sareLeaseParties).where(and(s.where(sareLeaseParties), eq(sareLeaseParties.leaseId, lease.id), eq(sareLeaseParties.role, 'resident'))));
+    const lines = await withScope(ctx, P.billingWrite, async (s) => {
+      const made = [];
+      for (const p of parties) made.push(await createRecord(s, ledgerEntryEntity, { leaseId: lease.id, unitId: lease.unitId, personId: p.personId, day: `${THIS_MONTH}-01`, kind: 'charge', account: 'Residential Rent Revenue', description: 'Share', amountCents: 50000, paidCents: 0, billingKey: `manual:${crypto.randomUUID()}` }));
+      return made;
+    });
+    const fees = async () => (await preview(THIS_MONTH, `${THIS_MONTH}-07`)).lateFees.filter((l) => l.leaseId === lease.id);
+    try {
+      expect(await fees()).toHaveLength(1);
+      expect((await fees())[0]).toMatchObject({ amountCents: 5000, personId: parties.find((p) => p.isPrimary)!.personId });
+      // Only one of them owes: the fee is theirs.
+      const other = parties.find((p) => !p.isPrimary)!;
+      await voidLedgerLine(ctx, lines[parties.findIndex((p) => p.isPrimary)].id);
+      expect((await fees())[0].personId).toBe(other.personId);
+      // A fee posted (or waived) the old way, per person, counts as the lease's fee.
+      const old = await withScope(ctx, P.billingWrite, (s) => createRecord(s, ledgerEntryEntity, { leaseId: lease.id, unitId: lease.unitId, personId: other.personId, day: `${THIS_MONTH}-07`, kind: 'charge', account: 'Late Fee', amountCents: 5000, paidCents: 0, billingKey: `late:${lease.id}:${THIS_MONTH}:${other.personId}` }));
+      await voidLedgerLine(ctx, old.id);
+      expect(await fees()).toEqual([]);
+    } finally {
+      await voidLedgerLine(ctx, lines[parties.findIndex((p) => !p.isPrimary)].id);
+    }
   });
 
   it('after the grace days: one $50 fee for the lease whose rent is unpaid, posted once', async () => {
@@ -289,8 +315,8 @@ describe('sare billing: which leases are billed', () => {
     try {
       await postMonthlyCharges(ctx, THIS_MONTH);
       expect(await lateOn(`${THIS_MONTH}-10`)).toEqual([]);
-      expect(await lateOn(addDays(start, 4))).toEqual([]);
-      expect(await lateOn(addDays(start, 5))).toHaveLength(1);
+      expect(await lateOn(addDays(start, 5))).toEqual([]);
+      expect(await lateOn(addDays(start, 6))).toHaveLength(1);
     } finally {
       await drop(lease.id);
     }

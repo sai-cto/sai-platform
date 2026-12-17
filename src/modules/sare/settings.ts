@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { loadModuleSettings } from '@/core/modules/config';
 import type { SettingField } from '@/core/modules/contract';
 import type { BusinessContext, Environment } from '@/core/tenancy/context';
+import { MIN_GRACE_DAYS } from './billing-rules';
 import { portalEnvironment } from './portal/config';
 
 export const settingsSchema = z.object({
@@ -14,7 +15,7 @@ export const settingsSchema = z.object({
   autoLateFees: z.boolean(),
   prorateRent: z.boolean(),
   lateFeeDollars: z.number().min(0).max(1000),
-  lateFeeGraceDays: z.number().int().min(0).max(28),
+  lateFeeGraceDays: z.number().int().min(MIN_GRACE_DAYS, `New York requires at least ${MIN_GRACE_DAYS} grace days`).max(28),
   lateFeesOnCommercial: z.boolean(),
   residentPortal: z.boolean(),
   onlinePayments: z.boolean(),
@@ -37,7 +38,7 @@ export const settingsDefaults: SareSettings = {
   autoLateFees: false,
   // AppFolio's "Prorated June rent": by the day.
   prorateRent: true,
-  // AppFolio's late fees: $50, posted on the 6th ("first notice").
+  // One fee per lease, capped by New York law (billing-rules lateFeeCents), from the 7th.
   lateFeeDollars: 50,
   lateFeeGraceDays: 5,
   // No commercial tenant was ever charged a late fee in AppFolio.
@@ -62,8 +63,8 @@ export const settingsFields: SettingField[] = [
   { key: 'autoMonthlyBilling', label: 'Post rent and recurring charges automatically on the 1st', type: 'boolean', help: 'Off: a manager posts them from Billing. Leave off while AppFolio still bills.' },
   { key: 'autoLateFees', label: 'Post late fees automatically after the grace days', type: 'boolean', help: 'Only once payments are recorded in the console; otherwise everyone looks late.' },
   { key: 'prorateRent', label: 'Prorate rent by the day when a lease starts or ends mid-month', type: 'boolean' },
-  { key: 'lateFeeDollars', label: 'Late fee ($)', type: 'number' },
-  { key: 'lateFeeGraceDays', label: 'Grace days after the 1st before rent is late', type: 'number', help: '5 = late from the 6th.' },
+  { key: 'lateFeeDollars', label: 'Late fee per lease ($)', type: 'number', help: 'On an apartment never more than $50 or 5% of the monthly rent, whichever is less (New York law).' },
+  { key: 'lateFeeGraceDays', label: 'Grace days after the 1st before rent is late', type: 'number', help: '5 = rent can be paid through the 6th, and the fee comes on the 7th. At least 5 in New York.' },
   { key: 'lateFeesOnCommercial', label: 'Charge late fees to commercial tenants', type: 'boolean' },
   { key: 'residentPortal', label: 'Open the resident portal', type: 'boolean', help: 'For real residents. Until the portal goes live on the server this does nothing: it is being tried in Test mode, where it is always open.' },
   { key: 'onlinePayments', label: 'Let residents pay online', type: 'boolean', help: 'For real residents, once a live payment account is approved and connected. Test mode always takes pretend payments.' },

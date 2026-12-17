@@ -13,7 +13,7 @@ import { ValidationError } from '@/core/errors';
 import { createRecord } from '@/core/records/records';
 import { authorize } from '@/core/rbac/permissions';
 import type { BusinessContext } from '@/core/tenancy/context';
-import { ACCOUNTS, RENT_ACCOUNTS, POSTABLE_MONTHS_BACK, coveredDays, isBillable, isMonth, isPostableMonth, lateCutoff, lateFeeDue, monthLabel, monthOf, monthRange, nextMonth, prorate, rentLines, spanIn, withoutOverlaps } from '../billing-rules';
+import { ACCOUNTS, RENT_ACCOUNTS, POSTABLE_MONTHS_BACK, coveredDays, isBillable, isMonth, isPostableMonth, lateCutoff, lateFeeCents, lateFeeDue, monthLabel, monthOf, monthRange, nextMonth, prorate, rentLines, spanIn, withoutOverlaps } from '../billing-rules';
 import { ledgerEntryEntity } from '../entities';
 import { P } from '../permissions';
 import { pendingByLease } from '../portal/balance';
@@ -211,35 +211,45 @@ export async function monthlyCharges(s: Scope, month: string, settings: SareSett
   return { charges: lines.filter((l) => !used.has(l.key)), skipped: [...rent.skipped, ...recurring.skipped, ...unbillable(all, month, day, overlapping, names)] };
 }
 
+/** Leases that already have this month's late fee, voided (waived) ones and the earlier one-per-person kind included. */
+async function leasesWithLateFee(s: Scope, month: string): Promise<Set<string>> {
+  const rows = await s.db.select({ leaseId: sareLedgerEntries.leaseId }).from(sareLedgerEntries).where(and(s.where(sareLedgerEntries, 'include'), like(sareLedgerEntries.billingKey, `late:%:${month}%`)));
+  return new Set(rows.map((r) => r.leaseId!));
+}
+
 /**
- * Late fees due on `day` for the month's rent: one per person charged rent who still owes some of
- * it, counting only rent lines dated at least the grace days ago (each line is due on its own date).
- * A fee voided here was waived and is not charged again; a lease AppFolio already charged one is skipped.
+ * Late fees due on `day` for the month's rent: one per lease with rent still open, however many
+ * roommates owe it, counting only rent lines past their grace days (each line is due on its own
+ * date). The one person who owes is charged, or the rent holder when several do. A fee voided here
+ * was waived and is not charged again; a lease AppFolio already charged one is skipped.
  */
 export async function lateFeesFor(s: Scope, month: string, day: string, settings: SareSettings): Promise<BillLine[]> {
   requireMonth(month);
   if (settings.lateFeeDollars <= 0 || !lateFeeDue(day, month, settings.lateFeeGraceDays)) return [];
   const owing = await s.db
-    .select({ leaseId: sareLedgerEntries.leaseId, personId: sareLedgerEntries.personId, cents: sql<number>`sum(${sareLedgerEntries.amountCents} - coalesce(${sareLedgerEntries.paidCents}, 0))::bigint` })
+    .select({ leaseId: sareLedgerEntries.leaseId, personId: sareLedgerEntries.personId, cents: sql<number>`sum(${sareLedgerEntries.amountCents} - coalesce(${sareLedgerEntries.paidCents}, 0))::bigint`, chargedCents: sql<number>`sum(${sareLedgerEntries.amountCents})::bigint` })
     .from(sareLedgerEntries)
     .where(and(s.where(sareLedgerEntries), eq(sareLedgerEntries.kind, 'charge'), inArray(sareLedgerEntries.account, RENT_ACCOUNTS), isNotNull(sareLedgerEntries.leaseId), inMonth(month), lte(sareLedgerEntries.day, lateCutoff(day, settings.lateFeeGraceDays))))
     .groupBy(sareLedgerEntries.leaseId, sareLedgerEntries.personId);
   const late = withoutPending(owing.filter((r) => Number(r.cents) > 0), await pendingByLease(s));
-  const [imported, all] = await Promise.all([appFolioLines(s, month, [ACCOUNTS.lateFee]), leasesWithUnits(s)]);
-  const byId = new Map(all.filter((l) => settings.lateFeesOnCommercial || l.kind !== 'commercial').map((l) => [l.id, l]));
-  const due = late.filter((r) => byId.has(r.leaseId!) && !imported.has(`${r.leaseId}|${ACCOUNTS.lateFee}`));
-  const ids = [...new Set(due.map((r) => r.leaseId!))];
-  const [names, people] = await Promise.all([leaseNames(s, ids), personNames(s, due.map((r) => r.personId).filter((x): x is string => !!x))]);
-  const lines = due.map((r): BillLine => {
-    const lease = byId.get(r.leaseId!)!;
-    return {
-      kind: 'late_fee', key: `late:${lease.id}:${month}:${r.personId ?? 'lease'}`, leaseId: lease.id, unitId: lease.unitId, unitName: lease.unitName,
-      personId: r.personId, name: (r.personId && people.get(r.personId)) || names.get(lease.id) || null,
-      account: ACCOUNTS.lateFee, description: `Late fee: ${monthLabel(month)} rent`, amountCents: Math.round(settings.lateFeeDollars * 100), day,
-    };
-  });
-  const used = await usedKeys(s, lines.map((l) => l.key));
-  return lines.filter((l) => !used.has(l.key)).sort((a, b) => a.unitName.localeCompare(b.unitName));
+  const [imported, charged, all] = await Promise.all([appFolioLines(s, month, [ACCOUNTS.lateFee]), leasesWithLateFee(s, month), leasesWithUnits(s)]);
+  const leases = all.filter((l) => (settings.lateFeesOnCommercial || l.kind !== 'commercial') && late.some((r) => r.leaseId === l.id) && !charged.has(l.id) && !imported.has(`${l.id}|${ACCOUNTS.lateFee}`));
+  const ids = leases.map((l) => l.id);
+  const [names, parties, people] = await Promise.all([leaseNames(s, ids), partiesOf(s, ids), personNames(s, late.map((r) => r.personId).filter((x): x is string => !!x))]);
+  return leases
+    .map((lease): BillLine => {
+      const owe = late.filter((r) => r.leaseId === lease.id);
+      const personId = owe.length === 1 && owe[0].personId ? owe[0].personId : rentHolder(parties, lease.id);
+      // A lease with no rent entered (an import gap) is measured by what it was charged.
+      const monthlyRent = lease.rentCents || owe.reduce((a, r) => a + Number(r.chargedCents), 0);
+      return {
+        kind: 'late_fee', key: `late:${lease.id}:${month}`, leaseId: lease.id, unitId: lease.unitId, unitName: lease.unitName,
+        personId, name: (personId && people.get(personId)) || names.get(lease.id) || null,
+        account: ACCOUNTS.lateFee, description: `Late fee: ${monthLabel(month)} rent`, amountCents: lateFeeCents(Math.round(settings.lateFeeDollars * 100), monthlyRent, lease.kind), day,
+      };
+    })
+    .filter((l) => l.amountCents > 0)
+    .sort((a, b) => a.unitName.localeCompare(b.unitName));
 }
 
 /**

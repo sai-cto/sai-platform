@@ -163,13 +163,13 @@ export async function BillingPage(props: PortalPageProps) {
 
       <Card
         title={`Late fees · ${monthLabel(month)} rent`}
-        description={`${formatMoney(Math.round(settings.lateFeeDollars * 100))} per person whose rent for the month is not fully paid ${settings.lateFeeGraceDays} days after it was due (the 1st, or the day a lease started). Voiding a late fee waives it. ${settings.autoLateFees ? 'Posted automatically.' : 'Automatic late fees are off.'} Until payments are recorded in the console, an unpaid line can be out of date: check before posting.`}
+        description={`One fee for each lease whose rent for the month is still open after ${settings.lateFeeGraceDays} full days (rent due on the 1st: from day ${settings.lateFeeGraceDays + 2} of the month), however many roommates owe it. ${formatMoney(Math.round(settings.lateFeeDollars * 100))}, and on an apartment never more than 5% of the monthly rent. Voiding a late fee waives it. ${settings.autoLateFees ? 'Posted automatically.' : 'Automatic late fees are off.'} Until payments are recorded in the console, an unpaid line can be out of date: check before posting.`}
         flush
       >
         {preview.lateFees.length === 0 ? <EmptyState title="No late fees due">{month > thisMonth ? 'That month has not started.' : 'Every lease has paid, already has its late fee, or the grace days have not passed.'}</EmptyState> : <LinesTable lines={preview.lateFees} basePath={basePath} />}
         {canBill && preview.lateFees.length > 0 ? (
           <div className="border-t border-zinc-100 p-3">
-            <ConfirmButton action={postLateFeesAction.bind(null, slug, mode, month)} confirmTitle={`Post ${count(preview.lateFees.length, 'late fee')}?`} confirmBody="Each goes on the lease's ledger, charged to the resident who holds the rent." confirmLabel="Post late fees" variant="primary" size="md">
+            <ConfirmButton action={postLateFeesAction.bind(null, slug, mode, month)} confirmTitle={`Post ${count(preview.lateFees.length, 'late fee')}?`} confirmBody="Each goes on the lease's ledger, charged to the resident who owes the rent, or to the one who holds the lease when several do." confirmLabel="Post late fees" variant="primary" size="md">
               Post {count(preview.lateFees.length, 'late fee')} ({formatMoney(total(preview.lateFees))})
             </ConfirmButton>
           </div>

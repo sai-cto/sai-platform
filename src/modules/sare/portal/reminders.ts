@@ -19,7 +19,7 @@ export async function sendRentRemindersInScope(s: Scope, now: Date): Promise<str
   const first = `${nextMonth(monthOf(day))}-01`;
   const beforeRent = daysBetween(day, first) <= settings.rentReminderDays;
   // The last grace day: the fee comes tomorrow.
-  const lastChance = Number(day.slice(8)) === Math.max(1, settings.lateFeeGraceDays);
+  const lastChance = Number(day.slice(8)) === 1 + settings.lateFeeGraceDays;
   if (!beforeRent && !lastChance) return 'no reminders today';
   const accounts = await s.db.select().from(sarePortalAccounts).where(and(s.where(sarePortalAccounts), isNull(sarePortalAccounts.disabledAt)));
   let sent = 0;

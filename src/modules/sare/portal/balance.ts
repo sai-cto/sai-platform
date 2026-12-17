@@ -9,7 +9,7 @@
  */
 import { and, asc, eq, gt, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import type { Scope } from '@/core/db/scope';
-import { coveredDays, RENT_ACCOUNTS, isBillable, monthLabel, monthOf, monthRange, nextMonth, prorate, rentLines, spanIn } from '../billing-rules';
+import { coveredDays, RENT_ACCOUNTS, isBillable, lateCutoff, monthLabel, monthOf, monthRange, nextMonth, prorate, rentLines, spanIn } from '../billing-rules';
 import { sareLedgerEntries, sareRecurringCharges } from '../schema';
 import type { SareSettings } from '../settings';
 import { today } from '../services/portfolio';
@@ -181,20 +181,13 @@ export async function loadBalance(s: Scope, lease: ResidentLease, settings: Sare
   const toCome = upcoming.reduce((a, u) => a + u.amountCents, 0);
   return {
     owedCents, creditCents, pendingCents, dueCents, dueSince,
-    overdue: dueSince !== null && dueSince <= lateFrom(day, settings),
+    overdue: dueSince !== null && dueSince <= lateCutoff(day, settings.lateFeeGraceDays),
     upcoming,
     next: dueCents > 0 ? { day: dueSince ?? day, amountCents: dueCents } : nextDue(upcoming, Math.max(0, -net)),
     after: nextDue(upcoming, Math.max(0, -net)),
     maxCents: Math.max(0, net + toCome),
     separate: payer !== null,
   };
-}
-
-/** Charges dated this day or earlier are late: the grace days have passed (as lateCutoff does). */
-function lateFrom(day: string, settings: SareSettings): string {
-  const date = new Date(`${day}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - settings.lateFeeGraceDays);
-  return date.toISOString().slice(0, 10);
 }
 
 /** The next day with something to pay, after money already paid ahead is used up. */
