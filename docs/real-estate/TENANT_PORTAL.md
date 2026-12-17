@@ -2,8 +2,8 @@
 
 Residents pay rent, ask for repairs, read their lease and write to the office. It is part of the
 Real Estate module: same app, same database, same ledger the managers already use. Built December
-2026. **Test mode only:** no live payment account exists, nothing is deployed, and the portal is off
-until a manager opens it in Settings.
+2026. **Test mode only:** no live payment account exists, the console's portal is off until a manager
+opens it in Settings, and what is online is a demo with made-up people (below).
 
 ## See it
 
@@ -22,6 +22,23 @@ The five made-up residents, and the password they share, are in
 
 To play the bank: pay from a bank account as a resident, then as a manager open the payment under
 Resident portal > Online payments and press "The payment clears" or "The bank returns it".
+
+## The demo on AWS
+
+For the managers to try before anything reaches `main`. It is a container of its own with its own
+database: no access to the console, its data, files or secrets. Everyone in it is made up, email is
+never sent and no money moves.
+
+```bash
+sh scripts/aws/portal-demo.sh
+```
+
+This puts the last commit online and prints the link, a random AWS address. One password opens the
+site and also signs in as the manager (`manager@example.com`); the script prints how to look it up.
+Residents are picked from a list on the sign-in page. It costs about $18 a month and starts again
+with fresh data at every deploy or restart. `sh scripts/aws/portal-demo.sh down` removes all of it.
+
+The real portal needs its own address in front of the console instead ("Where it should live").
 
 ## What residents can do
 

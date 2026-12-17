@@ -4,7 +4,7 @@
 #   aws sso login --profile sai
 #   sh scripts/aws/portal-demo.sh         builds the last commit, puts it online, prints the link
 #   sh scripts/aws/portal-demo.sh down    removes all of it
-# About $21 a month while it is up (0.5 vCPU, 2 GB, one public address); it shares the console's
+# About $18 a month while it is up (0.5 vCPU, 1 GB, one public address); it shares the console's
 # load balancer. Every deploy or restart starts again with fresh made-up data.
 set -eu
 . "$(dirname "$0")/lib.sh"
@@ -50,7 +50,7 @@ ARN=$(service)
 if [ -z "$ARN" ]; then
   ARN=$(aws ecs create-express-gateway-service --cluster default --service-name "$STACK" \
     --execution-role-arn "$(demo ExecutionRoleArn)" --infrastructure-role-arn "$(out ExpressInfrastructureRoleArn)" \
-    --health-check-path /api/health --cpu 512 --memory 2048 --cpu-architecture ARM64 \
+    --health-check-path /api/health --cpu 512 --memory 1024 --cpu-architecture ARM64 \
     --scaling-target minTaskCount=1,maxTaskCount=1 --network-configuration "$NETWORK" \
     --primary-container "$CONTAINER" --tags key=project,value=sai-portal-demo --query 'service.serviceArn' --output text)
 else
