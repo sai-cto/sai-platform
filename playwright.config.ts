@@ -19,6 +19,9 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   timeout: 60_000,
+  // The dev server builds a page the first time a test opens it. On GitHub's machines that alone can
+  // pass the default 5 seconds, which stopped deploys of working code.
+  expect: { timeout: 20_000 },
   use: { baseURL: `http://localhost:${PORT}`, trace: 'off', launchOptions: { executablePath } },
   projects: [
     {
