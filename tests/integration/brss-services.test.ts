@@ -73,7 +73,11 @@ const key = () => `test-${tag()}`;
 const W9 = '9 AM - 11 AM';
 const W1 = '1 PM - 3 PM';
 /** A day well clear of the seeded blocked dates (today + 40, 47, 48) and of other tests. */
-const farDay = (n: number) => addDays(today(), 100 + n);
+const farDay = (n: number) => {
+  const day = addDays(today(), 100 + n);
+  // Past the peak fee window (May 8 to 22), which would add a fee from mid-December on.
+  return day.slice(5) >= '05-08' ? addDays(day, 15) : day;
+};
 /** May 10 of next year: inside the peak window (May 8 to 22) and the peak packing month. */
 const mayDay = (day = 10) => `${Number(today().slice(0, 4)) + 1}-05-${String(day).padStart(2, '0')}`;
 
