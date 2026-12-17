@@ -24,7 +24,7 @@ npm run dev
 
 Then open <http://localhost:3000>.
 
-`npm run setup` does everything else: it creates `.env.local` with local-only passwords, starts PostgreSQL in Docker, creates the database, and fills it with the 9 businesses, fake test users for every role and fake demo data. It is safe to run again.
+`npm run setup` does everything else: it creates `.env.local` with local-only passwords, starts PostgreSQL in Docker, creates the database, and fills it with the businesses (10 at the moment), fake test users for every role and fake demo data. It is safe to run again.
 
 ## Signing in
 
@@ -38,6 +38,7 @@ Locally you sign in with **dev login**: the login page lists fake test users, on
 | Business admin | `brss.admin@sai.example` (one per business: `hhmc.admin@…`, `sare.admin@…` …) | Their own business only |
 | HHMC general manager | `hhmc.admin@sai.example` | Hired Hands: open **Hired Hands Moving Company → App** for leads, jobs, schedule, invoices |
 | Business staff | `brss.staff@sai.example` | Their own business, limited permissions |
+| SAI Labs staff | `labs.staff@sai.example` | SAI Labs: clients, estate, monitors and the Vault; no money until granted |
 | Staff with nothing granted | `brss.newhire@sai.example` | Almost nothing — shows what "limited" means |
 | Two businesses | `multi@sai.example` | Admin of Tutoring, staff of Bigger Beds |
 

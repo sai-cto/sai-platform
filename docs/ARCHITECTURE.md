@@ -14,7 +14,7 @@ src/
               wrapper every server action uses, the portal host. Routes AND modules use it.
   core/       The shared core. Modules import from it; it never imports a module.
   modules/    One folder per business + registry.ts (the list of modules).
-  seed/       The 9 businesses and the fake test users, as data.
+  seed/       The businesses and the fake test users, as data.
   ui/         Shared interface components (buttons, tables, forms, charts, monograms).
 db/migrations/   Generated SQL migrations (plus one hand-written one, 0001).
 scripts/         setup, seed, migrate, secret scan, permissions doc generator.

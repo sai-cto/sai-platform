@@ -1,5 +1,5 @@
 /**
- * The module system: all nine businesses have a registered module, the registry is valid,
+ * The module system: every business has a registered module, the registry is valid,
  * the template follows the contract, and nothing outside src/modules names a business.
  */
 import fs from 'node:fs';

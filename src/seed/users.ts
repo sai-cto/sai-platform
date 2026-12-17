@@ -53,6 +53,12 @@ export const SEED_USERS: SeedUser[] = [
     name: 'Casey CORN-Staff',
     memberships: [{ business: 'corn', role: 'business_staff', grants: 'default' }],
   },
+  // A student who works on Labs only, without the platform-wide tech role (no money by default).
+  {
+    email: 'labs.staff@sai.example',
+    name: 'Lou LABS-Staff',
+    memberships: [{ business: 'labs', role: 'business_staff', grants: 'default' }],
+  },
   // Staff with nothing granted: shows what "limited to what the admin grants" looks like.
   {
     email: 'brss.newhire@sai.example',

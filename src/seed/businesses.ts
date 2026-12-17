@@ -1,7 +1,7 @@
 /**
- * The nine Student Agencies businesses, as DATA. Nothing else in the codebase names a
+ * The Student Agencies businesses, as DATA. Nothing else in the codebase names a
  * business: the sidebar, registry and dashboards all read the businesses table.
- * Accent colours were adjusted from the brand colours so the nine are distinguishable in the
+ * Accent colours were adjusted from the brand colours so they are distinguishable in the
  * sidebar (five of the originals were near-identical reds, two were black). The table of
  * brand colour → final colour, and the reasoning, is in docs/DECISIONS.md (P2-1).
  */
@@ -81,5 +81,13 @@ export const SEED_BUSINESSES: SeedBusiness[] = [
     description:
       'Marketing campaigns for local and national businesses targeting Cornell and Ithaca College students',
     accentColor: '#3A3F6B',
+  },
+  {
+    slug: 'labs',
+    code: 'LABS',
+    name: 'SAI Labs',
+    description:
+      'Websites, tech consulting and subscription software for clients outside SAI; run by the CTO and the tech team',
+    accentColor: '#0F766E',
   },
 ];

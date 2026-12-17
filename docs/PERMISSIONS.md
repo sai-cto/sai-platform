@@ -162,6 +162,18 @@ tech, executive and business admin and 🔑 for staff; a `write` permission is t
 | See sales from Shopify | `corn.sales.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
 | Update data from the sheet, the form and Shopify | `corn.imports.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
 
+### SAI Labs (`labs`)
+
+| Action | Key | Type | Super admin | Tech team | Executive | Business admin | Business staff |
+|---|---|---|:-:|:-:|:-:|:-:|:-:|
+| See Today (what is broken, renewing or waiting) *(on by default for new staff)* | `labs.desk.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| See clients, their contacts, timeline and README *(on by default for new staff)* | `labs.clients.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Add and change clients, contacts and notes *(on by default for new staff)* | `labs.clients.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See sites, domains, accounts, monitors and where logins are in Dashlane *(on by default for new staff)* | `labs.estate.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Add and change assets, monitors and Dashlane references *(on by default for new staff)* | `labs.estate.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See prices, recurring revenue, costs, margins and invoices | `labs.money.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Add engagements and record invoices and payments | `labs.money.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+
 ## Rules that are not a single cell
 
 These are enforced in code and each has a test (file in brackets).
