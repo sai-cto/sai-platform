@@ -72,25 +72,21 @@ const tag = () => `${Date.now().toString(36)}b${(counter += 1)}`;
 const key = () => `test-${tag()}`;
 const W9 = '9 AM - 11 AM';
 const W1 = '1 PM - 3 PM';
+/** A day well clear of the seeded blocked dates (today + 40, 47, 48) and of other tests. */
 /**
- * A day well clear of the seeded blocked dates (today + 40, 47, 48) and of other tests, and never in
- * May: the peak fee (May 8 to 22) and the peak packing month add lines these tests do not expect, so
- * from Dec 17 on, "today + 142" started failing. The days used run from farDay(0) to farDay(FAR_SPAN);
- * when that stretch would touch May, it starts on the June 1 after instead.
+ * Far-off visit days, 100 + n days ahead (n up to 75), kept out of May as a block: May holds the
+ * peak fee (May 8 to 22) and the peak packing month, which would add charges these tests do not
+ * expect. Without this the tests failed every year from mid-December (100 + 42 days = May 8).
+ * Tests about the peak use mayDay().
  */
-const FAR_SPAN = 80;
-const farStart = (() => {
-  const start = addDays(today(), 100);
-  for (let i = 0; i <= FAR_SPAN; i++) {
-    const day = addDays(start, i);
-    if (day.slice(5, 7) === '05') return `${day.slice(0, 4)}-06-01`;
-  }
-  return start;
+const FAR_BASE = (() => {
+  const base = addDays(today(), 100);
+  const end = addDays(base, 75);
+  for (const year of new Set([base.slice(0, 4), end.slice(0, 4)]))
+    if (base <= `${year}-05-31` && end >= `${year}-05-01`) return `${year}-06-01`;
+  return base;
 })();
-const farDay = (n: number) => {
-  if (n < 0 || n > FAR_SPAN) throw new Error(`farDay(${n}) is outside the May-free stretch (0 to ${FAR_SPAN}).`);
-  return addDays(farStart, n);
-};
+const farDay = (n: number) => addDays(FAR_BASE, n);
 /** May 10 of next year: inside the peak window (May 8 to 22) and the peak packing month. */
 const mayDay = (day = 10) => `${Number(today().slice(0, 4)) + 1}-05-${String(day).padStart(2, '0')}`;
 

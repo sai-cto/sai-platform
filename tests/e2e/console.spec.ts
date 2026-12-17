@@ -363,9 +363,12 @@ test('keyboard: command palette and business shortcuts', async ({ page }) => {
   // "g" shortcuts follow the console tabs, so they are tried on a business that keeps them
   // (those with an app of their own run their admin inside it, with no tabs).
   await page.goto('/console/cfr/live/app');
-  await page.keyboard.press('g');
-  await page.keyboard.press('d');
-  await expect(page).toHaveURL(/\/console\/cfr\/live\/data/);
+  // A page shows before it listens for keys, so keys pressed straight after loading can be lost.
+  await expect(async () => {
+    await page.keyboard.press('g');
+    await page.keyboard.press('d');
+    await expect(page).toHaveURL(/\/console\/cfr\/live\/data/, { timeout: 8_000 });
+  }).toPass({ timeout: 40_000 });
 });
 
 test('works on a phone: the menu opens as a drawer and nothing scrolls sideways', async ({ page }) => {

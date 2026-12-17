@@ -74,13 +74,15 @@ Dev login only exists when `AUTH_DEV_LOGIN=true` and the app is not running in p
 - **Never commit credentials, API keys or real customer data.** Secrets live in `.env.local` (git-ignored). `.env.example` lists variable *names* only.
 - Run `npm run check` before every commit.
 - Seed and sandbox data is fake. Keep it that way.
-- Work on a branch; `main` only moves by merging a finished, reviewed branch.
+- Work on a branch named `phase-<n>/<topic>` (`docs/BRANCHES.md`); `main` only moves by merging a finished, reviewed branch, and the branch is then deleted.
 
 ## Documentation
 
 | File | Read it when |
 |---|---|
 | [`docs/PROGRESS.md`](docs/PROGRESS.md) | You want to know what exists and what is next |
+| [`docs/CODE-MAP.md`](docs/CODE-MAP.md) | You want to see one part's code (Console, BRSS, Hired Hands, Real Estate …) |
+| [`docs/BRANCHES.md`](docs/BRANCHES.md) | You start new work: branch names by phase (`phase-5/…`), deleted after merge |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | You are about to change code |
 | [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) | You are building or changing a business module |
 | [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) | You need to know who can do what |
