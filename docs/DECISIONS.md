@@ -558,3 +558,22 @@ No new dependencies (one removed: `stripe`).
 | CORN-5 | **Only orders from July 1, 2026 create work**; older Shopify orders count in Sales only (Settings › Business settings). | Last year's dedications are already printed. |
 | CORN-6 | **Sales are net of refunds, before tax and shipping**, and compare the same days of last year. Staff do not see Sales. | Comparing a part year with a whole year would always look bad. |
 | CORN-7 | **The Shopify connection is optional** (environment variables); without it the order export is brought in by hand under Update data. | No Shopify credential existed at launch. |
+
+## SAI Labs, first slice (Dec 17, 2026, branch `claude/serene-sagan-rou718`) — NEEDS CTO REVIEW
+
+The first slice: Today, Clients, Estate, Monitors, Money and the Vault. `docs/labs.md` explains each.
+LABS-1 to LABS-3 were questions in the proposal that were not answered before the build; each is
+the recommended answer and easy to change.
+
+| # | Decision | Why / how to change it |
+| --- | --- | --- |
+| LABS-1 | **No password, API key, token or secret is ever stored. The Vault holds pointers to Dashlane, and every save passes a secret blocker that refuses what looks like one.** | The CTO's one hard rule. The activity log cannot be edited, so a secret must be refused before it is saved, not removed afterwards. |
+| LABS-2 | **Executives get the usual read-only access, money included** (NEEDS CTO REVIEW). | The same as every other business. To hide Labs money from them, set `labs.money.read` to no for executives in `permissions.ts`. |
+| LABS-3 | **Invoices are recorded, never charged or sent** (NEEDS CTO REVIEW). Paid invoices count as Labs revenue on the executive dashboard, on the day they were paid in full. | No billing tool was chosen. Connecting one later only fills in the same records. |
+| LABS-4 | **Monitors are on by default and read only, in live mode only, with no alerts** (NEEDS CTO REVIEW). Down states show on Today and the Monitors board; nobody is emailed. Off under Settings › Business settings. | Watching sites, certificates and domains is the point; alerts need a decision on who gets woken up. |
+| LABS-5 | **The monitors reach public addresses only, on ports 80 and 443**, re-checked at connect time and on every redirect. | A monitor target is typed by a person; it must never reach the console's own network or cloud metadata. |
+| LABS-6 | **A monitor writes only when something changes** (state, detail or expiry), plus "last checked" once a day; details never contain the response time. A run row is kept when something changed or hourly. | Every write goes to the permanent activity log; a healthy estate checked every 15 minutes would otherwise fill it. |
+| LABS-7 | **Owners and backups are free text with the team's names suggested**, not a list of members. | The tech team are platform users, not Labs members, so a member list would miss them. No core change was needed. |
+| LABS-8 | **Labs staff see clients, the estate, monitors and the Vault; money is off until granted.** A seed user `labs.staff@sai.example` shows it. | Students rotate every year; prices and margins are need-to-know. |
+| LABS-9 | **A paid invoice cannot be archived; a client with assets or an active engagement, an asset with monitors, and a Dashlane reference still in use cannot either.** | Archiving them would leave money or live sites unaccounted for. |
+| LABS-10 | **A business added to the code is added to the hosted demo and pilot on their next start** (`seedNewBusinesses`), with made-up data in test mode only on the pilot. Existing businesses are not touched. | They only seeded an empty database, so SAI Labs would never have appeared there. |

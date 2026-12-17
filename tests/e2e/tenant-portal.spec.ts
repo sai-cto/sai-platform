@@ -142,6 +142,8 @@ test('autopay turns off and on', async ({ page }) => {
   await confirm(page, 'Turn off');
   await expect(page.getByRole('button', { name: 'Turn on autopay' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Turn on autopay' }).click();
+  // Saving ends on the payments page; leaving before then can cancel the save.
+  await expect(page).toHaveURL(/\/resident\/payments$/, { timeout: 30_000 });
   await page.goto('/resident/payments/autopay');
   await expect(page.getByText(/^On\. The next payment is/)).toBeVisible();
 });

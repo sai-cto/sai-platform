@@ -15,7 +15,7 @@ copy would fall out of date the day after it was made. How branches work: `docs/
 | 7 | **Installable app** | [`public/sw.js`](https://github.com/sai-cto/sai-platform/tree/main/public/sw.js), [`src/app/_components/pwa.tsx`](https://github.com/sai-cto/sai-platform/tree/main/src/app/_components/pwa.tsx), [`src/app/app.webmanifest`](https://github.com/sai-cto/sai-platform/tree/main/src/app/app.webmanifest) | `docs/pwa.md` | `pwa`, `tests/e2e-pwa` |
 | 8 | **Student Agencies Real Estate** (incl. tenant portal) | [`src/modules/sare`](https://github.com/sai-cto/sai-platform/tree/main/src/modules/sare), [`src/app/portal`](https://github.com/sai-cto/sai-platform/tree/main/src/app/portal), [`src/app/resident`](https://github.com/sai-cto/sai-platform/tree/main/src/app/resident), [`scripts/sare-import`](https://github.com/sai-cto/sai-platform/tree/main/scripts/sare-import) | [`docs/real-estate`](https://github.com/sai-cto/sai-platform/tree/main/docs/real-estate) | `sare-*` |
 | 9 | **The Cornellian** | [`src/modules/corn`](https://github.com/sai-cto/sai-platform/tree/main/src/modules/corn) | `docs/cornellian.md` | `corn` |
-| 10 | **SAI Labs** | not in `main` yet (being built) | | |
+| 10 | **SAI Labs** (websites, tech consulting, licensed software) | [`src/modules/labs`](https://github.com/sai-cto/sai-platform/tree/main/src/modules/labs) | `docs/labs.md` | `labs` |
 
 Tests are in [`tests/integration`](https://github.com/sai-cto/sai-platform/tree/main/tests/integration) (file names start with the part's
 short name) and [`tests/e2e`](https://github.com/sai-cto/sai-platform/tree/main/tests/e2e). Every module plugs into the console through
