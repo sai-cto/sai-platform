@@ -1,5 +1,5 @@
 /** Dedications: the list, one dedication with the buyer's form, and moving it along. */
-import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { withScope, type Scope } from '@/core/db/scope';
 import { NotFoundError, ValidationError } from '@/core/errors';
@@ -9,11 +9,11 @@ import { dedicationEntity, formResponseEntity } from '../entities';
 import { P } from '../permissions';
 import { DEDICATION_STEPS, SIZES, localDay, nextStep, stepLabel } from '../rules';
 import { cornDedications, cornFormResponses, cornOrders, type DedicationStage, type PageSize } from '../schema';
-import { PAGE_SIZE, check, checkAssignee, containsPattern, countAs, dayField, requireId, textField, todayFor } from './common';
+import { PAGE_SIZE, check, checkAssignee, containsPattern, countAs, dayField, requireId, requireUnchanged, textField, todayFor } from './common';
 import { notesFor } from './notes';
 
 export type DedicationRow = typeof cornDedications.$inferSelect;
-export type DedicationFilter = { show?: string; size?: string; help?: string; who?: string; q?: string; page: number };
+export type DedicationFilter = { show?: string; size?: string; help?: string; who?: string; q?: string; page: number; /** With show=new: paid on or after this day. */ newSince?: string };
 
 const t = cornDedications;
 /** The buyer paid and no form has arrived, by the sheet, a matched answer or a person's say-so. */
@@ -23,7 +23,11 @@ const missingFormSql = and(eq(t.stage, 'paid'), eq(t.formSubmitted, false));
 export const isStage = (value: string | undefined): value is DedicationStage => DEDICATION_STEPS.some((s) => s.key === value);
 const isSize = (value: string | undefined): value is PageSize => SIZES.some((s) => s.key === value);
 
-function showWhere(show: string | undefined): SQL | undefined {
+/** "New": just paid, and nobody has it yet (Today's first list). */
+export const isNewSql = (since: string): SQL | undefined => and(eq(t.canceledInShopify, false), isNull(t.assignee), inArray(t.stage, ['paid', 'form_submitted']), gte(t.paidOn, since));
+
+function showWhere({ show, newSince }: DedicationFilter): SQL | undefined {
+  if (show === 'new' && newSince) return isNewSql(newSince);
   if (show === 'canceled') return eq(t.canceledInShopify, true);
   const active = eq(t.canceledInShopify, false);
   if (show === 'missing') return and(active, missingFormSql);
@@ -36,7 +40,7 @@ function filterWhere(s: Scope, filter: DedicationFilter): SQL | undefined {
   const pattern = filter.q?.trim() ? containsPattern(filter.q.replace(/^\s*#/, '')) : null;
   return and(
     s.where(t),
-    showWhere(filter.show),
+    showWhere(filter),
     isSize(filter.size) ? eq(t.size, filter.size) : undefined,
     filter.help === 'yes' || filter.help === 'no' ? eq(t.designHelp, filter.help === 'yes') : undefined,
     filter.who === 'nobody' ? isNull(t.assignee) : filter.who ? eq(t.assignee, filter.who) : undefined,
@@ -100,14 +104,28 @@ const details = z.object({
   assignee: textField('The name'),
   dueOn: dayField,
   placedPage: textField('The page', 40),
+  seenAt: z.string().optional(),
 });
 
 export async function updateDedication(ctx: BusinessContext, id: string, raw: unknown): Promise<DedicationRow> {
-  const input = check(details, raw);
+  const { seenAt, ...input } = check(details, raw);
   return withScope(ctx, P.dedicationsWrite, async (s) => {
     const row = await findDedication(s, id);
+    requireUnchanged(row, seenAt);
     if (input.stage === 'placed' && !input.placedPage) throw new ValidationError('Type the page it is on in the book.');
     return updateRecord(s, dedicationEntity, id, { ...input, assignee: await checkAssignee(ctx, input.assignee, row.assignee) });
+  });
+}
+
+/** The last step: an approved dedication goes on its page. */
+export async function placeDedication(ctx: BusinessContext, id: string, page: string): Promise<void> {
+  const placedPage = check(textField('The page', 40), page);
+  if (!placedPage) throw new ValidationError('Type the page it is on in the book.');
+  return withScope(ctx, P.dedicationsWrite, async (s) => {
+    const row = await findDedication(s, id);
+    if (row.canceledInShopify) throw new ValidationError('This order was cancelled or refunded in Shopify.');
+    if (row.stage !== 'approved') throw new ValidationError(`This is at "${stepLabel(DEDICATION_STEPS, row.stage)}". Refresh the page to see it.`);
+    await updateRecord(s, dedicationEntity, id, { stage: 'placed', placedPage });
   });
 }
 
@@ -127,8 +145,12 @@ export async function markBuyerContacted(ctx: BusinessContext, id: string): Prom
 
 // ---- form answers nobody's order number matched -----------------------------------------------------
 
-export function unmatchedResponses(s: Scope) {
-  return s.db.select().from(cornFormResponses).where(and(s.where(cornFormResponses), isNull(cornFormResponses.dedicationId))).orderBy(desc(cornFormResponses.submittedAt)).limit(100);
+const unmatchedWhere = (s: Scope) => and(s.where(cornFormResponses), isNull(cornFormResponses.dedicationId));
+export const countUnmatched = (s: Scope): Promise<number> => s.db.$count(cornFormResponses, unmatchedWhere(s));
+
+/** The newest ones waiting; as they are matched, the older ones move up. */
+export function unmatchedResponses(s: Scope, limit = 50) {
+  return s.db.select().from(cornFormResponses).where(unmatchedWhere(s)).orderBy(desc(cornFormResponses.submittedAt)).limit(limit);
 }
 
 /** Dedications an answer could belong to, waiting ones first (for the "Match to" list). */

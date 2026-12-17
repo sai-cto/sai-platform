@@ -141,11 +141,14 @@ export function Due({ day, today, done = false }: { day: string | null; today: s
 // ---- people and notes --------------------------------------------------------------------------------
 
 /** Who has it. Someone who has left stays listed on the work they already have. */
+/** Goes in every edit form: which version of the record the person was looking at. */
+export const SeenAt = ({ row }: { row: { updatedAt: Date } }) => <input type="hidden" name="seenAt" value={row.updatedAt.toISOString()} />;
+
 export function AssigneeField({ id, name = 'assignee', label = 'Assigned to', team, current }: { id: string; name?: string; label?: string; team: string[]; current: string | null }) {
   const names = current && !team.includes(current) ? [current, ...team] : team;
   return (
     <Field label={label} htmlFor={id}>
-      <Select id={id} name={name} defaultValue={current ?? ''}>
+      <Select key={current} id={id} name={name} defaultValue={current ?? ''}>
         <option value="">Nobody yet</option>
         {names.map((n) => <option key={n} value={n}>{n}</option>)}
       </Select>

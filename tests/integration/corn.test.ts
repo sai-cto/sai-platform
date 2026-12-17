@@ -13,7 +13,7 @@ import { P } from '@/modules/corn/permissions';
 import { cornAds, cornDedications, cornFormResponses, cornImports, cornOrders, cornPages } from '@/modules/corn/schema';
 import { addAd, adCounts, advanceAd, updateAd } from '@/modules/corn/services/ads';
 import { addDeadline, datedItems, setDeadlineDone } from '@/modules/corn/services/calendar';
-import { advanceDedication, dedicationCounts, getDedication, listDedications, markBuyerContacted, matchByHand, takeDedication, unmatchedResponses, unmatchResponse, updateDedication } from '@/modules/corn/services/dedications';
+import { advanceDedication, dedicationCounts, getDedication, listDedications, markBuyerContacted, matchByHand, placeDedication, takeDedication, unmatchedResponses, unmatchResponse, updateDedication } from '@/modules/corn/services/dedications';
 import { importText } from '@/modules/corn/services/imports';
 import { addNote } from '@/modules/corn/services/notes';
 import { addPages, addSection, addStarterSections, advancePage, listPages, listSections, removePage, removeSection, updatePage } from '@/modules/corn/services/production';
@@ -21,6 +21,7 @@ import { loadSales } from '@/modules/corn/services/sales';
 import { searchCorn } from '@/modules/corn/services/search';
 import { syncShopifyInScope, syncShopifyNow } from '@/modules/corn/services/shopify';
 import { loadToday } from '@/modules/corn/services/today';
+import { activityLog } from '@/core/db/schema';
 import { ctxFor, systemContext, userId, USERS } from './helpers';
 
 let manager: BusinessContext;
@@ -146,6 +147,21 @@ describe('Shopify orders from a file', () => {
     await expect(advanceAd(manager, a.id, 'paid')).rejects.toThrow(/cancelled or refunded/);
   });
 
+  test('a file from before a refund does not bring the ad back', async () => {
+    expect(await importText(manager, 'orders', [head, ad('paid')].join('\n'))).toMatchObject({ updated: 0, unchanged: 1 });
+    const [a] = await withScope(manager, P.adsRead, (s) => s.db.select().from(cornAds).where(and(s.where(cornAds), eq(cornAds.orderNumber, '7101'))));
+    expect(a.canceledInShopify).toBe(true);
+  });
+
+  test('a file whose quotation mark never closes is refused as a whole', async () => {
+    await expect(importText(manager, 'form', form('11/20/2026 9:30:00,#7001,ana@example.com,"never closed,', '11/21/2026 9:30:00,#7002,ben@example.com,fine,'))).rejects.toThrow(/quotation mark never closes/);
+  });
+
+  test('a sheet without the "sent" columns leaves what is known about the emails', async () => {
+    await importText(manager, 'sheet', ['Order #,Buyer name,Form submitted', '7001,Ana Example,11/20/2026'].join('\n'));
+    expect((await byOrder('7001'))[0]).toMatchObject({ emailSent: true, reminderSent: true });
+  });
+
   test('sales compare the same days of two years', async () => {
     const sales = await withScope(manager, P.salesRead, (s) => loadSales(s, 'year', '2026-12-16'));
     expect(sales.before.byKind.get('dedication')!.cents).toBeGreaterThanOrEqual(30000);
@@ -242,6 +258,27 @@ describe('Today, Calendar, notes and search', () => {
     await expect(addDeadline(editor, { title: 'x', dueOn: '', area: 'production', assignee: '' })).rejects.toThrow();
   });
 
+  test('saving from an out-of-date page never undoes someone else’s change', async () => {
+    await importText(manager, 'sheet', sheet('7202,12/02/2026,Mia Example,mia@example.com,Dedication,Half Page,No,,12/03/2026,'));
+    const [seen] = await byOrder('7202');
+    await advanceDedication(editor, seen.id, 'form_submitted');
+    const stale = { stage: 'form_submitted', assignee: '', dueOn: '2027-01-10', placedPage: '', seenAt: seen.updatedAt.toISOString() };
+    await expect(updateDedication(manager, seen.id, stale)).rejects.toThrow(/Someone changed this/);
+    const [now] = await byOrder('7202');
+    expect(now).toMatchObject({ stage: 'in_design', dueOn: null });
+    expect(await updateDedication(manager, seen.id, { ...stale, stage: 'in_design', seenAt: now.updatedAt.toISOString() })).toMatchObject({ dueOn: '2027-01-10' });
+  });
+
+  test('placing needs the approved step and a page', async () => {
+    const [d] = await byOrder('7202');
+    await expect(placeDedication(editor, d.id, '88')).rejects.toThrow(/In design/);
+    await advanceDedication(editor, d.id, 'in_design');
+    await advanceDedication(editor, d.id, 'proof_sent');
+    await expect(placeDedication(editor, d.id, ' ')).rejects.toThrow(/Type the page/);
+    await placeDedication(editor, d.id, '88');
+    expect((await byOrder('7202'))[0]).toMatchObject({ stage: 'placed', placedPage: '88' });
+  });
+
   test('the calendar holds every kind of date, and the form’s last day', async () => {
     const items = await withScope(editor, P.deskRead, (s) => datedItems(s, { from: '2026-12-01', to: '2027-02-28' }));
     expect(items.map((i) => i.area)).toEqual(expect.arrayContaining(['dedications', 'ads', 'production']));
@@ -255,6 +292,20 @@ describe('Today, Calendar, notes and search', () => {
     await expect(addNote(editor, { dedicationId: d.id }, '  ')).rejects.toThrow(/Write the note/);
     const { notes } = await withScope(editor, P.dedicationsRead, (s) => getDedication(s, d.id));
     expect(notes[0]).toMatchObject({ authorName: editor.actor.name });
+  });
+
+  test('a note is stored on the one thing that was checked, whatever else the request carried', async () => {
+    const [d] = await byOrder('7001');
+    const [ad] = await withScope(manager, P.adsRead, (s) => s.db.select().from(cornAds).where(s.where(cornAds)).limit(1));
+    const note = await addNote(editor, { dedicationId: d.id, adId: ad.id } as { dedicationId: string }, 'One place only.');
+    expect(note).toMatchObject({ dedicationId: d.id, adId: null, pageId: null });
+  });
+
+  test('buyers’ addresses and answers stay out of the activity log', async () => {
+    const entries = await withScope(manager, P.deskRead, (s) => s.db.select().from(activityLog).where(and(eq(activityLog.businessId, manager.business.id), eq(activityLog.environment, manager.environment))));
+    const about = entries.filter((e) => ['corn.dedication', 'corn.ad', 'corn.form_response'].includes(e.entityType ?? ''));
+    expect(about.length).toBeGreaterThan(0);
+    expect(JSON.stringify(about)).not.toMatch(/ana@example\.com|Well done, Ana/);
   });
 
   test('search finds orders, people, ads and pages', async () => {
@@ -311,6 +362,32 @@ describe('the Shopify connection', () => {
     expect((await byOrder('7401'))[0].canceledInShopify).toBe(true);
     const [order] = await withScope(manager, P.salesRead, (s) => s.db.select().from(cornOrders).where(and(s.where(cornOrders), eq(cornOrders.orderNumber, '7401'))));
     expect(order.refundedCents).toBe(100000);
+  });
+
+  test('a refunded ad is the one marked, not the one that stays', async () => {
+    connect();
+    const adLine = (variantTitle: string, currentQuantity = 1) => ({ ...node().lineItems.nodes[0], title: 'Cornell Freshman Register Advertisements', variantTitle, currentQuantity });
+    const order = (first: number) => node({ legacyResourceId: '9402', name: '#7402', lineItems: { pageInfo: { hasNextPage: false }, nodes: [adLine('Campus Starter', first), adLine('Big Red Growth')] } });
+    await sync(shopify(reply(order(1))));
+    await sync(shopify(reply(order(0))));
+    const ads = await withScope(manager, P.adsRead, (s) => s.db.select().from(cornAds).where(and(s.where(cornAds), eq(cornAds.orderNumber, '7402'))));
+    expect(Object.fromEntries(ads.map((a) => [a.packageName, a.canceledInShopify]))).toEqual({ 'Campus Starter': true, 'Big Red Growth': false });
+  });
+
+  test('an order that comes twice in one read counts once, as it was last', async () => {
+    connect();
+    const twice = (name: string) => node({ legacyResourceId: '9403', name: '#7403', billingAddress: { name } });
+    expect(await sync(shopify(reply(twice('Old Name'), twice('New Name'))))).toBe('1 read, 1 changed');
+    expect((await byOrder('7403')).map((d) => d.buyerName)).toEqual(['New Name']);
+  });
+
+  test('what was read before a failure is kept, and the failure is shown', async () => {
+    connect();
+    const first = { data: { orders: { pageInfo: { hasNextPage: true, endCursor: 'next' }, nodes: [node({ legacyResourceId: '9404', name: '#7404' })] } } };
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify(first))).mockResolvedValue(new Response('', { status: 500 }));
+    expect(await sync(fetcher)).toBe('1 read, 1 changed');
+    expect(await byOrder('7404')).toHaveLength(1);
+    expect((await syncRows())[0].problems[0].message).toMatch(/error \(500\)/);
   });
 
   test('a failure is shown in plain words, never with the token', async () => {

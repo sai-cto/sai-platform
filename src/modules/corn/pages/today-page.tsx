@@ -104,7 +104,7 @@ export async function TodayPage({ ctx, basePath }: PortalPageProps) {
           {dedications ? (
             <>
               <List
-                id="new" title="New dedication orders" help="Just paid, and nobody has them yet." tone="blue" list={dedications.fresh} seeAll={`${basePath}/dedications?who=nobody`} empty="Every new order has somebody on it."
+                id="new" title="New dedication orders" help="Just paid, and nobody has them yet." tone="blue" list={dedications.fresh} seeAll={`${basePath}/dedications?show=new`} empty="Every new order has somebody on it."
                 render={(d) => (
                   <Item key={d.id} href={`${basePath}/dedications/${d.id}`} title={orderTitle(d)} detail={`${sizeLabel(d.size)}${d.designHelp ? ' · wants design help' : ''} · paid ${formatDay(d.paidOn)}`}>
                     {canWork ? <ConfirmButton action={takeDedicationAction.bind(null, slug, mode, d.id)} variant="primary">Assign to me</ConfirmButton> : null}

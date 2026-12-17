@@ -22,11 +22,17 @@ const noteBody = z.string().trim().min(1, 'Write the note first.').max(4000, 'Th
 
 export async function addNote(ctx: BusinessContext, subject: NoteSubject, raw: string): Promise<NoteRow> {
   const body = check(noteBody, raw);
-  const [entity, id] = 'dedicationId' in subject ? ([dedicationEntity, subject.dedicationId] as const) : 'adId' in subject ? ([adEntity, subject.adId] as const) : ([pageEntity, subject.pageId] as const);
+  // Only the one subject that is checked below is stored, whatever else the request carried.
+  const [entity, id, about] =
+    'dedicationId' in subject
+      ? ([dedicationEntity, subject.dedicationId, { dedicationId: subject.dedicationId }] as const)
+      : 'adId' in subject
+        ? ([adEntity, subject.adId, { adId: subject.adId }] as const)
+        : ([pageEntity, subject.pageId, { pageId: subject.pageId }] as const);
   requireId(id, entity.label);
   return withScope(ctx, P.deskWrite, async (s) => {
     // Also checks that this person may see what the note is about.
     await getRecord(s, entity as typeof dedicationEntity, id);
-    return createRecord(s, noteEntity, { ...subject, body, authorName: ctx.actor.name });
+    return createRecord(s, noteEntity, { ...about, body, authorName: ctx.actor.name });
   });
 }

@@ -10,6 +10,8 @@
 import { and, desc, inArray, isNull } from 'drizzle-orm';
 import { takeLock } from '@/core/db/lock';
 import { withScope, type Scope } from '@/core/db/scope';
+import { ValidationError } from '@/core/errors';
+import { can } from '@/core/rbac/permissions';
 import { createRecord, updateRecord } from '@/core/records/records';
 import type { Patch } from '@/core/records/types';
 import type { BusinessContext } from '@/core/tenancy/context';
@@ -17,7 +19,7 @@ import { adEntity, dedicationEntity, formResponseEntity, importEntity, orderEnti
 import { hasRemoved, isCalledOff, isSold, parseForm, parseOrders, parseSheet, workIn, type ParsedResponse, type SheetDedication, type SourceOrder } from '../import-parse';
 import { matchResponse } from '../matching';
 import { P } from '../permissions';
-import { isHoodie, localDay, pairUnits } from '../rules';
+import { isHoodie, localDay, pairAds, pairUnits } from '../rules';
 import { cornAds, cornDedications, cornFormResponses, cornImports, cornOrders } from '../schema';
 import { loadSettings } from '../settings';
 import type { ImportCounts, ImportKind, ImportProblem } from '../types';
@@ -78,7 +80,8 @@ async function saveSheetRow(s: Scope, row: SheetDedication, existing: Dedication
     emailSentOn: row.emailSentOn,
     reminderSentOn: row.reminderSentOn,
   });
-  const marks = { emailSent: row.emailSent, reminderSent: row.reminderSent, sheetSaysSubmitted: row.sheetSaysSubmitted };
+  // A column the file does not have says nothing; one it has is the sheet's word, yes or no.
+  const marks = known({ emailSent: row.emailSent ?? undefined, reminderSent: row.reminderSent ?? undefined, sheetSaysSubmitted: row.sheetSaysSubmitted });
   const blank = { stage: 'paid' as const, formSubmitted: false, formSubmittedOn: null };
   if (!existing) {
     const arrived = row.sheetSaysSubmitted ? formArrived(blank, row.formSubmittedOn) : {};
@@ -159,10 +162,8 @@ export async function applyForm(s: Scope, rows: ParsedResponse[], problems: Impo
 
 // ---- Shopify orders --------------------------------------------------------------------------------
 
-async function saveOrder(s: Scope, order: SourceOrder, existing: Order | undefined, source: 'orders' | 'shopify'): Promise<{ id: string | null; outcome: Outcome }> {
+async function saveOrder(s: Scope, order: SourceOrder, existing: Order | undefined): Promise<{ id: string | null; outcome: Outcome }> {
   if (existing?.archivedAt) return { id: null, outcome: 'unchanged' };
-  // A CSV knows less than the connection (no product links): it never replaces what that saved.
-  const richer = source === 'orders' && existing?.lines.some((l) => l.productId) ? existing.lines : null;
   const values = {
     shopifyId: order.shopifyId ?? existing?.shopifyId ?? null,
     placedAt: order.placedAt,
@@ -170,7 +171,7 @@ async function saveOrder(s: Scope, order: SourceOrder, existing: Order | undefin
     canceledAt: order.canceledAt,
     totalCents: order.totalCents,
     refundedCents: order.refundedCents,
-    lines: richer ?? order.lines,
+    lines: order.lines,
   };
   if (!existing) return { id: (await createRecord(s, orderEntity, { orderNumber: order.orderNumber, ...values })).id, outcome: 'created' };
   const after = await updateRecord(s, orderEntity, existing.id, values);
@@ -182,37 +183,64 @@ type Work = { orderId: string | null; /** False for orders from before this seas
 const buyerOf = (s: Scope, order: SourceOrder, { orderId }: Work) => known({ orderId, paidOn: localDay(order.placedAt, s.ctx.business.timeZone), buyerName: order.buyerName, buyerEmail: order.buyerEmail });
 
 /** Creates or refreshes the dedications an order holds, and marks the ones that were called off. */
-async function saveDedicationsOf(s: Scope, order: SourceOrder, work: Work, existing: Dedication[]): Promise<void> {
+async function saveDedicationsOf(s: Scope, order: SourceOrder, work: Work, existing: Dedication[]): Promise<Outcome[]> {
   const common = buyerOf(s, order, work);
   const pairs = pairUnits(isSold(order) ? workIn(order).dedications : [], existing);
   const withHoodie = order.lines.some((l) => isHoodie(l.title));
   let ordinal = Math.max(0, ...existing.map((d) => d.ordinal));
+  const outcomes: Outcome[] = [];
   for (const { incoming, existing: row } of pairs) {
     const values = { ...common, ...known(incoming), withHoodie, canceledInShopify: false };
-    if (row) await patchDedication(s, row, values);
-    else if (work.addNew) await createRecord(s, dedicationEntity, { orderNumber: order.orderNumber, ordinal: (ordinal += 1), ...values });
+    if (row) outcomes.push(await patchDedication(s, row, values));
+    else if (work.addNew) {
+      await createRecord(s, dedicationEntity, { orderNumber: order.orderNumber, ordinal: (ordinal += 1), ...values });
+      outcomes.push('created');
+    }
   }
-  if (!isCalledOff(order) && !hasRemoved(order, 'dedication')) return;
+  if (!isCalledOff(order) && !hasRemoved(order, 'dedication')) return outcomes;
   const still = new Set(pairs.flatMap((p) => (p.existing ? [p.existing.id] : [])));
-  for (const row of existing) if (!still.has(row.id)) await patchDedication(s, row, { canceledInShopify: true, ...known({ orderId: work.orderId }) });
+  for (const row of existing) if (!still.has(row.id)) outcomes.push(await patchDedication(s, row, { canceledInShopify: true, ...known({ orderId: work.orderId }) }));
+  return outcomes;
 }
 
-async function saveAdsOf(s: Scope, order: SourceOrder, work: Work, saved: Ad[]): Promise<void> {
+async function patchAd(s: Scope, row: Ad, patch: Patch<typeof cornAds>): Promise<Outcome> {
+  if (row.archivedAt) return 'unchanged';
+  const after = await updateRecord(s, adEntity, row.id, patch);
+  return after.updatedAt.getTime() === row.updatedAt.getTime() ? 'unchanged' : 'updated';
+}
+
+async function saveAdsOf(s: Scope, order: SourceOrder, work: Work, existing: Ad[]): Promise<Outcome[]> {
   const common = buyerOf(s, order, work);
-  const units = isSold(order) ? workIn(order).ads : [];
-  const existing = [...saved].sort((a, b) => a.ordinal - b.ordinal);
-  const last = Math.max(0, ...existing.map((a) => a.ordinal));
-  for (const [i, unit] of units.entries()) {
-    const row = existing[i];
-    const values = { ...common, ...unit, canceledInShopify: false };
-    if (row && !row.archivedAt) await updateRecord(s, adEntity, row.id, values);
-    else if (!row && work.addNew) await createRecord(s, adEntity, { orderNumber: order.orderNumber, ordinal: last + (i - existing.length) + 1, ...values });
+  const pairs = pairAds(isSold(order) ? workIn(order).ads : [], existing);
+  let ordinal = Math.max(0, ...existing.map((a) => a.ordinal));
+  const outcomes: Outcome[] = [];
+  for (const { incoming, existing: row } of pairs) {
+    const values = { ...common, ...incoming, canceledInShopify: false };
+    if (row) outcomes.push(await patchAd(s, row, values));
+    else if (work.addNew) {
+      await createRecord(s, adEntity, { orderNumber: order.orderNumber, ordinal: (ordinal += 1), ...values });
+      outcomes.push('created');
+    }
   }
-  if (!isCalledOff(order) && !hasRemoved(order, 'ad')) return;
-  for (const row of existing.slice(units.length)) if (!row.archivedAt) await updateRecord(s, adEntity, row.id, { canceledInShopify: true });
+  if (!isCalledOff(order) && !hasRemoved(order, 'ad')) return outcomes;
+  const still = new Set(pairs.flatMap((p) => (p.existing ? [p.existing.id] : [])));
+  for (const row of existing) if (!still.has(row.id)) outcomes.push(await patchAd(s, row, { canceledInShopify: true }));
+  return outcomes;
 }
 
-export async function applyOrders(s: Scope, orders: SourceOrder[], problems: ImportProblem[], source: 'orders' | 'shopify'): Promise<ImportCounts> {
+/**
+ * Does a file know less than what is saved? Either the Shopify connection already reads this order
+ * (it saves product links, files have none), or the file is from before a refund or cancellation,
+ * which Shopify never takes back. Using it would put cancelled work back on the lists.
+ */
+function isOutOfDate(order: SourceOrder, saved: Order | undefined): boolean {
+  if (!saved) return false;
+  return saved.lines.some((l) => l.productId) || (saved.canceledAt !== null && order.canceledAt === null) || saved.refundedCents > order.refundedCents;
+}
+
+export async function applyOrders(s: Scope, read: SourceOrder[], problems: ImportProblem[], source: 'orders' | 'shopify'): Promise<ImportCounts> {
+  // An order that changes while Shopify is being read comes twice: the later one counts.
+  const orders = [...new Map(read.map((o) => [o.orderNumber, o])).values()];
   let counts = emptyCounts(orders.length, problems);
   if (!orders.length) return counts;
   const { seasonStart } = await loadSettings(s.ctx);
@@ -220,11 +248,16 @@ export async function applyOrders(s: Scope, orders: SourceOrder[], problems: Imp
   const savedOrders = new Map((await s.db.select().from(cornOrders).where(and(s.where(cornOrders, 'include'), inArray(cornOrders.orderNumber, numbers)))).map((o) => [o.orderNumber, o]));
   const [dedications, ads] = [await dedicationsByOrder(s), await adsByOrder(s)];
   for (const order of orders) {
-    const { id, outcome } = await saveOrder(s, order, savedOrders.get(order.orderNumber), source);
+    const saved = savedOrders.get(order.orderNumber);
+    if (source === 'orders' && isOutOfDate(order, saved)) {
+      counts = count(counts, 'unchanged');
+      continue;
+    }
+    const { id, outcome } = await saveOrder(s, order, saved);
     const work = { orderId: id, addNew: localDay(order.placedAt, s.ctx.business.timeZone) >= seasonStart };
-    await saveDedicationsOf(s, order, work, dedications.get(order.orderNumber) ?? []);
-    await saveAdsOf(s, order, work, ads.get(order.orderNumber) ?? []);
-    counts = count(counts, outcome);
+    const changed = [...(await saveDedicationsOf(s, order, work, dedications.get(order.orderNumber) ?? [])), ...(await saveAdsOf(s, order, work, ads.get(order.orderNumber) ?? []))];
+    // An order that stayed the same but whose dedications or ads did not has changed for the people using it.
+    counts = count(counts, outcome === 'unchanged' && changed.some((c) => c !== 'unchanged') ? 'updated' : outcome);
   }
   return counts;
 }
@@ -251,7 +284,9 @@ const READERS = {
 export type FileKind = keyof typeof READERS;
 
 /** Reads one pasted or uploaded file, saves it, matches form answers and records the import. */
-export function importText(ctx: BusinessContext, kind: FileKind, text: string): Promise<ImportResult> {
+export async function importText(ctx: BusinessContext, kind: FileKind, text: string): Promise<ImportResult> {
+  // Said before anything is read, not halfway through.
+  if (can(ctx, P.importsWrite) && !(can(ctx, P.dedicationsWrite) && can(ctx, P.adsWrite))) throw new ValidationError('Updating data also changes dedications and ads, and your access does not include both. Ask a manager to switch them on for you.');
   return withScope(ctx, P.importsWrite, async (s) => {
     await lockImports(s);
     const counts = await READERS[kind](s, text);

@@ -50,11 +50,11 @@ test('Today to the book: take an order, move it along, place it on its page', as
   await page.getByRole('button', { name: 'Buyer approved' }).click();
   await expect(current).toContainText('Approved');
   // Placing it needs the page it is on.
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Type the page it is on in the book.')).toBeVisible();
-  await page.getByLabel('Page in the book').fill('120');
   await page.getByLabel('Status').selectOption('placed');
   await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Type the page it is on in the book.')).toBeVisible();
+  await page.getByLabel('Next: the page it is on in the book').fill('120');
+  await page.getByRole('button', { name: 'Placed on page' }).click();
   await expect(current).toContainText('Placed on page');
   await page.getByLabel('New note').fill('E2E: checked by the family');
   await page.getByRole('button', { name: 'Add note' }).click();

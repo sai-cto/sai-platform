@@ -15,7 +15,7 @@ import { PAGE_STEPS } from '../rules';
 import { teamNames, todayFor } from '../services/common';
 import { STARTER_SECTIONS, getPage, listPages, listSections, type PageRow, type PageWithSection, type SectionRow } from '../services/production';
 import { DialogButton } from './dialog-button';
-import { AssigneeField, BackLink, Chips, Due, NextButton, Notes, PageBadge, PageLink, Select, StepTrack, formatDay, hrefWith } from './parts';
+import { AssigneeField, BackLink, Chips, Due, NextButton, Notes, PageBadge, PageLink, SeenAt, Select, StepTrack, formatDay, hrefWith } from './parts';
 
 type Bind = readonly [slug: string, mode: string];
 const nextLabel = (p: PageRow) => PAGE_STEPS.find((s) => s.key === p.status)?.next ?? null;
@@ -182,8 +182,9 @@ export async function PagePage({ ctx, basePath, params }: PortalPageProps) {
       {canWrite ? (
         <Card title="Details" tone="sky">
           <ActionForm action={updatePageAction.bind(null, ...bind, p.id)} submitLabel="Save" resetOnSuccess={false} className="grid grid-cols-1 gap-3 space-y-0 sm:grid-cols-2 lg:grid-cols-4 [&>div:last-child]:col-span-full">
+            <SeenAt row={p} />
             <Field label="Title" htmlFor="pg-title" className="sm:col-span-2"><input id="pg-title" name="title" required maxLength={200} defaultValue={p.title} className={inputClass} /></Field>
-            <Field label="Section" htmlFor="pg-section"><Select id="pg-section" name="sectionId" defaultValue={p.sectionId}>{sections.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
+            <Field label="Section" htmlFor="pg-section"><Select key={p.sectionId} id="pg-section" name="sectionId" defaultValue={p.sectionId}>{sections.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
             <Field label="Page number" htmlFor="pg-number"><input id="pg-number" name="pageNumber" maxLength={20} defaultValue={p.pageNumber ?? ''} className={inputClass} /></Field>
             <Field label="Status" htmlFor="pg-status"><Select key={p.status} id="pg-status" name="status" defaultValue={p.status}>{PAGE_STEPS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></Field>
             <AssigneeField id="pg-assignee" team={team} current={p.assignee} />

@@ -118,8 +118,8 @@ export const cornModule = defineModule({
       amountCents: cornOrders.totalCents,
       refundedCents: cornOrders.refundedCents,
       paid: { at: cornOrders.placedAt },
-      where: and(notInArray(cornOrders.financialStatus, ['pending', 'authorized', 'voided', 'expired']), isNull(cornOrders.archivedAt)),
-      note: 'Shopify orders, as of the last update',
+      where: and(notInArray(cornOrders.financialStatus, ['pending', 'authorized', 'voided', 'expired']), isNull(cornOrders.canceledAt), isNull(cornOrders.archivedAt)),
+      note: 'Shopify orders with tax and shipping, as of the last update',
     },
   ],
   // Reads new Shopify orders (live only, and only once its credentials are set). Never writes.

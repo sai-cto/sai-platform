@@ -29,6 +29,8 @@ const TIMEOUT_MS = 15_000;
 /** Small pages keep each request under Shopify's cost limit; a run reads at most 400 orders. */
 const ORDERS_PER_PAGE = 10;
 const MAX_PAGES = 40;
+/** The scheduler runs inside a database transaction, so it reads a little at a time; the next run goes on from there. */
+const MAX_PAGES_SCHEDULED = 5;
 const LONG_READ = 100;
 
 type Env = Record<string, string | undefined>;
@@ -163,16 +165,16 @@ export function toSourceOrder(order: z.infer<typeof orderSchema>, lines: z.infer
   };
 }
 
-export type ShopifyBatch = { orders: SourceOrder[]; /** Everything changed up to here has been read. */ syncedTo: Date | null; more: boolean };
+export type ShopifyBatch = { orders: SourceOrder[]; /** Everything changed up to here has been read. */ syncedTo: Date | null; more: boolean; /** Why it stopped early, for the person to read. */ failure?: string };
 
-/** Orders changed since a moment, oldest change first. */
-export async function fetchOrders(since: Date, credentials: Credentials, fetcher: Fetch = fetch): Promise<ShopifyBatch> {
+/** Orders changed since a moment, oldest change first. What was read before a failure is kept, so the next run starts after it. */
+export async function fetchOrders(since: Date, credentials: Credentials, fetcher: Fetch = fetch, maxPages = MAX_PAGES): Promise<ShopifyBatch> {
   const token = await accessToken(credentials, fetcher);
   const search = `updated_at:>='${since.toISOString()}'`;
   let batch: ShopifyBatch = { orders: [], syncedTo: null, more: false };
   let after: string | null = null;
   try {
-    for (let page = 0; page < MAX_PAGES; page += 1) {
+    for (let page = 0; page < maxPages; page += 1) {
       const { orders }: z.infer<typeof ordersReply> = await ask(token, ORDERS_QUERY, { first: ORDERS_PER_PAGE, after, search }, ordersReply, fetcher);
       const read: SourceOrder[] = [];
       for (const node of orders.nodes) {
@@ -185,14 +187,18 @@ export async function fetchOrders(since: Date, credentials: Credentials, fetcher
       after = orders.pageInfo.endCursor;
     }
   } catch (error) {
-    if (!(error instanceof Throttled)) throw error;
-    if (!batch.orders.length) throw new ShopifyError('Shopify is busy. It will be tried again.');
-    return { ...batch, more: true };
+    const busy = error instanceof Throttled;
+    if (!busy && !(error instanceof ShopifyError)) throw error;
+    if (!batch.syncedTo) throw busy ? new ShopifyError('Shopify is busy. It will be tried again.') : error;
+    return { ...batch, more: true, ...(busy ? {} : { failure: error.message }) };
   }
   return batch;
 }
 
 // ---- keeping the console up to date -----------------------------------------------------------------
+
+/** The credentials are one store's, so no other business may ever read it, even with this module switched on. */
+const isStoresOwnBusiness = (ctx: BusinessContext) => ctx.business.slug === 'corn';
 
 async function syncRow(s: Scope) {
   const [row] = await s.db.select().from(cornImports).where(and(s.where(cornImports), eq(cornImports.kind, 'shopify'))).orderBy(desc(cornImports.createdAt)).limit(1);
@@ -214,7 +220,7 @@ async function saveBatch(s: Scope, batch: ShopifyBatch, byName: string): Promise
   // One row for the sync, refreshed only when something changed: it runs every 15 minutes, and a
   // "nothing new" entry each time would bury the activity log. After a long read the place it got to
   // is saved as well, so the next one starts from there.
-  const values = { kind: 'shopify' as const, byName, ...counts, problems: [], syncedTo: batch.syncedTo ?? before?.syncedTo ?? null };
+  const values = { kind: 'shopify' as const, byName, ...counts, problems: batch.failure ? [{ row: 0, message: batch.failure }] : [], syncedTo: batch.syncedTo ?? before?.syncedTo ?? null };
   if (!before) await createRecord(s, importEntity, values);
   else if (changed || longRead || before.problems.length) await updateRecord(s, importEntity, before.id, values);
   return { changed, read: counts.rowsRead };
@@ -230,11 +236,12 @@ async function saveFailure(s: Scope, message: string, byName: string): Promise<v
 /** The scheduled sync (every 15 minutes), in Live only and only once Shopify is connected. */
 export async function syncShopifyInScope(s: Scope, now: Date, fetcher: Fetch = fetch): Promise<string> {
   const credentials = shopifyCredentials();
+  if (!isStoresOwnBusiness(s.ctx)) return 'not this business';
   if (s.ctx.environment !== 'live') return 'live only';
   if (!credentials) return 'not connected';
   const since = (await syncRow(s))?.syncedTo ?? firstSyncFrom(now);
   try {
-    const { changed, read } = await saveBatch(s, await fetchOrders(since, credentials, fetcher), 'Automatic');
+    const { changed, read } = await saveBatch(s, await fetchOrders(since, credentials, fetcher, MAX_PAGES_SCHEDULED), 'Automatic');
     return `${read} read, ${changed} changed`;
   } catch (error) {
     if (!(error instanceof ShopifyError)) throw error;
@@ -246,6 +253,7 @@ export async function syncShopifyInScope(s: Scope, now: Date, fetcher: Fetch = f
 /** "Check Shopify now" on the Update data page. */
 export async function syncShopifyNow(ctx: BusinessContext, fetcher: Fetch = fetch): Promise<{ changed: number; read: number; more: boolean }> {
   const credentials = shopifyCredentials();
+  if (!isStoresOwnBusiness(ctx)) throw new ValidationError('This store belongs to the Cornellian.');
   if (ctx.environment !== 'live') throw new ValidationError('Shopify is only read in Live. Test mode has made-up orders.');
   if (!credentials) throw new ValidationError('Shopify is not connected yet.');
   const since = (await withScope(ctx, P.importsWrite, syncRow))?.syncedTo ?? firstSyncFrom(new Date());

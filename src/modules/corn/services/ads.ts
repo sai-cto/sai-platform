@@ -10,7 +10,7 @@ import { adEntity } from '../entities';
 import { P } from '../permissions';
 import { AD_STEPS, nextStep, orderKey, stepLabel } from '../rules';
 import { cornAds, cornOrders, type AdStage } from '../schema';
-import { PAGE_SIZE, check, checkAssignee, containsPattern, countAs, dayField, requireId, textField, todayFor } from './common';
+import { PAGE_SIZE, check, checkAssignee, containsPattern, countAs, dayField, requireId, requireUnchanged, textField, todayFor } from './common';
 import { notesFor } from './notes';
 
 export type AdRow = typeof cornAds.$inferSelect;
@@ -98,12 +98,14 @@ const details = z.object({
   dueOn: dayField,
   fileLink,
   placedPage: textField('The page', 40),
+  seenAt: z.string().optional(),
 });
 
 export async function updateAd(ctx: BusinessContext, id: string, raw: unknown): Promise<AdRow> {
-  const input = check(details, raw);
+  const { seenAt, ...input } = check(details, raw);
   return withScope(ctx, P.adsWrite, async (s) => {
     const row = await findAd(s, id);
+    requireUnchanged(row, seenAt);
     return updateRecord(s, adEntity, id, { ...input, assignee: await checkAssignee(ctx, input.assignee, row.assignee) });
   });
 }

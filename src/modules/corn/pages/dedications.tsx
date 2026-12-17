@@ -11,14 +11,15 @@ import { formatDateTime } from '@/ui/format';
 import { Card, EmptyState, Field, PageHeader, Table, Td, Th, inputClass } from '@/ui/layout';
 import { Pagination } from '@/ui/pagination';
 import { RowLink } from '@/ui/row-link';
-import { advanceDedicationAction, buyerContactedAction, matchResponseAction, unmatchResponseAction, updateDedicationAction } from '../actions';
-import { linksIn } from '../import-parse';
+import { advanceDedicationAction, buyerContactedAction, matchResponseAction, placeDedicationAction, unmatchResponseAction, updateDedicationAction } from '../actions';
+import { hasWords, linkLabel, linksIn } from '../import-parse';
 import { P } from '../permissions';
-import { DEDICATION_STEPS, SIZES, nextStep, sizeLabel } from '../rules';
+import { DEDICATION_STEPS, SIZES, addDays, nextStep, sizeLabel } from '../rules';
 import { PAGE_SIZE, pageOf, teamNames, todayFor } from '../services/common';
-import { dedicationCounts, getDedication, listDedications, matchOptions, missingForm, unmatchedResponses, type DedicationRow } from '../services/dedications';
+import { countUnmatched, dedicationCounts, getDedication, listDedications, matchOptions, missingForm, unmatchedResponses, type DedicationRow } from '../services/dedications';
+import { loadSettings } from '../settings';
 import { shopifyOrder } from '../shopify-links';
-import { AssigneeField, BackLink, Chips, DedicationBadge, Due, Fact, Facts, NextButton, Notes, OutsideLink, PageLink, Select, StepTrack, formatDay, hrefWith } from './parts';
+import { AssigneeField, BackLink, Chips, DedicationBadge, Due, Fact, Facts, NextButton, Notes, OutsideLink, PageLink, SeenAt, Select, StepTrack, formatDay, hrefWith } from './parts';
 
 const nextLabel = (row: DedicationRow) => DEDICATION_STEPS.find((s) => s.key === row.stage)?.next ?? null;
 
@@ -31,8 +32,9 @@ export async function DedicationsPage({ ctx, basePath, searchParams }: PortalPag
   const here = `${basePath}/dedications`;
   const { show, size, help, who, q } = searchParams;
   const page = pageOf(searchParams.page);
+  const newSince = addDays(todayFor(ctx), -(await loadSettings(ctx)).newOrderDays);
   const [{ list, counts, unmatched }, team] = await Promise.all([
-    withScope(ctx, P.dedicationsRead, async (s) => ({ list: await listDedications(s, { show, size, help, who, q, page }), counts: await dedicationCounts(s), unmatched: (await unmatchedResponses(s)).length })),
+    withScope(ctx, P.dedicationsRead, async (s) => ({ list: await listDedications(s, { show, size, help, who, q, page, newSince }), counts: await dedicationCounts(s), unmatched: await countUnmatched(s) })),
     teamNames(ctx),
   ]);
   const { rows, total } = list;
@@ -58,6 +60,7 @@ export async function DedicationsPage({ ctx, basePath, searchParams }: PortalPag
         current={show ?? 'open'}
         items={[
           chip('open', 'To do', counts.open),
+          ...(show === 'new' ? [chip('new', 'New', total)] : []),
           chip('missing', 'Missing form', counts.missing),
           ...DEDICATION_STEPS.map((s) => chip(s.key, s.label, counts.byStage[s.key] ?? 0)),
           chip('all', 'All', counts.all),
@@ -138,17 +141,18 @@ type Response = Awaited<ReturnType<typeof unmatchedResponses>>[number];
 function Answers({ response }: { response: Response }) {
   return (
     <dl className="space-y-3">
-      {response.answers.map((a) => {
+      {response.answers.map((a, n) => {
         const links = linksIn(a.answer);
         return (
-          <div key={a.question}>
+          <div key={`${n} ${a.question}`}>
             <dt className="text-xs font-medium text-zinc-600">{a.question}</dt>
             <dd className="mt-0.5 text-sm break-words whitespace-pre-wrap text-zinc-900">
+              {links.length === 0 || hasWords(a.answer) ? a.answer : null}
               {links.length ? (
                 <ul className="space-y-1">
-                  {links.map((link, i) => <li key={link}><OutsideLink href={link}>{/(drive|docs)\.google\.com/.test(link) ? `Open file ${i + 1} in Google Drive` : link}</OutsideLink></li>)}
+                  {links.map((link, i) => <li key={link}><OutsideLink href={link}>{linkLabel(link, i + 1)}</OutsideLink></li>)}
                 </ul>
-              ) : a.answer}
+              ) : null}
             </dd>
           </div>
         );
@@ -184,14 +188,25 @@ export async function DedicationPage({ ctx, basePath, params }: PortalPageProps)
               {missingForm(d) ? <ConfirmButton size="md" action={buyerContactedAction.bind(null, ...bind, d.id)} title="Remembers that you wrote to or called the buyer yourself. Nothing is sent.">I contacted the buyer</ConfirmButton> : null}
             </div>
           ) : null}
+          {canWrite && next?.key === 'placed' && !d.canceledInShopify ? (
+            <ActionForm action={placeDedicationAction.bind(null, ...bind, d.id)} submitLabel="Placed on page" className="flex flex-wrap items-end gap-3 space-y-0">
+              <Field label="Next: the page it is on in the book" htmlFor="ded-place"><input id="ded-place" name="placedPage" required defaultValue={d.placedPage ?? ''} maxLength={40} placeholder="e.g. 214" className={inputClass} /></Field>
+            </ActionForm>
+          ) : null}
           {canWrite ? (
-            <ActionForm action={updateDedicationAction.bind(null, ...bind, d.id)} submitLabel="Save" submitVariant={next?.key === 'placed' ? 'primary' : 'secondary'} resetOnSuccess={false} className="grid grid-cols-1 gap-3 space-y-0 sm:grid-cols-2 lg:grid-cols-4 [&>div:last-child]:col-span-full">
+            <ActionForm action={updateDedicationAction.bind(null, ...bind, d.id)} submitLabel="Save" submitVariant="secondary" resetOnSuccess={false} className="grid grid-cols-1 gap-3 space-y-0 sm:grid-cols-2 lg:grid-cols-4 [&>div:last-child]:col-span-full">
+              <SeenAt row={d} />
               <Field label="Status" htmlFor="ded-stage">
-                <Select key={d.stage} id="ded-stage" name="stage" defaultValue={next?.key === 'placed' ? 'placed' : d.stage}>{DEDICATION_STEPS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select>
+                <Select key={d.stage} id="ded-stage" name="stage" defaultValue={d.stage}>{DEDICATION_STEPS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select>
               </Field>
               <AssigneeField id="ded-assignee" team={team} current={d.assignee} />
               <Field label="Due" htmlFor="ded-due"><input id="ded-due" type="date" name="dueOn" defaultValue={d.dueOn ?? ''} className={inputClass} /></Field>
-              <Field label="Page in the book" htmlFor="ded-page" help="Needed for “Placed on page”."><input id="ded-page" name="placedPage" defaultValue={d.placedPage ?? ''} maxLength={40} placeholder="e.g. 214" className={inputClass} /></Field>
+              {d.stage === 'approved' ? (
+                // Its own box above is the one to fill in now.
+                <input type="hidden" name="placedPage" value={d.placedPage ?? ''} />
+              ) : (
+                <Field label="Page in the book" htmlFor="ded-page" help="Needed for “Placed on page”."><input id="ded-page" name="placedPage" defaultValue={d.placedPage ?? ''} maxLength={40} placeholder="e.g. 214" className={inputClass} /></Field>
+              )}
             </ActionForm>
           ) : (
             <Facts><Fact label="Assigned to">{d.assignee ?? 'Nobody yet'}</Fact><Fact label="Due">{formatDay(d.dueOn)}</Fact><Fact label="Page in the book">{d.placedPage ?? '—'}</Fact></Facts>
@@ -247,11 +262,12 @@ export async function DedicationPage({ ctx, basePath, params }: PortalPageProps)
 
 export async function UnmatchedPage({ ctx, basePath }: PortalPageProps) {
   const here = `${basePath}/dedications`;
-  const { responses, options } = await withScope(ctx, P.dedicationsRead, async (s) => ({ responses: await unmatchedResponses(s), options: await matchOptions(s) }));
+  const { responses, total, options } = await withScope(ctx, P.dedicationsRead, async (s) => ({ responses: await unmatchedResponses(s), total: await countUnmatched(s), options: await matchOptions(s) }));
   return (
     <div className="space-y-4">
       <BackLink href={here}>All dedications</BackLink>
       <PageHeader title="Form answers without an order" description="The order number the buyer typed matches no dedication. Choose the right one; it is remembered." />
+      {total > responses.length ? <p className="text-sm text-zinc-700">{`The newest ${responses.length} of ${total}. The rest appear as you match these.`}</p> : null}
       {responses.length === 0 ? (
         <Card><EmptyState title="Every form answer has its order" /></Card>
       ) : (

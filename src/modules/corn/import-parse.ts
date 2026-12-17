@@ -14,6 +14,8 @@ import { designHelpOf, orderKey, parseSize, parseYesNo, productKind } from './ru
 import type { FormAnswer, ImportProblem, OrderLine } from './types';
 
 export const MAX_ROWS = 20_000;
+/** Far above any real dedication; keeps one strange answer from slowing every page it is on. */
+const MAX_ANSWER = 10_000;
 const TIME_ZONE = 'America/New_York';
 
 type Cells = { row: number; get: (column: string) => string };
@@ -23,6 +25,9 @@ const clean = (text: string | undefined) => (text ?? '').replace(/ /g, ' ').tri
 
 function readTable(text: string): { headings: string[]; rows: string[][] } {
   const parsed = Papa.parse<string[]>(text.replace(/^﻿/, ''), { skipEmptyLines: 'greedy' });
+  const broken = parsed.errors.find((e) => e.type === 'Quotes');
+  // Reading on would fold the rest of the file into one cell and lose its rows without a word.
+  if (broken) throw new ValidationError(`Around row ${(broken.row ?? 0) + 1}, a quotation mark never closes, so the rows after it cannot be read. Nothing was changed. Download the file again as .csv and choose that file.`);
   const [headings, ...rows] = parsed.data;
   if (!headings || rows.length === 0) throw new ValidationError('That has no rows. Copy or download the whole sheet, headings included.');
   if (rows.length > MAX_ROWS) throw new ValidationError(`That has more than ${MAX_ROWS.toLocaleString('en-US')} rows.`);
@@ -126,9 +131,10 @@ export type SheetDedication = {
   product: string | null;
   size: PageSize | null;
   designHelp: boolean | null;
-  emailSent: boolean;
+  /** Null when the file has no such column. */
+  emailSent: boolean | null;
   emailSentOn: string | null;
-  reminderSent: boolean;
+  reminderSent: boolean | null;
   reminderSentOn: string | null;
   sheetSaysSubmitted: boolean;
   formSubmittedOn: string | null;
@@ -177,9 +183,9 @@ export function parseSheet(text: string): { rows: SheetDedication[]; problems: I
       product: c.get('product') || null,
       size,
       designHelp: parseYesNo(c.get('help')),
-      emailSent: sent.done,
+      emailSent: columns.has('sent') ? sent.done : null,
       emailSentOn: sent.on,
-      reminderSent: reminder.done,
+      reminderSent: columns.has('reminder') ? reminder.done : null,
       reminderSentOn: reminder.on,
       sheetSaysSubmitted: submitted.done,
       formSubmittedOn: submitted.on,
@@ -230,7 +236,7 @@ export function parseForm(text: string): { rows: ParsedResponse[]; problems: Imp
       orderNumber,
       email: emailOf(c.get('email')),
       answers: headings
-        .map((question, at) => ({ question: question || `Question ${at + 1}`, answer: clean(cells[at]), at }))
+        .map((question, at) => ({ question: question || `Question ${at + 1}`, answer: clean(cells[at]).slice(0, MAX_ANSWER), at }))
         .filter((a) => a.answer && !used.has(a.at))
         .map(({ question, answer }) => ({ answer, question })),
     });
@@ -238,9 +244,25 @@ export function parseForm(text: string): { rows: ParsedResponse[]; problems: Imp
   return { rows: out, problems };
 }
 
+/** A link without the full stops and brackets of the sentence around it. (A loop: a pattern here can be made very slow.) */
+function withoutTrailing(link: string): string {
+  let end = link.length;
+  while (end > 0 && '.)'.includes(link[end - 1])) end -= 1;
+  return link.slice(0, end);
+}
+
 /** The web links in an answer (Google Forms lists uploaded photos as Drive links). */
 export function linksIn(answer: string): string[] {
-  return [...new Set((answer.match(/https:\/\/[^\s,;"'<>]+/g) ?? []).map((link) => link.replace(/[).]+$/, '')))];
+  return [...new Set((answer.match(/https:\/\/[^\s,;"'<>]+/g) ?? []).map(withoutTrailing).filter((link) => URL.canParse(link)))];
+}
+
+/** Is there more to the answer than its links? Then the words are shown too. */
+export const hasWords = (answer: string): boolean => /[^\s,;]/.test(answer.replace(/https:\/\/[^\s,;"'<>]+/g, ''));
+
+/** What a link is called on screen: the site it really goes to, whatever the rest of it says. */
+export function linkLabel(link: string, number: number): string {
+  const { hostname } = new URL(link);
+  return ['drive.google.com', 'docs.google.com'].includes(hostname) ? `Open file ${number} in Google Drive` : `Open ${hostname}`;
 }
 
 // ---- Shopify's "Export orders" CSV ----------------------------------------------------------------

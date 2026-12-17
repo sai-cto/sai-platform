@@ -30,6 +30,14 @@ export const containsPattern = (text: string): string => `%${text.trim().slice(0
 /** Counts rows per value of a text column, e.g. how many dedications are at each step. */
 export const countAs = (column: AnyPgColumn): { key: SQL<string>; n: SQL<number> } => ({ key: sql<string>`${column}`, n: sql<number>`count(*)::int` });
 
+/**
+ * Refuses a Save from a page that is out of date, so one person's form never undoes what another
+ * just changed. `seenAt` is the record's updatedAt as the form was shown (SeenAt in pages/parts.tsx).
+ */
+export function requireUnchanged(row: { updatedAt: Date }, seenAt: string | undefined): void {
+  if (seenAt && row.updatedAt.toISOString() !== seenAt) throw new ValidationError('Someone changed this while you had it open. Refresh the page, then make your change again.');
+}
+
 // ---- form fields shared by several records -------------------------------------------------------
 
 /** An optional date field: a real day, or null when left empty. */

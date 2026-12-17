@@ -10,7 +10,7 @@ import { pageEntity, sectionEntity } from '../entities';
 import { P } from '../permissions';
 import { PAGE_STEPS, nextStep, stepLabel } from '../rules';
 import { cornPages, cornSections, type PageStatus } from '../schema';
-import { check, checkAssignee, dayField, requireId, textField } from './common';
+import { check, checkAssignee, dayField, requireId, requireUnchanged, textField } from './common';
 import { notesFor } from './notes';
 
 export type SectionRow = typeof cornSections.$inferSelect;
@@ -121,12 +121,14 @@ const pageDetails = z.object({
   photosNeeded: photoCount('Photos needed'),
   photosReceived: photoCount('Photos received'),
   contentNeeded: textField('What is missing', 2000),
+  seenAt: z.string().optional(),
 });
 
 export async function updatePage(ctx: BusinessContext, id: string, raw: unknown): Promise<PageRow> {
-  const input = check(pageDetails, raw);
+  const { seenAt, ...input } = check(pageDetails, raw);
   return withScope(ctx, P.productionWrite, async (s) => {
     const row = await findPage(s, id);
+    requireUnchanged(row, seenAt);
     await findSection(s, input.sectionId);
     return updateRecord(s, pageEntity, id, { ...input, assignee: await checkAssignee(ctx, input.assignee, row.assignee) });
   });

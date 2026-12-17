@@ -2,7 +2,7 @@
  * Today: what needs a person, in the order it matters. Each list holds the first few and the full
  * count, and links to the page with the rest. A list is null when the person may not see it.
  */
-import { and, asc, desc, eq, gte, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { withScope, type Scope } from '@/core/db/scope';
 import { can } from '@/core/rbac/permissions';
 import type { BusinessContext } from '@/core/tenancy/context';
@@ -13,7 +13,7 @@ import { loadSettings } from '../settings';
 import type { AdRow } from './ads';
 import { datedItems, type DatedItem } from './calendar';
 import { todayFor } from './common';
-import { unmatchedResponses, type DedicationRow } from './dedications';
+import { countUnmatched, isNewSql, type DedicationRow } from './dedications';
 
 const SHOWN = 5;
 export type Short<T> = { rows: T[]; total: number };
@@ -24,14 +24,14 @@ async function dedicationLists(s: Scope, today: string, newOrderDays: number) {
   const t = cornDedications;
   const active = and(s.where(t), eq(t.canceledInShopify, false));
   const oldestFirst = [asc(t.paidOn), asc(t.orderNumber)];
-  const fresh = and(active, isNull(t.assignee), inArray(t.stage, ['paid', 'form_submitted']), gte(t.paidOn, addDays(today, -newOrderDays)));
+  const fresh = and(s.where(t), isNewSql(addDays(today, -newOrderDays)));
   const missing = and(active, eq(t.stage, 'paid'), eq(t.formSubmitted, false));
   const ready = and(active, eq(t.stage, 'form_submitted'));
   return {
     fresh: { rows: await s.db.select().from(t).where(fresh).orderBy(desc(t.paidOn), desc(t.orderNumber)).limit(SHOWN), total: await s.db.$count(t, fresh) } satisfies Short<DedicationRow>,
     missing: { rows: await s.db.select().from(t).where(missing).orderBy(...oldestFirst).limit(SHOWN), total: await s.db.$count(t, missing) } satisfies Short<DedicationRow>,
     ready: { rows: await s.db.select().from(t).where(ready).orderBy(asc(t.formSubmittedOn), ...oldestFirst).limit(SHOWN), total: await s.db.$count(t, ready) } satisfies Short<DedicationRow>,
-    unmatched: (await unmatchedResponses(s)).length,
+    unmatched: await countUnmatched(s),
   };
 }
 

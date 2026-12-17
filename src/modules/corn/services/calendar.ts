@@ -17,6 +17,7 @@ import { AD_STEPS, AREA_LABELS, DEDICATION_STEPS, PAGE_STEPS, isDay, stepLabel }
 import { cornAds, cornDeadlines, cornDedications, cornPages, cornSections, type DeadlineArea } from '../schema';
 import { loadSettings } from '../settings';
 import { check, checkAssignee, textField, todayFor } from './common';
+import { dedicationCounts } from './dedications';
 
 export type DatedItem = {
   key: string;
@@ -72,7 +73,9 @@ async function ownDeadlines(s: Scope, range: Range): Promise<DatedItem[]> {
 export async function datedItems(s: Scope, range: Range): Promise<DatedItem[]> {
   const { formDeadline } = await loadSettings(s.ctx);
   const showForm = isDay(formDeadline) && (!range.from || formDeadline >= range.from) && formDeadline <= range.to && can(s.ctx, P.dedicationsRead);
-  const form: DatedItem[] = showForm ? [{ key: 'form', area: 'dedications', date: formDeadline, title: 'Last day for the dedication form', detail: 'The date in the buyers’ emails', done: formDeadline < todayFor(s.ctx), path: 'dedications?show=missing', deadlineId: null }] : [];
+  // Past the date, it is only over once every buyer has sent the form.
+  const waiting = showForm ? (await dedicationCounts(s)).missing : 0;
+  const form: DatedItem[] = showForm ? [{ key: 'form', area: 'dedications', date: formDeadline, title: 'Last day for the dedication form', detail: waiting ? `${waiting} ${waiting === 1 ? 'buyer has' : 'buyers have'} not sent it` : 'Every buyer has sent it', done: waiting === 0 && formDeadline < todayFor(s.ctx), path: 'dedications?show=missing', deadlineId: null }] : [];
   const lists = [
     form,
     can(s.ctx, P.dedicationsRead) ? await dedicationDates(s, range) : [],

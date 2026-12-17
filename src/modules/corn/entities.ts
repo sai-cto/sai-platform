@@ -38,6 +38,8 @@ export const dedicationEntity: EntityDef<typeof cornDedications> = {
   table: cornDedications,
   readPermission: P.dedicationsRead,
   writePermission: P.dedicationsWrite,
+  // Families' addresses stay on the record, not in the activity log.
+  logHiddenFields: ['buyerEmail'],
   immutableFields: ['orderNumber', 'ordinal'],
   titleOf: (row) => orderTitle(row, row.buyerName),
   listColumns: [
@@ -61,9 +63,9 @@ export const formResponseEntity: EntityDef<typeof cornFormResponses> = {
   readPermission: P.dedicationsRead,
   writePermission: P.dedicationsWrite,
   // What families wrote about their children stays on the record, not in the activity log.
-  logHiddenFields: ['answers'],
+  logHiddenFields: ['answers', 'email', 'responseKey'],
   immutableFields: ['responseKey'],
-  titleOf: (row) => orderTitle({ orderNumber: row.orderNumberTyped }, row.email),
+  titleOf: (row) => `for order ${text(row.orderNumberTyped, 'not given')}`.slice(0, 80),
   listColumns: [
     { key: 'submittedAt', label: 'Submitted', format: 'datetime' },
     { key: 'orderNumberTyped', label: 'Order number typed' },
@@ -80,6 +82,7 @@ export const adEntity: EntityDef<typeof cornAds> = {
   table: cornAds,
   readPermission: P.adsRead,
   writePermission: P.adsWrite,
+  logHiddenFields: ['buyerEmail'],
   immutableFields: ['orderNumber', 'ordinal'],
   titleOf: (row) => orderTitle(row, row.advertiser ?? row.buyerName),
   listColumns: [
@@ -170,7 +173,7 @@ export const importEntity: EntityDef<typeof cornImports> = {
   label: 'data update',
   labelPlural: 'Data updates',
   table: cornImports,
-  readPermission: P.deskRead,
+  readPermission: P.importsWrite,
   writePermission: P.importsWrite,
   titleOf: (row) => `${text(row.kind, 'data')} (${text(row.created, '0')} new, ${text(row.updated, '0')} changed)`,
   listColumns: [

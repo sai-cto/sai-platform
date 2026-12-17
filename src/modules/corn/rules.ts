@@ -135,6 +135,18 @@ export function pairUnits<I extends Unit, E extends Unit & { ordinal: number }>(
   return bySize.map((pair) => (pair.existing ? pair : { ...pair, existing: take(() => true) }));
 }
 
+/** The same for ads, by package: a refunded ad must not hand its row to the one that stays. */
+export function pairAds<I extends { packageName: string }, E extends { packageName: string | null; ordinal: number }>(incoming: I[], existing: E[]): { incoming: I; existing: E | null }[] {
+  const free = [...existing].sort((a, b) => a.ordinal - b.ordinal);
+  const take = (test: (e: E) => boolean): E | null => {
+    const at = free.findIndex(test);
+    return at === -1 ? null : free.splice(at, 1)[0];
+  };
+  return incoming
+    .map((unit) => ({ incoming: unit, existing: take((e) => e.packageName === unit.packageName) }))
+    .map((pair) => (pair.existing ? pair : { ...pair, existing: take(() => true) }));
+}
+
 // ---- calendar days ('YYYY-MM-DD') ------------------------------------------------------------------
 
 /** A real calendar day. Read back, because `new Date` quietly turns Feb 30 into Mar 2. */

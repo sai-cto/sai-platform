@@ -16,7 +16,7 @@ import { AD_STEPS, nextStep } from '../rules';
 import { AD_PACKAGES, adCounts, getAd, listAds, type AdRow } from '../services/ads';
 import { PAGE_SIZE, pageOf, teamNames, todayFor } from '../services/common';
 import { shopifyOrder } from '../shopify-links';
-import { AdBadge, AssigneeField, BackLink, Chips, Due, Fact, Facts, NextButton, Notes, OutsideLink, PageLink, Select, StepTrack, formatDay, hrefWith } from './parts';
+import { AdBadge, AssigneeField, BackLink, Chips, Due, Fact, Facts, NextButton, Notes, OutsideLink, PageLink, SeenAt, Select, StepTrack, formatDay, hrefWith } from './parts';
 
 const nextLabel = (row: AdRow) => AD_STEPS.find((s) => s.key === row.stage)?.next ?? null;
 const adName = (a: AdRow) => a.advertiser ?? a.buyerName ?? `Order #${a.orderNumber}`;
@@ -96,6 +96,7 @@ export async function AdPage({ ctx, basePath, params }: PortalPageProps) {
           ) : null}
           {canWrite ? (
             <ActionForm action={updateAdAction.bind(null, ...bind, ad.id)} submitLabel="Save" submitVariant="secondary" resetOnSuccess={false} className="grid grid-cols-1 gap-3 space-y-0 sm:grid-cols-2 lg:grid-cols-3 [&>div:last-child]:col-span-full">
+              <SeenAt row={ad} />
               <Field label="Business in the ad" htmlFor="ad-business"><input id="ad-business" name="advertiser" defaultValue={ad.advertiser ?? ''} maxLength={200} className={inputClass} /></Field>
               <Field label="Status" htmlFor="ad-stage"><Select key={ad.stage} id="ad-stage" name="stage" defaultValue={ad.stage}>{AD_STEPS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select></Field>
               <AssigneeField id="ad-assignee" team={team} current={ad.assignee} />

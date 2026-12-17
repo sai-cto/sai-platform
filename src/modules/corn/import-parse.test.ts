@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { hasRemoved, isCalledOff, isSold, linksIn, parseCents, parseDay, parseForm, parseMoment, parseOrders, parseSheet, splitLineName, workIn } from './import-parse';
+import { hasRemoved, hasWords, isCalledOff, isSold, linkLabel, linksIn, parseCents, parseDay, parseForm, parseMoment, parseOrders, parseSheet, splitLineName, workIn } from './import-parse';
 
 const SHEET_HEAD = 'Order #,Paid date,Buyer name,Buyer email,Product,Size,Design help,Email sent,Form submitted,Reminder sent';
 
@@ -63,6 +63,24 @@ describe('the form’s answers', () => {
 
   test('only https links are links', () => {
     expect(linksIn('javascript:alert(1) http://example.com')).toEqual([]);
+  });
+
+  test('a link is called by the site it really goes to', () => {
+    expect(linkLabel('https://drive.google.com/open?id=a1', 2)).toBe('Open file 2 in Google Drive');
+    expect(linkLabel('https://evil.example/?x=drive.google.com/a', 1)).toBe('Open evil.example');
+  });
+
+  test('words next to a link are not lost', () => {
+    expect(hasWords('https://drive.google.com/a, https://drive.google.com/b')).toBe(false);
+    expect(hasWords('Please use the second one: https://drive.google.com/b')).toBe(true);
+    expect(linksIn('(see https://drive.google.com/b).')).toEqual(['https://drive.google.com/b']);
+  });
+
+  test('a strange answer cannot hold the server up, and is cut to a sensible length', () => {
+    const started = Date.now();
+    linksIn(`https://${')'.repeat(200_000)}x`);
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(parseForm(`${head}\n11/14/2026 9:30:00,1042,a@example.com,${'x'.repeat(20_000)},`).rows[0].answers[1].answer).toHaveLength(10_000);
   });
 });
 

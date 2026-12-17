@@ -18,7 +18,7 @@ import { isShopifyConnected } from '../services/shopify';
 import { loadSettings } from '../settings';
 import { shopifyHome } from '../shopify-links';
 import type { ImportKind } from '../types';
-import { OutsideLink } from './parts';
+import { OutsideLink, formatDay } from './parts';
 
 const KIND_NAMES: Record<ImportKind, string> = { sheet: 'Dedication Orders sheet', form: 'Form answers', orders: 'Shopify orders file', shopify: 'Shopify (automatic)' };
 
@@ -64,7 +64,7 @@ export async function UpdateDataPage({ ctx }: PortalPageProps) {
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <ImportCard kind="sheet" title="1. Dedication Orders sheet" bind={bind} link={settings.sheetLink ? <OutsideLink href={settings.sheetLink}>Open the sheet</OutsideLink> : null} steps={<p>In the sheet: <strong>File › Download › Comma-separated values (.csv)</strong>. Then choose that file here.</p>} />
         <ImportCard kind="form" title="2. Form answers" bind={bind} link={settings.formLink ? <OutsideLink href={settings.formLink}>Open the form</OutsideLink> : null} steps={<p>In the form: <strong>Responses › ⋮ › Download responses (.csv)</strong>. Unzip it if your computer asks, then choose the file here.</p>} />
-        <ImportCard kind="orders" title="3. Shopify orders" bind={bind} link={<OutsideLink href={shopifyHome}>Open orders in Shopify</OutsideLink>} steps={<p>For ads and sales. In Shopify: <strong>Orders › Export › All orders › CSV</strong>.{connected ? ' Not needed while Shopify is connected.' : ''}</p>} />
+        <ImportCard kind="orders" title="3. Shopify orders" bind={bind} link={<OutsideLink href={shopifyHome}>Open orders in Shopify</OutsideLink>} steps={<p>For ads and sales (orders from before {formatDay(settings.seasonStart)} count in Sales only). In Shopify: <strong>Orders › Export › All orders › CSV</strong>.{connected ? ' Not needed while Shopify is connected.' : ''}</p>} />
       </div>
       <Card title="Last updates" flush>
         {imports.length === 0 ? <EmptyState title="Nothing brought in yet" /> : (

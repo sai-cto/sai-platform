@@ -14,7 +14,7 @@ import { parseMode, requireStaffPortalContext } from '@/server/session';
 import type { ActionResult } from '@/ui/action-form';
 import { addAd, advanceAd, markAdvertiserContacted, updateAd } from './services/ads';
 import { addDeadline, setDeadlineDone } from './services/calendar';
-import { advanceDedication, markBuyerContacted, matchByHand, takeDedication, unmatchResponse, updateDedication } from './services/dedications';
+import { advanceDedication, markBuyerContacted, matchByHand, placeDedication, takeDedication, unmatchResponse, updateDedication } from './services/dedications';
 import { importText, type FileKind, type ImportResult } from './services/imports';
 import { addNote, type NoteSubject } from './services/notes';
 import { addPages, addSection, addStarterSections, advancePage, removePage, removeSection, updatePage, updateSection } from './services/production';
@@ -48,9 +48,13 @@ export async function buyerContactedAction(slug: string, mode: string, id: strin
 
 export async function updateDedicationAction(slug: string, mode: string, id: string, _prev: Form, form: FormData): Promise<ActionResult> {
   return run(slug, mode, async (ctx) => {
-    await updateDedication(ctx, id, fields(form, 'stage', 'assignee', 'dueOn', 'placedPage'));
+    await updateDedication(ctx, id, fields(form, 'stage', 'assignee', 'dueOn', 'placedPage', 'seenAt'));
     return 'Saved.';
   });
+}
+
+export async function placeDedicationAction(slug: string, mode: string, id: string, _prev: Form, form: FormData): Promise<ActionResult> {
+  return run(slug, mode, async (ctx) => void (await placeDedication(ctx, id, text(form, 'placedPage'))));
 }
 
 export async function matchResponseAction(slug: string, mode: string, responseId: string, _prev: Form, form: FormData): Promise<ActionResult> {
@@ -83,7 +87,7 @@ export async function advertiserContactedAction(slug: string, mode: string, id: 
 
 export async function updateAdAction(slug: string, mode: string, id: string, _prev: Form, form: FormData): Promise<ActionResult> {
   return run(slug, mode, async (ctx) => {
-    await updateAd(ctx, id, fields(form, 'stage', 'advertiser', 'assignee', 'dueOn', 'fileLink', 'placedPage'));
+    await updateAd(ctx, id, fields(form, 'stage', 'advertiser', 'assignee', 'dueOn', 'fileLink', 'placedPage', 'seenAt'));
     return 'Saved.';
   });
 }
@@ -121,7 +125,7 @@ export async function addPagesAction(slug: string, mode: string, sectionId: stri
 
 export async function updatePageAction(slug: string, mode: string, id: string, _prev: Form, form: FormData): Promise<ActionResult> {
   return run(slug, mode, async (ctx) => {
-    await updatePage(ctx, id, fields(form, 'title', 'sectionId', 'pageNumber', 'status', 'assignee', 'dueOn', 'photosNeeded', 'photosReceived', 'contentNeeded'));
+    await updatePage(ctx, id, fields(form, 'title', 'sectionId', 'pageNumber', 'status', 'assignee', 'dueOn', 'photosNeeded', 'photosReceived', 'contentNeeded', 'seenAt'));
     return 'Saved.';
   });
 }
