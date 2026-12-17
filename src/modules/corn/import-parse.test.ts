@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { hasRemoved, hasWords, isCalledOff, isSold, linkLabel, linksIn, parseCents, parseDay, parseForm, parseMoment, parseOrders, parseSheet, splitLineName, workIn } from './import-parse';
+import { hasRemoved, hasWords, isCalledOff, isSold, linkLabel, linksIn, parseCents, parseDay, parseForm, parseLocalDay, parseMark, parseMoment, parseOrders, parseSheet, splitLineName, workIn } from './import-parse';
 
 const SHEET_HEAD = 'Order #,Paid date,Buyer name,Buyer email,Product,Size,Design help,Email sent,Form submitted,Reminder sent';
 
@@ -7,6 +7,20 @@ describe('dates', () => {
   test('in every way the sheet, Google Forms and Shopify write them', () => {
     expect(['2026-11-13', '2026-11-13T10:00:00-05:00', '11/13/2026 10:02:11', '11/3/26', 'Nov 13, 2026', 'Friday, November 13, 2026'].map(parseDay)).toEqual(['2026-11-13', '2026-11-13', '2026-11-13', '2026-11-03', '2026-11-13', '2026-11-13']);
     expect(['', 'soon', '13/40/2026', '2026-02-30'].map(parseDay)).toEqual([null, null, null, null]);
+  });
+
+  test('a paid time in UTC counts on its day in Ithaca', () => {
+    expect(['2026-11-16T00:34:10Z', '2026-11-15T17:45:57Z', '2026-11-09'].map(parseLocalDay)).toEqual(['2026-11-15', '2026-11-15', '2026-11-09']);
+  });
+
+  test('Google’s zone names are read, so a file from summer gives the same moments', () => {
+    expect(parseMoment('2026/10/03 10:52:03 PM EST')).toEqual(parseMoment('2026/10/03 11:52:03 PM EDT'));
+    expect(parseMoment('2026/11/09 8:03:34 PM GMT-5')?.toISOString()).toBe('2026-11-10T01:03:34.000Z');
+    expect(parseMoment('2026/11/09 8:03:34 PM GMT+5:30')?.toISOString()).toBe('2026-11-09T14:33:34.000Z');
+  });
+
+  test('the sheet’s "Yes (matched by email)" is a yes', () => {
+    expect(parseMark('Yes (matched by email)')).toEqual({ done: true, on: null });
   });
 
   test('a time without an offset is Ithaca time, in winter and in summer', () => {

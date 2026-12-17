@@ -10,13 +10,14 @@
 import Papa from 'papaparse';
 import { ValidationError } from '@/core/errors';
 import type { PageSize } from './schema';
-import { designHelpOf, orderKey, parseSize, parseYesNo, productKind } from './rules';
+import { designHelpOf, localDay, orderKey, parseSize, parseYesNo, productKind } from './rules';
 import type { FormAnswer, ImportProblem, OrderLine } from './types';
 
 export const MAX_ROWS = 20_000;
 /** Far above any real dedication; keeps one strange answer from slowing every page it is on. */
 const MAX_ANSWER = 10_000;
 const TIME_ZONE = 'America/New_York';
+const ZONE_HOURS: Record<string, number> = { EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7 };
 
 type Cells = { row: number; get: (column: string) => string };
 type ColumnTests = Record<string, RegExp[]>;
@@ -104,7 +105,21 @@ export function parseMoment(text: string): Date | null {
   if (/T[\d:.]+Z$/.test(text.trim())) return wall;
   const offset = /\d{2}:\d{2}(?::\d{2})?\s*([+-])(\d{2}):?(\d{2})$/.exec(text.trim());
   if (offset) return new Date(wall.getTime() - (offset[1] === '-' ? -1 : 1) * (Number(offset[2]) * 60 + Number(offset[3])) * 60_000);
+  // Google writes the zone of the day the file is downloaded ("PM EST" in winter, "PM EDT" in
+  // summer) on every row, so it has to be read: the same answer must always be the same moment.
+  const zone = /\b(?:([ECMP][SD]T)|(?:GMT|UTC)(?:([+-]\d{1,2})(?::?(\d{2}))?)?)$/i.exec(text.trim());
+  if (zone) {
+    const hours = zone[1] ? ZONE_HOURS[zone[1].toUpperCase()] : Number(zone[2] ?? 0);
+    const minutes = Number(zone[3] ?? 0) * (hours < 0 ? -1 : 1);
+    return new Date(wall.getTime() - (hours * 60 + minutes) * 60_000);
+  }
   return new Date(wall.getTime() - zoneOffset(wall, TIME_ZONE));
+}
+
+/** The day something happened in Ithaca: "2026-11-16T00:34:10Z" is still the evening of the 15th. */
+export function parseLocalDay(text: string): string | null {
+  const moment = /T\d{1,2}:\d{2}/.test(text) ? parseMoment(text) : null;
+  return moment ? localDay(moment, TIME_ZONE) : parseDay(text);
 }
 
 /** A "done" column of the sheet, which holds a date, "Yes", a tick, or nothing. */
@@ -167,7 +182,7 @@ export function parseSheet(text: string): { rows: SheetDedication[]; problems: I
       return;
     }
     const paid = c.get('paid');
-    const paidOn = parseDay(paid);
+    const paidOn = parseLocalDay(paid);
     if (paid && !paidOn) problems.push({ row: c.row, message: `Order ${orderNumber}: the paid date "${paid.slice(0, 40)}" is not a date. The rest was read.` });
     const size = parseSize(c.get('size')) ?? parseSize(c.get('product'));
     if (!size) problems.push({ row: c.row, message: `Order ${orderNumber}: no size found. The rest was read.` });
