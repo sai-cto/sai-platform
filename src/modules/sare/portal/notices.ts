@@ -19,6 +19,7 @@ import { cleanEmail } from './auth';
 import { ownPersonIds, type Account, type Resident } from './access';
 import { portalUrl } from './config';
 import { residentNoticeEntity } from './entities';
+import { residentMail } from './mail';
 import { sarePortalAccounts, sareResidentNotices, type NoticeKind } from './schema';
 
 export type Notice = {
@@ -75,20 +76,19 @@ async function addressesFor(s: Scope, personIds: string[], kind: NoticeKind): Pr
   return accounts.filter((a) => wants === null || a[wants] === true).map((a) => a.email);
 }
 
+/** A few at a time: Microsoft 365 takes four at once per mailbox, and each holds a database connection. */
+const AT_ONCE = 3;
+
 async function emailAll(ctx: BusinessContext, addresses: string[], notice: Notice): Promise<void> {
-  for (const recipient of addresses) {
-    try {
-      await withScope(ctx, 'notifications.write', (s) =>
-        sendNotification(s, {
-          recipient,
-          subject: notice.title,
-          body: `${notice.body ? `${notice.body}\n\n` : ''}Open it in your resident portal:\n${portalUrl(notice.path)}\n\nStudent Agencies Real Estate\n\nYou can choose which emails you get under Profile in the portal.`,
-          subjectType: residentNoticeEntity.key,
-        }),
-      );
-    } catch (error) {
-      console.error('A resident email could not be sent:', error instanceof Error ? error.message : error);
-    }
+  for (let i = 0; i < addresses.length; i += AT_ONCE) await Promise.all(addresses.slice(i, i + AT_ONCE).map((recipient) => emailOne(ctx, recipient, notice)));
+}
+
+async function emailOne(ctx: BusinessContext, recipient: string, notice: Notice): Promise<void> {
+  const body = `${notice.body ? `${notice.body}\n\n` : ''}Open it in your resident portal:\n${portalUrl(notice.path)}\n\nStudent Agencies Real Estate\n\nYou can choose which emails you get under Profile in the portal.`;
+  try {
+    await withScope(ctx, 'notifications.write', (s) => sendNotification(s, { recipient, subject: notice.title, body, subjectType: residentNoticeEntity.key }, { channel: residentMail() }));
+  } catch (error) {
+    console.error('A resident email could not be sent:', error instanceof Error ? error.message : error);
   }
 }
 
@@ -103,7 +103,7 @@ export async function tellOffice(caller: Scope, news: { subject: string; body: s
   const link = `${siteUrl()}/console/${s.ctx.business.slug}/${s.ctx.environment}/app/${news.path}`;
   afterCommit(s, async () => {
     try {
-      await withScope(s.ctx, 'notifications.write', (inner) => sendNotification(inner, { recipient: officeEmail, subject: news.subject, body: `${news.body}\n\nOpen it in the console:\n${link}`, subjectType: residentNoticeEntity.key }));
+      await withScope(s.ctx, 'notifications.write', (inner) => sendNotification(inner, { recipient: officeEmail, subject: news.subject, body: `${news.body}\n\nOpen it in the console:\n${link}`, subjectType: residentNoticeEntity.key }, { channel: residentMail() }));
     } catch (error) {
       console.error('The office could not be emailed:', error instanceof Error ? error.message : error);
     }

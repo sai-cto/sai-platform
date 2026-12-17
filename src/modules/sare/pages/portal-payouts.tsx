@@ -45,8 +45,8 @@ function LiveStatus({ ctx }: { ctx: BusinessContext }) {
 function Buttons({ ctx }: { ctx: BusinessContext }) {
   if (!can(ctx, P.billingWrite)) return null;
   const bind = [ctx.business.slug, ctx.environment] as const;
-  if (payoutsConnected(ctx.environment)) return <ConfirmButton action={checkPayoutsAction.bind(null, ...bind)}>Check Stripe now</ConfirmButton>;
-  if (ctx.environment === 'sandbox' && rentProviderName('sandbox') === 'simulator') return <ConfirmButton action={pretendPayoutAction.bind(null, ...bind)}>Make a pretend payout</ConfirmButton>;
+  if (payoutsConnected(ctx.environment)) return <ActionForm action={checkPayoutsAction.bind(null, ...bind)} submitLabel="Check Stripe now" submitVariant="secondary">{null}</ActionForm>;
+  if (ctx.environment === 'sandbox' && rentProviderName('sandbox') === 'simulator') return <ActionForm action={pretendPayoutAction.bind(null, ...bind)} submitLabel="Make a pretend payout" submitVariant="secondary">{null}</ActionForm>;
   return null;
 }
 

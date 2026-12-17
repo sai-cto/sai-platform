@@ -19,6 +19,7 @@ import { shareDocument, withdrawDocument } from './documents';
 import { replyAsOffice, setConversationStatus, writeAboutOrder, writeToResident } from './messages';
 import { createOpenLink } from './auth';
 import { portalUrl } from './config';
+import { sendTestEmail } from './mail';
 import { setPortalAccess } from './office-accounts';
 import { setRentShares, updateContact } from './office-people';
 import { pretendBankAnswer, recordReceivedPayment, refundPayment, reverseReceivedPayment } from './office-payments';
@@ -38,6 +39,10 @@ function run(slug: string, mode: string, fn: (ctx: BusinessContext, base: string
 
 export async function refundPaymentAction(slug: string, mode: string, id: string, _prev: Form, form: FormData): Promise<ActionResult> {
   return run(slug, mode, (ctx) => refundPayment(ctx, id, { amount: text(form, 'amount'), reason: text(form, 'reason') }));
+}
+
+export async function sendTestEmailAction(slug: string, mode: string): Promise<ActionResult> {
+  return run(slug, mode, (ctx) => sendTestEmail(ctx));
 }
 
 export async function checkPayoutsAction(slug: string, mode: string): Promise<ActionResult> {

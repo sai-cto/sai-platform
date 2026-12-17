@@ -2,6 +2,7 @@
 import type { PortalPageProps } from '@/core/modules/contract';
 import { withScope } from '@/core/db/scope';
 import { can } from '@/core/rbac/permissions';
+import type { BusinessContext } from '@/core/tenancy/context';
 import { ActionForm } from '@/ui/action-form';
 import { Badge } from '@/ui/badge';
 import { ConfirmButton } from '@/ui/confirm-button';
@@ -10,8 +11,9 @@ import { Card, EmptyState, Field, inputClass, PageHeader, Table, Td, Th } from '
 import { P } from '../permissions';
 import { ANNOUNCEMENT_KINDS, listAnnouncements } from '../portal/announcements';
 import { DOCUMENT_KINDS, kindLabel, listSharedDocuments } from '../portal/documents';
+import { FAILED_DAYS, failedEmails, mailSteps, residentMailbox } from '../portal/mail';
 import { ACCESS_FILTERS, filterAccess, portalAccess, type AccessFilter } from '../portal/office-accounts';
-import { fillTestModeAction, publishAnnouncementAction, setPortalAccessAction, shareDocumentAction, withdrawAnnouncementAction, withdrawDocumentAction } from '../portal/office-actions';
+import { fillTestModeAction, publishAnnouncementAction, sendTestEmailAction, setPortalAccessAction, shareDocumentAction, withdrawAnnouncementAction, withdrawDocumentAction } from '../portal/office-actions';
 import { leaseChoices, propertyChoices } from '../portal/office-lists';
 import { OpenPortalButton } from './open-portal-button';
 import { Chips, formatDay, PageLink, ROLE_LABELS, Select } from './parts';
@@ -112,7 +114,7 @@ const ACCESS_LABELS: Record<AccessFilter, string> = { all: 'Everyone', joined: '
 export async function PortalAccessPage({ ctx, basePath, searchParams }: PortalPageProps) {
   const here = `${basePath}/portal/access`;
   const filter = ACCESS_FILTERS.find((f) => f === searchParams.show) ?? 'all';
-  const people = await withScope(ctx, P.portalRead, (s) => portalAccess(s));
+  const { people, failed } = await withScope(ctx, P.portalRead, async (s) => ({ people: await portalAccess(s), failed: await failedEmails(s) }));
   const rows = filterAccess(people, filter);
   const canWrite = can(ctx, P.portalWrite);
   const bind = [ctx.business.slug, ctx.environment] as const;
@@ -121,6 +123,7 @@ export async function PortalAccessPage({ ctx, basePath, searchParams }: PortalPa
     <div className="space-y-4">
       <PageHeader title="Resident portal" description="Anyone on a lease can sign in with the email on their record. There is nothing to invite: change the email on the person, and the sign-in changes with it." />
       <PortalTabs ctx={ctx} basePath={basePath} current="access" />
+      {testing ? null : <EmailStatus ctx={ctx} failed={failed} />}
       <Chips current={filter} items={ACCESS_FILTERS.map((key) => ({ key, label: ACCESS_LABELS[key], count: filterAccess(people, key).length, href: key === 'all' ? here : `${here}?show=${key}` }))} />
       <Card flush>
         {testing && people.length === 0 ? (
@@ -152,5 +155,21 @@ export async function PortalAccessPage({ ctx, basePath, searchParams }: PortalPa
         )}
       </Card>
     </div>
+  );
+}
+
+/** Residents sign in with an emailed code, so whether email works belongs beside who can sign in. */
+function EmailStatus({ ctx, failed }: { ctx: BusinessContext; failed: number }) {
+  const steps = mailSteps();
+  const ready = steps.every((step) => step.done);
+  const connected = residentMailbox();
+  return (
+    <Card title={ready ? 'Email to residents is on' : 'Email to residents is off'} description={ready ? `Sign-in codes and notices go out from ${connected?.from}. Replies arrive there.` : 'Until both are done, sign-in codes and notices are written down but not sent.'} tone={ready ? 'emerald' : 'amber'}>
+      <ul className="space-y-1 text-sm">
+        {steps.map((step) => <li key={step.label} className="flex items-center gap-2"><Badge tone={step.done ? 'green' : 'neutral'}>{step.done ? 'Done' : 'To do'}</Badge> {step.label}</li>)}
+      </ul>
+      {failed ? <p className="mt-2 text-sm text-red-700">{failed === 1 ? '1 email' : `${failed} emails`} could not be sent in the last {FAILED_DAYS} days.</p> : null}
+      {connected && can(ctx, P.portalWrite) ? <div className="mt-3"><ActionForm action={sendTestEmailAction.bind(null, ctx.business.slug, ctx.environment)} submitLabel="Send me a test email" submitVariant="secondary">{null}</ActionForm></div> : null}
+    </Card>
   );
 }

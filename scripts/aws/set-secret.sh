@@ -6,12 +6,14 @@
 set -eu
 . "$(dirname "$0")/lib.sh"
 # (No braces in the usage text: a "}" inside ${1:?…} ends the expansion and corrupts the name.)
-USAGE='usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret|rent-stripe-(secret-key|webhook-secret|live-secret-key|live-webhook-secret)|cornellian-shopify-(client-id|client-secret|admin-token)'
+USAGE='usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret|sare-mail-client-secret|rent-stripe-(secret-key|webhook-secret|live-secret-key|live-webhook-secret)|cornellian-shopify-(client-id|client-secret|admin-token)'
 NAME="${1:?$USAGE}"
 case "$NAME" in
   microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key) ;;
   # The client secret of the "SAI HHMC Mail" Entra app (sends as hiredhands@studentagencies.com only).
   hhmc-mail-client-secret) ;;
+  # The client secret of the "SAI Real Estate Mail" Entra app (sends as the Real Estate mailbox only).
+  sare-mail-client-secret) ;;
   # Stripe for rent, test and live apart. The live ones charge nothing until RENT_PAYMENTS_LIVE=true
   # in .env.aws (scripts/aws/console-service.sh), which needs the CTO's approval.
   rent-stripe-secret-key|rent-stripe-webhook-secret|rent-stripe-live-secret-key|rent-stripe-live-webhook-secret) ;;

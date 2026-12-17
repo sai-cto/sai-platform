@@ -7,6 +7,8 @@
  * Who gets real email (channelFor):
  * - EMAIL_ALLOWED_RECIPIENTS set: ONLY those addresses, in every mode (Live, Test, pilot). This is
  *   how the hosted site is tested before the owner approves emailing customers.
+ *   A business's own mailbox may be excepted for Live (`reachesEveryone`), once the owner approved
+ *   emailing that business's customers.
  * - Not set: Live sends for real; Test mode (sandbox) and the demo never do. The pilot sends only
  *   through a business's own connected mailbox (e.g. Microsoft 365, passed as `channel`): the
  *   platform's own channel (SES) still emails no customer there.
@@ -25,6 +27,8 @@ export type OutgoingMessage = { recipient: string; subject: string; body: string
 
 export interface NotificationChannel {
   name: string;
+  /** A business's own mailbox that may email anyone in Live, whatever EMAIL_ALLOWED_RECIPIENTS says. */
+  reachesEveryone?: boolean;
   send(message: OutgoingMessage): Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
@@ -76,7 +80,8 @@ function allowedRecipients(): Set<string> | null {
 export function channelFor(s: Scope, recipient: string, own?: NotificationChannel): NotificationChannel {
   const real = own ?? emailChannel;
   const allowed = allowedRecipients();
-  if (allowed) return allowed.has(recipient.trim().toLowerCase()) ? real : consoleEmailChannel;
+  const excepted = own?.reachesEveryone === true && s.ctx.environment === 'live';
+  if (allowed && !excepted) return allowed.has(recipient.trim().toLowerCase()) ? real : consoleEmailChannel;
   // The sandbox and the hosted demo site never send for real, whatever adapter is configured.
   if (s.ctx.environment === 'sandbox' || isDemoMode()) return consoleEmailChannel;
   // The pilot (real data) emails customers only from a business's own mailbox (P5-31, Dec 2026).
