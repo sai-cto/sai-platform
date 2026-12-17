@@ -2,8 +2,7 @@
 
 Residents pay rent, ask for repairs, read their lease and write to the office. It is part of the
 Real Estate module: same app, same database, same ledger the managers already use. Built December
-2026. **Test mode only:** no live payment account exists, the console's portal is off until a manager
-opens it in Settings, and what is online is a demo with made-up people (below).
+2026. **Test mode only:** no live payment account exists, and only made-up residents can sign in.
 
 ## See it
 
@@ -23,22 +22,22 @@ The five made-up residents, and the password they share, are in
 To play the bank: pay from a bank account as a resident, then as a manager open the payment under
 Resident portal > Online payments and press "The payment clears" or "The bank returns it".
 
-## The demo on AWS
+## On the console
 
-For the managers to try before anything reaches `main`. It is a container of its own with its own
-database: no access to the console, its data, files or secrets. Everyone in it is made up, email is
-never sent and no money moves.
+Managers use the console they already have; residents get an address of their own in front of it.
+One app, one database, one release.
 
-```bash
-sh scripts/aws/portal-demo.sh
-```
-
-This puts the last commit online and prints the link, a random AWS address. One password opens the
-site and also signs in as the manager (`manager@example.com`); the script prints how to look it up.
-Residents are picked from a list on the sign-in page. It costs about $18 a month and starts again
-with fresh data at every deploy or restart. `sh scripts/aws/portal-demo.sh down` removes all of it.
-
-The real portal needs its own address in front of the console instead ("Where it should live").
+- **Managers:** console.studentagencies.com > Real Estate > Test mode > Resident portal > Who can
+  sign in. "Open portal" next to a made-up resident opens the portal as that person, in a new tab.
+  The link works once, for two minutes, and only in test mode. What they do there shows up in the
+  same Real Estate pages. If test mode is empty, "Fill test mode" on that page fills it.
+- **Residents:** a random AWS address (`sh scripts/aws/resident-portal.sh` makes it and prints it)
+  that serves the portal and nothing else. `portal.thestudentagenciesbuilding.com` replaces it once
+  the managers are happy.
+- **Test and live apart:** both share one set of Business settings, so test mode ignores the portal's
+  two switches: there it is always open, with pretend payments. Real residents get in only when the
+  server has `RESIDENT_PORTAL_ENVIRONMENT=live` and a manager has opened the portal in Settings.
+  Until then nobody real can sign in or is notified or emailed, whatever the switch says.
 
 ## What residents can do
 
@@ -159,10 +158,11 @@ The console stays invisible there.
 Nothing here has been done. Each step that touches production needs the CTO's yes.
 
 **First, without payments** (repairs, messages, documents)
-1. Review and merge the branch. The portal stays off.
-2. Make a certificate and a CloudFront address like the console's (`infra/aws/console.yaml`,
-   `ConsoleDistribution`), and add two DNS records for `portal`.
-3. Set `RESIDENT_PORTAL_URL`. Leave `RESIDENT_PORTAL_ENVIRONMENT` and `RESIDENT_PORTAL_DEMO` unset.
+1. Managers try it in test mode and approve it.
+2. Make a certificate, add the name to the portal's CloudFront address
+   (`infra/aws/resident-portal.yaml`), and add two DNS records for `portal`.
+3. Set `RESIDENT_PORTAL_URL` to the new address and `RESIDENT_PORTAL_ENVIRONMENT=live`. Leave
+   `RESIDENT_PORTAL_DEMO` unset.
 4. Let the platform send email to residents from a Real Estate address. Sign-in codes depend on it:
    today live email is blocked for every business without a mailbox of its own.
 5. In Settings: office email, phone and after-hours number. Then open the portal.

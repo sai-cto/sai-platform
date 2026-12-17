@@ -8,7 +8,7 @@ import { currentSession, openPortal } from '../session';
 import { Logo } from '../ui/shell';
 import { DemoPeople, SignInForm } from '../ui/sign-in-form';
 
-export async function SignInPage() {
+export async function SignInPage({ query }: { query: Record<string, string | undefined> }) {
   if (await currentSession()) redirect(PORTAL_PATH);
   const portal = await openPortal();
   const { officeEmail = '', officePhone = '' } = portal?.settings ?? {};
@@ -37,10 +37,16 @@ export async function SignInPage() {
             {officeEmail ? <a className="font-medium text-r-ink underline underline-offset-4" href={`mailto:${officeEmail}`}>{officeEmail}</a> : null}
           </p>
         ) : null}
+        {portal?.ctx.environment === 'sandbox' && !demoSignInOn() ? (
+          <section className="mt-12 border-t border-r-line pt-6">
+            <h2 className="mb-1 font-r-head text-[17px] font-semibold">{query.link === 'used' ? 'That link has been used or has expired' : 'This is the test version'}</h2>
+            <p className="text-sm text-r-ink-2">Only made-up residents can sign in. If you work here, open it from the console: Real Estate, Test mode, Resident portal, Who can sign in.</p>
+          </section>
+        ) : null}
         {portal && demoSignInOn() ? (
           <section className="mt-12">
             <h2 className="mb-1 font-r-head text-[17px] font-semibold">Test residents</h2>
-            <p className="mb-4 text-sm text-r-ink-2">Made-up people. Try anything: no real money moves.</p>
+            <p className="mb-4 text-sm text-r-ink-2">Made-up people, on this computer only.</p>
             <DemoPeople people={DEMO_PEOPLE} />
           </section>
         ) : null}

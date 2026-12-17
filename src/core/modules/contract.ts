@@ -228,7 +228,9 @@ export type AccountPortalApp = {
   description: string;
   /** Around every page behind sign-in. Sends people without a session to the sign-in page. */
   Shell: (props: { children: ReactNode }) => ReactNode | Promise<ReactNode>;
-  SignIn: () => ReactNode | Promise<ReactNode>;
+  SignIn: (props: { query: Record<string, string | undefined> }) => ReactNode | Promise<ReactNode>;
+  /** A one-time link made by staff in test mode: signs in as a test customer, then redirects. */
+  enter: (token: string) => Promise<never>;
   /** The page at this path (its parts, none for the home page), or null when there is none. */
   page: (path: string[], query: Record<string, string | undefined>) => { title: string; content: ReactNode } | null;
   /** A file of the signed-in person; checks the session and whose it is. */

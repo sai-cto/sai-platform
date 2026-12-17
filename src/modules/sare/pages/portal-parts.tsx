@@ -6,6 +6,7 @@ import { Badge } from '@/ui/badge';
 import { cn } from '@/ui/cn';
 import { formatDateTime } from '@/ui/format';
 import { P } from '../permissions';
+import { portalEnvironment } from '../portal/config';
 import type { Message } from '../portal/messages';
 import type { RentPaymentStatus } from '../portal/schema';
 
@@ -20,13 +21,29 @@ export function PortalTabs({ ctx, basePath, current }: { ctx: BusinessContext; b
     { key: 'access', label: 'Who can sign in', href: `${basePath}/portal/access`, show: can(ctx, P.portalRead) },
   ].filter((t) => t.show);
   return (
-    <nav aria-label="Resident portal" className="mb-4 flex gap-1 overflow-x-auto border-b border-zinc-200">
-      {tabs.map((tab) => (
-        <Link key={tab.key} href={tab.href} aria-current={tab.key === current ? 'page' : undefined} className={cn('-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap', tab.key === current ? 'border-zinc-900 font-semibold text-zinc-900' : 'border-transparent text-zinc-600 hover:text-zinc-900')}>
-          {tab.label}
-        </Link>
-      ))}
-    </nav>
+    <>
+      <PortalStatus ctx={ctx} current={current} />
+      <nav aria-label="Resident portal" className="mb-4 flex gap-1 overflow-x-auto border-b border-zinc-200">
+        {tabs.map((tab) => (
+          <Link key={tab.key} href={tab.href} aria-current={tab.key === current ? 'page' : undefined} className={cn('-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap', tab.key === current ? 'border-zinc-900 font-semibold text-zinc-900' : 'border-transparent text-zinc-600 hover:text-zinc-900')}>
+            {tab.label}
+          </Link>
+        ))}
+      </nav>
+    </>
+  );
+}
+
+/** Who the portal is open to right now, and how to look at it. */
+function PortalStatus({ ctx, current }: { ctx: BusinessContext; current: PortalTab }) {
+  const testing = ctx.environment === 'sandbox';
+  if (!can(ctx, P.portalRead) || (!testing && portalEnvironment() === 'live')) return null;
+  const people = `/console/${ctx.business.slug}/sandbox/app/portal/access`;
+  return (
+    <p className="rounded-md border mb-3 border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
+      {testing ? 'Made-up residents and pretend money. ' : 'Residents can’t sign in yet. '}
+      {testing && current === 'access' ? 'Press “Open portal” next to anyone to see what they see.' : <Link href={people} className="font-medium underline underline-offset-4">{testing ? 'Open the portal as a resident' : 'Try the portal in test mode'}</Link>}
+    </p>
   );
 }
 

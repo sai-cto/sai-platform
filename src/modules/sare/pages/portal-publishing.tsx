@@ -11,8 +11,9 @@ import { P } from '../permissions';
 import { ANNOUNCEMENT_KINDS, listAnnouncements } from '../portal/announcements';
 import { DOCUMENT_KINDS, kindLabel, listSharedDocuments } from '../portal/documents';
 import { ACCESS_FILTERS, filterAccess, portalAccess, type AccessFilter } from '../portal/office-accounts';
-import { publishAnnouncementAction, setPortalAccessAction, shareDocumentAction, withdrawAnnouncementAction, withdrawDocumentAction } from '../portal/office-actions';
+import { fillTestModeAction, publishAnnouncementAction, setPortalAccessAction, shareDocumentAction, withdrawAnnouncementAction, withdrawDocumentAction } from '../portal/office-actions';
 import { leaseChoices, propertyChoices } from '../portal/office-lists';
+import { OpenPortalButton } from './open-portal-button';
 import { Chips, formatDay, PageLink, ROLE_LABELS, Select } from './parts';
 import { PortalTabs } from './portal-parts';
 
@@ -115,13 +116,16 @@ export async function PortalAccessPage({ ctx, basePath, searchParams }: PortalPa
   const rows = filterAccess(people, filter);
   const canWrite = can(ctx, P.portalWrite);
   const bind = [ctx.business.slug, ctx.environment] as const;
+  const testing = ctx.environment === 'sandbox';
   return (
     <div className="space-y-4">
       <PageHeader title="Resident portal" description="Anyone on a lease can sign in with the email on their record. There is nothing to invite: change the email on the person, and the sign-in changes with it." />
       <PortalTabs ctx={ctx} basePath={basePath} current="access" />
       <Chips current={filter} items={ACCESS_FILTERS.map((key) => ({ key, label: ACCESS_LABELS[key], count: filterAccess(people, key).length, href: key === 'all' ? here : `${here}?show=${key}` }))} />
       <Card flush>
-        {rows.length === 0 ? <EmptyState title="Nobody here" /> : (
+        {testing && people.length === 0 ? (
+          <EmptyState title="Test mode is empty" action={can(ctx, 'business.sandbox.reset') ? <ConfirmButton action={fillTestModeAction.bind(null, ctx.business.slug)} variant="primary">Fill test mode</ConfirmButton> : undefined}>Fill it with a made-up building and residents to try the portal. Live data is not touched.</EmptyState>
+        ) : rows.length === 0 ? <EmptyState title="Nobody here" /> : (
           <Table>
             <thead><tr><Th>Name</Th><Th>Unit</Th><Th>Role</Th><Th>Email</Th><Th>Last sign-in</Th>{canWrite ? <Th><span className="sr-only">Access</span></Th> : null}</tr></thead>
             <tbody>
@@ -133,7 +137,8 @@ export async function PortalAccessPage({ ctx, basePath, searchParams }: PortalPa
                   <Td>{r.email ?? <Badge tone="amber">No email: can’t sign in</Badge>}</Td>
                   <Td className="whitespace-nowrap">{r.disabled ? <Badge tone="red">Switched off</Badge> : r.lastSignInAt ? formatDateTime(r.lastSignInAt) : 'Not yet'}</Td>
                   {canWrite ? (
-                    <Td className="text-right">
+                    <Td className="space-x-2 text-right whitespace-nowrap">
+                      {testing && r.email && !r.disabled && !r.sharesEmail ? <OpenPortalButton slug={bind[0]} mode={bind[1]} personId={r.personId} name={r.name} /> : null}
                       {r.accountId ? (
                         r.disabled ? <ConfirmButton action={setPortalAccessAction.bind(null, ...bind, r.accountId, true)} variant="ghost">Switch on</ConfirmButton>
                           : <ConfirmButton action={setPortalAccessAction.bind(null, ...bind, r.accountId, false)} confirmTitle={`Switch off ${r.name}’s access?`} confirmBody="They are signed out at once and can’t sign in again until you switch it back on. Their autopay stops too." confirmLabel="Switch off" variant="ghost">Switch off</ConfirmButton>

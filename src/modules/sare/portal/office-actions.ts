@@ -8,6 +8,7 @@ import { redirect } from 'next/navigation';
 import { withScope } from '@/core/db/scope';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { ValidationError } from '@/core/errors';
+import { resetSandbox } from '@/core/sandbox/sandbox';
 import { act, text } from '@/server/actions';
 import { parseMode, requireStaffPortalContext } from '@/server/session';
 import type { ActionResult } from '@/ui/action-form';
@@ -16,6 +17,8 @@ import { getWorkOrder } from '../services/maintenance';
 import { publishAnnouncement, withdrawAnnouncement } from './announcements';
 import { shareDocument, withdrawDocument } from './documents';
 import { replyAsOffice, setConversationStatus, writeAboutOrder, writeToResident } from './messages';
+import { createOpenLink } from './auth';
+import { portalUrl } from './config';
 import { setPortalAccess } from './office-accounts';
 import { setRentShares, updateContact } from './office-people';
 import { pretendBankAnswer, recordReceivedPayment, refundPayment, reverseReceivedPayment } from './office-payments';
@@ -123,6 +126,20 @@ export async function setPortalAccessAction(slug: string, mode: string, accountI
     await setPortalAccess(ctx, accountId, on === true);
     return on === true ? 'Access is back on.' : 'Access is off, and they are signed out.';
   });
+}
+
+/** Test mode, while it is empty: the made-up residents. The same as "Reset sandbox"; live data is never touched. */
+export async function fillTestModeAction(slug: string): Promise<ActionResult> {
+  return run(slug, 'sandbox', (ctx) => resetSandbox(ctx));
+}
+
+/** Test mode: the address that opens the portal as this made-up resident, once. */
+export async function openPortalAsAction(slug: string, mode: string, personId: string): Promise<ActionResult & { url?: string }> {
+  let url: string | undefined;
+  const result = await run(slug, mode, async (ctx) => {
+    url = portalUrl(`open/${await createOpenLink(ctx, personId)}`);
+  });
+  return { ...result, url };
 }
 
 export async function updateContactAction(slug: string, mode: string, personId: string, _prev: Form, form: FormData): Promise<ActionResult> {

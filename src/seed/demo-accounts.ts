@@ -15,8 +15,7 @@ import { grantableActions } from '@/core/rbac/permissions';
 import { getModule } from '@/core/modules/registry';
 import { DEFAULT_STAFF_GRANTS } from '@/core/people/memberships';
 
-/** Which business the demo's accounts belong to. Only the resident portal's demo sets it (docs/real-estate/TENANT_PORTAL.md). */
-export const DEMO_BUSINESS = (process.env.DEMO_MODE === 'true' && process.env.DEMO_BUSINESS?.trim()) || 'hhmc';
+export const DEMO_BUSINESS = 'hhmc';
 
 export async function upsertDemoAccounts(
   accounts: DemoAccount[],

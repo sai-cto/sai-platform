@@ -48,6 +48,21 @@ test('nobody gets in without signing in, and a wrong password says so', async ({
   await expect(page.getByRole('main').getByRole('alert')).toBeVisible();
 });
 
+test('a manager opens the portal from the console as a test resident', async ({ browser }) => {
+  await asOffice(browser, async (page) => {
+    await page.goto('/console/sare/live/app/portal');
+    await page.getByRole('link', { name: 'Try the portal in test mode' }).click();
+    await expect(page).toHaveURL(/\/console\/sare\/sandbox\/app\/portal\/access/);
+    const opened = page.context().waitForEvent('page');
+    await page.getByRole('button', { name: 'Open the portal as Maya Sample' }).click();
+    const portal = await opened;
+    await expect(portal).toHaveURL(/\/resident$/, { timeout: 30_000 });
+    await expect(portal.getByText('Balance').first()).toBeVisible();
+    await portal.goto('/resident/open/not-a-link');
+    await expect(portal).toHaveURL(/\/resident/);
+  });
+});
+
 test('a bank payment goes from the resident to the managers and back as a receipt', async ({ page, browser }) => {
   await signIn(page, 'maya');
   await page.goto('/resident/payments/pay');

@@ -91,15 +91,14 @@ describe('paying rent', () => {
     expect((await ledger(home)).filter((l) => l.kind === 'payment').reduce((a, l) => a + l.amountCents, 0)).toBe(0);
   });
 
-  it('refuses nonsense amounts, more than the lease is worth, and paying when payments are closed', async () => {
+  it('refuses nonsense amounts, more than the lease is worth, and any payment on live data', async () => {
     const bank = await addTestMethod(r, 'bank');
     const pay = (amountCents: number) => payNow(r, { leaseId: home.leaseId, amountCents, methodId: bank.id, key: key() });
     for (const cents of [0, -5000, 99, 10.5, Number.NaN]) await expect(pay(cents)).rejects.toThrow(ValidationError);
     await expect(pay((await balance(r)).maxCents + 1)).rejects.toThrow(ValidationError);
     expect(paymentsOpen('live', { onlinePayments: true })).toBe(false);
-    await portalSettings({ onlinePayments: false });
-    await expect(pay(5000)).rejects.toThrow('aren’t open yet');
-    await portalSettings();
+    const live = { ...r, ctx: { ...r.ctx, environment: 'live' as const } };
+    await expect(payNow(live, { leaseId: home.leaseId, amountCents: 5000, methodId: bank.id, key: key() })).rejects.toThrow('aren’t open yet');
   });
 });
 

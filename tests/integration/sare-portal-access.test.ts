@@ -12,7 +12,7 @@ import { leaseEntity, personEntity } from '@/modules/sare/entities';
 import { P } from '@/modules/sare/permissions';
 import { loadResident, ownLease, type Resident } from '@/modules/sare/portal/access';
 import { newsFor, publishAnnouncement } from '@/modules/sare/portal/announcements';
-import { accountForToken, listSessions, requestCode, setPassword, signInForDemo, signInWithCode, signInWithPassword, signOut, signOutElsewhere } from '@/modules/sare/portal/auth';
+import { accountForToken, createOpenLink, listSessions, requestCode, setPassword, signInForDemo, signInWithCode, signInWithOpenLink, signInWithPassword, signOut, signOutElsewhere } from '@/modules/sare/portal/auth';
 import { documentsFor, openDocument, shareDocument } from '@/modules/sare/portal/documents';
 import { portalAccountEntity } from '@/modules/sare/portal/entities';
 import { cancelRequest, createRequest, listRequests, openRequest, requestPhoto, writeAboutRequest } from '@/modules/sare/portal/maintenance';
@@ -49,6 +49,30 @@ beforeAll(async () => {
   stranger = await resident(other.people[0].email);
 });
 afterAll(cleanUp);
+
+describe('resident portal: a manager opening it in test mode', () => {
+  it('signs in as that resident, once, for two minutes', async () => {
+    const ctx = await portalCtx();
+    const { id, email } = home.people[0];
+    const token = await createOpenLink(await office(), id);
+    const opened = await signInWithOpenLink(ctx, token, 'Test');
+    expect(opened.ok && (await accountForToken(ctx, opened.token))?.account.email).toBe(email);
+    expect((await signInWithOpenLink(ctx, token, 'Test')).ok).toBe(false);
+    const late = await createOpenLink(await office(), id);
+    expect((await signInWithOpenLink(ctx, late, 'Test', new Date(Date.now() + 121_000))).ok).toBe(false);
+    expect((await signInWithOpenLink(ctx, 'made-up-token', 'Test')).ok).toBe(false);
+  });
+
+  it('never works on live data, or for someone the office may not act for', async () => {
+    const token = await createOpenLink(await office(), home.people[0].id);
+    const live = { ...(await portalCtx()), environment: 'live' as const };
+    expect((await signInWithOpenLink(live, token, 'Test')).ok).toBe(false);
+    expect(() => createOpenLink(live, home.people[0].id)).toThrow('Only in test mode');
+    const readOnly = { ...(await office()), permissions: new Set([P.portalRead]) };
+    await expect(createOpenLink(readOnly, home.people[0].id)).rejects.toThrow();
+    for (const id of ['nonsense', '00000000-0000-4000-8000-000000000000']) await expect(createOpenLink(await office(), id)).rejects.toThrow(ValidationError);
+  });
+});
 
 describe('resident portal: signing in', () => {
   it('emails a code that works once', async () => {

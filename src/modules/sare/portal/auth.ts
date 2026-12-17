@@ -11,10 +11,12 @@ import { logPortalSignIn } from '@/core/accounts/account-portal';
 import { takeLock } from '@/core/db/lock';
 import { afterCommit, withScope, type Scope } from '@/core/db/scope';
 import { ValidationError } from '@/core/errors';
+import { isUuid } from '@/core/ids';
 import { sendNotification } from '@/core/notifications/notifications';
 import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { P } from '../permissions';
+import { sarePeople } from '../schema';
 import { residentForEmail, type Account, type Resident } from './access';
 import { hashCode, hashPassword, hashToken, newCode, newToken, passwordMatches, sameHash } from './crypto';
 import { portalAccountEntity, portalCodeEntity, portalSessionEntity } from './entities';
@@ -133,6 +135,39 @@ export async function signInWithPassword(ctx: BusinessContext, rawEmail: string,
     }
     if (!(await residentForEmail(s, email))) return { ok: false, message: BAD_PASSWORD };
     return startSession(s, fresh, device, 'with a password', now);
+  });
+}
+
+const OPEN_LINK_MINUTES = 2;
+
+/**
+ * A manager in test mode opening the portal as one of its made-up residents: a link that works once,
+ * for two minutes. Never on live data, so nobody at the office can look through a real resident's portal.
+ */
+export function createOpenLink(ctx: BusinessContext, personId: string, now = new Date()): Promise<string> {
+  if (ctx.environment !== 'sandbox') throw new ValidationError('Only in test mode.');
+  return withScope(ctx, P.portalWrite, async (s) => {
+    const [person] = isUuid(personId) ? await s.db.select({ email: sarePeople.email }).from(sarePeople).where(and(s.where(sarePeople), eq(sarePeople.id, personId))) : [];
+    const email = cleanEmail(person?.email ?? '');
+    if (!email || !(await residentForEmail(s, email)) || (await accountByEmail(s, email))?.disabledAt) throw new ValidationError('This person can’t sign in to the portal.');
+    const token = newToken();
+    await createRecord(s, portalCodeEntity, { email, codeHash: hashToken(token), expiresAt: new Date(now.getTime() + OPEN_LINK_MINUTES * MINUTE) });
+    return token;
+  });
+}
+
+export async function signInWithOpenLink(ctx: BusinessContext, token: string, device: string | null, now = new Date()): Promise<SignedIn> {
+  const gone = { ok: false as const, message: 'That link has been used or has expired.' };
+  if (ctx.environment !== 'sandbox' || token.length > 100) return gone;
+  return withScope(ctx, P.portalWrite, async (s) => {
+    const codeHash = hashToken(token);
+    await takeLock(s, `portal-open-link:${codeHash}`);
+    const [link] = await s.db.select().from(sarePortalCodes).where(and(s.where(sarePortalCodes), eq(sarePortalCodes.codeHash, codeHash), isNull(sarePortalCodes.usedAt), gt(sarePortalCodes.expiresAt, now)));
+    if (!link) return gone;
+    await updateRecord(s, portalCodeEntity, link.id, { usedAt: now });
+    if (!(await residentForEmail(s, link.email))) return gone;
+    const account = (await accountByEmail(s, link.email)) ?? (await createRecord(s, portalAccountEntity, { email: link.email }));
+    return account.disabledAt ? gone : startSession(s, account, device, 'from the console', now);
   });
 }
 

@@ -1,0 +1,53 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  The resident portal's address (docs/real-estate/TENANT_PORTAL.md): a random CloudFront address in
+  front of the running console. No server or database of its own. Made by scripts/aws/resident-portal.sh.
+
+Parameters:
+  ConsoleHost: { Type: String, Description: "The console's ECS endpoint (host only)" }
+
+Resources:
+  # The console sees which address the visitor used in X-Forwarded-Host, and serves only the portal
+  # there (src/core/accounts/portal-host.ts). Set here, so a visitor cannot choose it.
+  PortalHostFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: sai-resident-portal-host
+      AutoPublish: true
+      FunctionConfig: { Comment: Tells the console which address was opened, Runtime: cloudfront-js-2.0 }
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          request.headers['x-forwarded-host'] = { value: request.headers.host.value };
+          return request;
+        }
+
+  PortalDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: The resident portal in front of the SAI Console
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: console
+            DomainName: !Ref ConsoleHost
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+              OriginReadTimeout: 60
+        DefaultCacheBehavior:
+          TargetOriginId: console
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # Managed-AllViewerExceptHostHeader
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03 # Managed-SecurityHeadersPolicy
+          FunctionAssociations:
+            - { EventType: viewer-request, FunctionARN: !GetAtt PortalHostFunction.FunctionMetadata.FunctionARN }
+
+Outputs:
+  PortalUrl: { Value: !Sub 'https://${PortalDistribution.DomainName}' }

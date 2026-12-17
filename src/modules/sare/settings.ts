@@ -6,7 +6,8 @@
 import { z } from 'zod';
 import { loadModuleSettings } from '@/core/modules/config';
 import type { SettingField } from '@/core/modules/contract';
-import type { BusinessContext } from '@/core/tenancy/context';
+import type { BusinessContext, Environment } from '@/core/tenancy/context';
+import { portalEnvironment } from './portal/config';
 
 export const settingsSchema = z.object({
   autoMonthlyBilling: z.boolean(),
@@ -64,8 +65,8 @@ export const settingsFields: SettingField[] = [
   { key: 'lateFeeDollars', label: 'Late fee ($)', type: 'number' },
   { key: 'lateFeeGraceDays', label: 'Grace days after the 1st before rent is late', type: 'number', help: '5 = late from the 6th.' },
   { key: 'lateFeesOnCommercial', label: 'Charge late fees to commercial tenants', type: 'boolean' },
-  { key: 'residentPortal', label: 'Open the resident portal', type: 'boolean', help: 'Residents and co-signers on a lease can sign in with the email on their record.' },
-  { key: 'onlinePayments', label: 'Let residents pay online', type: 'boolean', help: 'Test mode only until a live payment account is approved and connected.' },
+  { key: 'residentPortal', label: 'Open the resident portal', type: 'boolean', help: 'For real residents. Until the portal goes live on the server this does nothing: it is being tried in Test mode, where it is always open.' },
+  { key: 'onlinePayments', label: 'Let residents pay online', type: 'boolean', help: 'For real residents, once a live payment account is approved and connected. Test mode always takes pretend payments.' },
   { key: 'acceptCards', label: 'Accept credit and debit cards (bank accounts are always accepted)', type: 'boolean' },
   { key: 'cardFeePercent', label: 'What a credit card costs us (%)', type: 'number', help: 'Passed on to residents who pay by credit card, capped at 3%. Debit cards are never charged a fee.' },
   { key: 'cardFeeFixedDollars', label: 'What a credit card costs us per payment ($)', type: 'number' },
@@ -89,6 +90,16 @@ export function mergeSettings(stored: Record<string, unknown> | null | undefined
   return out as SareSettings;
 }
 
+/**
+ * Live and test mode share one set of settings, so the portal's two switches are for real residents
+ * only. In test mode the portal is always open, with pretend payments. On live data the switch counts
+ * only once the server runs the portal live; until then nobody real is let in, notified or emailed.
+ */
+export function settingsIn(environment: Environment, stored: SareSettings, env: NodeJS.ProcessEnv = process.env): SareSettings {
+  if (environment === 'sandbox') return { ...stored, residentPortal: true, onlinePayments: true };
+  return { ...stored, residentPortal: stored.residentPortal && portalEnvironment(env) === 'live' };
+}
+
 export async function loadSettings(ctx: BusinessContext): Promise<SareSettings> {
-  return mergeSettings(await loadModuleSettings<Record<string, unknown>>(ctx));
+  return settingsIn(ctx.environment, mergeSettings(await loadModuleSettings<Record<string, unknown>>(ctx)));
 }

@@ -35,9 +35,7 @@ export function proxy(request: NextRequest) {
 
   if (!accessGateEnabled() || bypassesAccessGate(pathname)) return NextResponse.next();
   if (accessCookieValid(request.cookies.get(ACCESS_COOKIE)?.value)) return NextResponse.next();
-  // The public address: behind a load balancer, request.url names the server's own.
-  const local = /^(localhost|127\.0\.0\.1)(:|$)/.test(host);
-  const target = new URL('/access', `${local ? 'http' : 'https'}://${host}`);
+  const target = new URL('/access', request.url);
   target.searchParams.set('next', pathname + request.nextUrl.search);
   // Server actions and other non-GET requests are refused outright rather than redirected.
   if (request.method !== 'GET' && request.method !== 'HEAD') return new NextResponse('Access password required.', { status: 401 });

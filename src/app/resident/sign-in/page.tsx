@@ -3,7 +3,8 @@ import { loadAccountPortal } from '@/core/accounts/account-portal';
 
 export const metadata: Metadata = { title: 'Sign in' };
 
-export default async function SignInPage() {
+export default async function SignInPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { SignIn } = await loadAccountPortal();
-  return <SignIn />;
+  const query = Object.fromEntries(Object.entries(await searchParams).map(([key, value]) => [key, Array.isArray(value) ? value[0] : value]));
+  return <SignIn query={query} />;
 }

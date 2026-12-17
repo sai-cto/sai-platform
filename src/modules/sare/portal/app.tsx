@@ -1,6 +1,7 @@
 /** The resident portal as the app sees it (ModuleManifest.accountPortal): its pages, files and processor news. */
 import type { ReactNode } from 'react';
 import type { AccountPortalApp } from '@/core/modules/contract';
+import { enterPortal } from './enter';
 import { portalFile } from './file-route';
 import { DocumentsPage } from './pages/documents';
 import { HomePage } from './pages/home';
@@ -51,6 +52,7 @@ export const residentPortal: AccountPortalApp = {
   description: 'Pay rent, ask for repairs and see your lease at The Student Agencies Building.',
   Shell: PortalShell,
   SignIn: SignInPage,
+  enter: enterPortal,
   page(path, query) {
     const route = ROUTES.find((r) => fits(r.path, path));
     return route ? { title: route.title, content: route.show(query, path.at(-1) ?? '') } : null;
