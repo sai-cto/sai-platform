@@ -64,7 +64,7 @@ function SectionCard({ section, pages, team, bind, canWrite, today, here }: { se
     >
       {pages.length ? (
         <Table>
-          <thead><tr><Th>Page</Th><Th>Status</Th><Th>Assigned to</Th><Th>Still needs</Th><Th>Due</Th><Th>Next step</Th></tr></thead>
+          <thead><tr><Th className="min-w-36 sm:w-[26%]">Page</Th><Th className="sm:w-[15%]">Status</Th><Th className="sm:w-[15%]">Assigned to</Th><Th className="min-w-32 sm:w-[18%]">Still needs</Th><Th className="sm:w-[12%]">Due</Th><Th>Next step</Th></tr></thead>
           <tbody>
             {pages.map((p) => (
               <RowLink key={p.id} href={`${here}/pages/${p.id}`} testId="page-row">

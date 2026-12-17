@@ -21,7 +21,7 @@ export function HowToTestPage({ ctx, basePath }: PortalPageProps) {
     { title: 'Work an ad', detail: 'Ads: press Files received, then paste a link to the artwork.', href: `${basePath}/ads` },
     { title: 'Plan some pages', detail: 'Production: Add pages to a section, open one, say who has it, what it needs and when it is due. Try By status.', href: `${basePath}/production` },
     { title: 'Add a deadline', detail: 'Calendar › Add deadline. It shows on Today in its last week, and turns red when it is late.', href: `${basePath}/calendar` },
-    { title: 'Bring in the sheet', detail: 'Managers: Dedications › Update data. Bring the same file in twice; the second time says it is already up to date.', href: `${basePath}/update-data` },
+    { title: 'Bring in the sheet', detail: 'Managers: Dedications › Update data. Bring the same file in twice; the second time says it is already up to date.', href: `${basePath}/dedications/update-data` },
     { title: 'Search', detail: 'Search (top of every page, or Ctrl/⌘ K) by order number, name, email or page.', href: basePath },
   ];
   return (
@@ -54,7 +54,7 @@ export function HowToTestPage({ ctx, basePath }: PortalPageProps) {
         </ol>
       </Card>
       <Card title="3. Tell us what you think">
-        <p className="text-sm text-zinc-700">Press <strong>Send feedback</strong> (bottom right of every page). Say what you were doing and what you expected; the page you are on is sent with it. Small things count: a word that is wrong, a number that looks off, a button that is hard to find.</p>
+        <p className="text-sm text-zinc-700">Press <strong>Send feedback</strong> (at the bottom of every page). Say what you were doing and what you expected; the page you are on is sent with it. Small things count: a word that is wrong, a number that looks off, a button that is hard to find.</p>
       </Card>
     </div>
   );

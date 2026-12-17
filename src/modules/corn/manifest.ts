@@ -5,7 +5,7 @@
  */
 import { and, isNull, notInArray } from 'drizzle-orm';
 import { defineModule } from '@/core/modules/contract';
-import { formatNumber } from '@/ui/format';
+import { formatMoney, formatNumber } from '@/ui/format';
 import { ENTITIES, dedicationEntity } from './entities';
 import { AdPage, AdsPage, NewAdPage } from './pages/ads';
 import { CalendarPage } from './pages/calendar';
@@ -22,6 +22,7 @@ import { seedDemoData } from './seed';
 import { adCounts } from './services/ads';
 import { dedicationCounts } from './services/dedications';
 import { listPages } from './services/production';
+import { salesLastDays } from './services/sales';
 import { searchCorn } from './services/search';
 import { syncShopifyInScope } from './services/shopify';
 import { settingsDefaults, settingsFields, settingsSchema } from './settings';
@@ -53,6 +54,7 @@ export const cornModule = defineModule({
         { path: '', title: 'Today', permission: P.deskRead, component: TodayPage },
         { path: 'dedications', title: 'Dedications', permission: P.dedicationsRead, component: DedicationsPage },
         { path: 'dedications/unmatched', title: 'Form answers without an order', permission: P.dedicationsRead, component: UnmatchedPage },
+        { path: 'dedications/update-data', title: 'Update data', permission: P.importsWrite, component: UpdateDataPage },
         { path: 'dedications/:id', title: 'Dedication', permission: P.dedicationsRead, component: DedicationPage },
         { path: 'ads', title: 'Ads', permission: P.adsRead, component: AdsPage },
         { path: 'ads/new', title: 'Add an ad', permission: P.adsWrite, component: NewAdPage },
@@ -61,7 +63,6 @@ export const cornModule = defineModule({
         { path: 'production/pages/:id', title: 'Yearbook page', permission: P.productionRead, component: PagePage },
         { path: 'calendar', title: 'Calendar', permission: P.deskRead, component: CalendarPage },
         { path: 'sales', title: 'Sales', permission: P.salesRead, component: SalesPage },
-        { path: 'update-data', title: 'Update data', permission: P.importsWrite, component: UpdateDataPage },
         { path: 'settings', title: 'Settings', permission: 'business.settings.read', component: SettingsPage },
         { path: 'how-to-test', title: 'How to test', permission: P.deskRead, component: HowToTestPage },
       ],
@@ -94,6 +95,16 @@ export const cornModule = defineModule({
       load: async (s) => {
         const pages = await listPages(s);
         return { value: `${formatNumber(pages.filter((p) => p.page.status === 'done').length)} of ${formatNumber(pages.length)}` };
+      },
+    },
+    {
+      // The Overview's own revenue card counts payments taken in the console; this business has none.
+      key: 'shopify-sales',
+      label: 'Shopify sales · last 30 days',
+      permission: P.salesRead,
+      load: async (s) => {
+        const sold = await salesLastDays(s, 30);
+        return { value: formatMoney(sold.total.cents), hint: `${formatNumber(sold.orders)} orders, before tax and shipping` };
       },
     },
   ],

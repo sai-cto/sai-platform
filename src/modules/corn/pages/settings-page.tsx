@@ -36,7 +36,7 @@ export async function SettingsPage({ ctx, basePath, searchParams }: PortalPagePr
             <OutsideLink href={shopifyHome}>Open Shopify</OutsideLink>
           </div>
         </Card>
-        <Card title="Dedications" tone="violet" actions={can(ctx, P.importsWrite) ? <Link href={`${basePath}/update-data`} className={buttonClass({ variant: 'primary', size: 'sm' })}>Update data</Link> : null}>
+        <Card title="Dedications" tone="violet" actions={can(ctx, P.importsWrite) ? <Link href={`${basePath}/dedications/update-data`} className={buttonClass({ variant: 'primary', size: 'sm' })}>Update data</Link> : null}>
           <Facts>
             {row('Dedication Orders sheet', settings.sheetLink)}
             {row('Dedication form', settings.formLink)}

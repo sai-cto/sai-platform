@@ -63,7 +63,7 @@ function Row({ item, today, base, bind, canFinish }: Props) {
           {item.path ? <Link href={`${base}/${item.path}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-zinc-900 hover:underline sm:min-h-0">{item.title}</Link> : <span className="text-sm font-semibold text-zinc-900">{item.title}</span>}
           {item.done ? <Badge tone="green">Done</Badge> : <Badge tone={late ? 'red' : 'neutral'}>{dueText(item.date, today)}</Badge>}
         </p>
-        <p className="text-sm text-zinc-600">{item.detail}</p>
+        <p className="text-sm text-zinc-600 first-letter:uppercase">{item.detail}</p>
       </div>
       {item.deadlineId && canFinish ? <ConfirmButton action={deadlineDoneAction.bind(null, ...bind, item.deadlineId, !item.done)}>{item.done ? 'Not done' : 'Mark done'}</ConfirmButton> : null}
     </li>

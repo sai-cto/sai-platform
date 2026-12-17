@@ -75,7 +75,8 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
   );
 }
 
-export const Facts = ({ children }: { children: ReactNode }) => <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">{children}</dl>;
+/** Facts in columns; `half` when the card takes half the page. */
+export const Facts = ({ children, half = false }: { children: ReactNode; half?: boolean }) => <dl className={cn('grid grid-cols-2 gap-x-4 gap-y-3', !half && 'sm:grid-cols-3 lg:grid-cols-4')}>{children}</dl>;
 
 export function PageLink({ href, children }: { href: string; children: ReactNode }) {
   return <Link href={href} className="font-medium text-zinc-900 underline-offset-4 hover:underline">{children}</Link>;

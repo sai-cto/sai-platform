@@ -45,7 +45,7 @@ export async function AdsPage({ ctx, basePath, searchParams }: PortalPageProps) 
       <Card flush>
         {list.rows.length === 0 ? (
           counts.all === 0 ? (
-            <EmptyState title="No ads yet" action={<>{addButton}{can(ctx, P.importsWrite) ? <Link href={`${basePath}/update-data`} className={buttonClass({ variant: 'secondary' })}>Bring in Shopify orders</Link> : null}</>}>
+            <EmptyState title="No ads yet" action={<>{addButton}{can(ctx, P.importsWrite) ? <Link href={`${basePath}/dedications/update-data`} className={buttonClass({ variant: 'secondary' })}>Bring in Shopify orders</Link> : null}</>}>
               Ads are sold in Shopify. They show up here from Shopify’s orders, or add one by hand.
             </EmptyState>
           ) : <EmptyState title="No ads match">Try another status.</EmptyState>
@@ -56,7 +56,7 @@ export async function AdsPage({ ctx, basePath, searchParams }: PortalPageProps) 
               <tbody>
                 {list.rows.map((a) => (
                   <RowLink key={a.id} href={`${here}/${a.id}`} testId="ad-row">
-                    <Td><PageLink href={`${here}/${a.id}`}>{adName(a)}</PageLink><span className="block max-w-56 truncate text-xs text-zinc-600">{a.buyerEmail}</span></Td>
+                    <Td><PageLink href={`${here}/${a.id}`}>{adName(a)}</PageLink><span className="block max-w-56 truncate text-xs text-zinc-600">{a.buyerEmail}</span><span className="mt-1 block sm:hidden"><AdBadge stage={a.stage} /></span></Td>
                     <Td className="whitespace-nowrap">#{a.orderNumber}<span className="block text-xs text-zinc-600">{formatDay(a.paidOn)}</span></Td>
                     <Td>{a.packageName ?? '—'}</Td>
                     <Td>{a.canceledInShopify ? <Badge tone="red">Cancelled in Shopify</Badge> : <AdBadge stage={a.stage} />}</Td>
@@ -113,7 +113,7 @@ export async function AdPage({ ctx, basePath, params }: PortalPageProps) {
           <Fact label="Package">{ad.packageName ?? '—'}</Fact>
           <Fact label="Paid">{formatDay(ad.paidOn)}</Fact>
           <Fact label="Artwork">{ad.fileLink ? <OutsideLink href={ad.fileLink}>Open the file</OutsideLink> : 'Not linked yet'}</Fact>
-          <Fact label="You contacted them">{ad.contactedOn ? formatDay(ad.contactedOn) : '—'}</Fact>
+          <Fact label="Last contacted by the team">{ad.contactedOn ? formatDay(ad.contactedOn) : '—'}</Fact>
         </Facts>
       </Card>
       <Notes ctx={ctx} subject={{ adId: ad.id }} notes={notes} />

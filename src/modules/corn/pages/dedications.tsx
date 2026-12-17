@@ -46,7 +46,7 @@ export async function DedicationsPage({ ctx, basePath, searchParams }: PortalPag
       <PageHeader
         title="Dedications"
         description="Every dedication bought in Shopify, from payment to its page in the book. Open one to read the buyer’s text and photos."
-        actions={can(ctx, P.importsWrite) ? <Link href={`${basePath}/update-data`} className={buttonClass({ variant: 'secondary' })}>Update data</Link> : null}
+        actions={can(ctx, P.importsWrite) ? <Link href={`${basePath}/dedications/update-data`} className={buttonClass({ variant: 'secondary' })}>Update data</Link> : null}
       />
       {unmatched ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
@@ -95,7 +95,7 @@ export async function DedicationsPage({ ctx, basePath, searchParams }: PortalPag
       <Card flush>
         {rows.length === 0 ? (
           counts.all === 0 ? (
-            <EmptyState title="No dedications yet" action={can(ctx, P.importsWrite) ? <Link href={`${basePath}/update-data`} className={buttonClass({ variant: 'primary' })}>Bring in the sheet</Link> : null}>
+            <EmptyState title="No dedications yet" action={can(ctx, P.importsWrite) ? <Link href={`${basePath}/dedications/update-data`} className={buttonClass({ variant: 'primary' })}>Bring in the sheet</Link> : null}>
               Bring in the Dedication Orders sheet and every order shows up here.
             </EmptyState>
           ) : <EmptyState title="No dedications match">Try another status, or clear the filters.</EmptyState>
@@ -107,7 +107,7 @@ export async function DedicationsPage({ ctx, basePath, searchParams }: PortalPag
                 {rows.map((d) => (
                   <RowLink key={d.id} href={`${here}/${d.id}`} testId="dedication-row">
                     <Td className="whitespace-nowrap"><PageLink href={`${here}/${d.id}`}>#{d.orderNumber}{d.ordinal > 1 ? ` (${d.ordinal})` : ''}</PageLink><span className="block text-xs text-zinc-600">{formatDay(d.paidOn)}</span></Td>
-                    <Td><span className="block max-w-56 truncate">{d.buyerName ?? '—'}</span><span className="block max-w-56 truncate text-xs text-zinc-600">{d.buyerEmail}</span></Td>
+                    <Td><span className="block max-w-56 truncate">{d.buyerName ?? '—'}</span><span className="block max-w-56 truncate text-xs text-zinc-600">{d.buyerEmail}</span>{/* On a phone the Status column is off the screen. */}<span className="mt-1 block sm:hidden"><DedicationBadge stage={d.stage} /></span></Td>
                     <Td className="whitespace-nowrap">{sizeLabel(d.size)}{d.designHelp ? <span className="block text-xs text-zinc-600">Wants design help</span> : null}</Td>
                     <Td><FormState row={d} /></Td>
                     <Td>{d.canceledInShopify ? <Badge tone="red">Cancelled in Shopify</Badge> : <DedicationBadge stage={d.stage} />}</Td>
@@ -201,7 +201,7 @@ export async function DedicationPage({ ctx, basePath, params }: PortalPageProps)
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Card title="Buyer and order" tone="sky">
-          <Facts>
+          <Facts half>
             <Fact label="Buyer">{d.buyerName ?? '—'}</Fact>
             <Fact label="Email">{d.buyerEmail ?? '—'}</Fact>
             <Fact label="Order">#{d.orderNumber}</Fact>
@@ -211,7 +211,7 @@ export async function DedicationPage({ ctx, basePath, params }: PortalPageProps)
             {d.withHoodie ? <Fact label="Also on the order">Cornellian Hoodie</Fact> : null}
             <Fact label="Instructions email">{d.emailSent ? (d.emailSentOn ? `Sent ${formatDay(d.emailSentOn)}` : 'Sent') : 'Not recorded'}</Fact>
             <Fact label="Reminder email">{d.reminderSent ? (d.reminderSentOn ? `Sent ${formatDay(d.reminderSentOn)}` : 'Sent') : 'Not recorded'}</Fact>
-            <Fact label="You contacted them">{d.contactedOn ? formatDay(d.contactedOn) : '—'}</Fact>
+            <Fact label="Last contacted by the team">{d.contactedOn ? formatDay(d.contactedOn) : '—'}</Fact>
           </Facts>
           {sameOrder.length ? (
             <p className="mt-4 text-sm text-zinc-700">

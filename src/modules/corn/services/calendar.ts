@@ -65,7 +65,7 @@ async function productionDates(s: Scope, range: Range): Promise<DatedItem[]> {
 
 async function ownDeadlines(s: Scope, range: Range): Promise<DatedItem[]> {
   const rows = await s.db.select().from(cornDeadlines).where(and(s.where(cornDeadlines), within(cornDeadlines.dueOn, range)));
-  return rows.map((d) => ({ key: `deadline:${d.id}`, area: d.area, date: d.dueOn, title: d.title, detail: `${AREA_LABELS[d.area]} · ${who(d.assignee)}`, done: d.doneOn !== null, path: null, deadlineId: d.id }));
+  return rows.map((d) => ({ key: `deadline:${d.id}`, area: d.area, date: d.dueOn, title: d.title, detail: who(d.assignee), done: d.doneOn !== null, path: null, deadlineId: d.id }));
 }
 
 /** Everything dated in a range this person may see, by date. No `from` = everything up to `to`. */

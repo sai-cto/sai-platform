@@ -45,7 +45,7 @@ export async function SalesPage({ ctx, basePath, searchParams }: PortalPageProps
       <PageHeader title="Sales" description="What sold in Shopify. For looking only: orders, products and money are managed in Shopify." actions={<><OutsideLink button href={shopifyHome}>Open orders in Shopify</OutsideLink><OutsideLink button href={shopifyAnalytics}>Shopify reports</OutsideLink></>} />
       {data.orderCount === 0 ? (
         <Card>
-          <EmptyState title="No Shopify orders here yet" action={can(ctx, P.importsWrite) ? <Link href={`${basePath}/update-data`} className={buttonClass({ variant: 'primary' })}>Bring in orders</Link> : null}>
+          <EmptyState title="No Shopify orders here yet" action={can(ctx, P.importsWrite) ? <Link href={`${basePath}/dedications/update-data`} className={buttonClass({ variant: 'primary' })}>Bring in orders</Link> : null}>
             Sales appear once Shopify is connected, or once its “Export orders” file is brought in.
           </EmptyState>
         </Card>

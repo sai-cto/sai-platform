@@ -61,7 +61,7 @@ function DatedRow({ item, today, bound, canFinish }: { item: DatedItem; today: s
   const late = item.date < today;
   const href = item.path ? `${bound.base}/${item.path}` : null;
   return (
-    <Item href={href} title={item.title} late={late} tag={<Badge tone={late ? 'red' : 'neutral'}>{dueText(item.date, today)}</Badge>} detail={item.deadlineId ? item.detail : `${AREA_LABELS[item.area]} · ${item.detail}`}>
+    <Item href={href} title={item.title} late={late} tag={<Badge tone={late ? 'red' : 'neutral'}>{dueText(item.date, today)}</Badge>} detail={`${AREA_LABELS[item.area]} · ${item.detail}`}>
       {item.deadlineId && canFinish ? (
         <ConfirmButton action={deadlineDoneAction.bind(null, bound.slug, bound.mode, item.deadlineId, true)} variant="primary">Mark done</ConfirmButton>
       ) : href ? (
