@@ -13,6 +13,7 @@ import { monthOf } from '../billing-rules';
 import { P } from '../permissions';
 import { dayInZone } from '../rules';
 import { loadSettings, type SareSettings } from '../settings';
+import { runHere } from '../switchover';
 import { openLeases, ownLease, residentForEmail, type Resident } from './access';
 import { AUTOPAY_DAYS, autopayKey, runsOn } from './autopay-days';
 import { loadBalance } from './balance';
@@ -20,7 +21,7 @@ import { feeRules, paymentsOpen } from './config';
 import { autopayEntity } from './entities';
 import { lockLeaseMoney } from './ledger';
 import { processingFee } from './money-rules';
-import { begin, MIN_PAYMENT_CENTS, ownMethod, requirePayments, submit } from './payments';
+import { begin, MIN_PAYMENT_CENTS, ownMethod, requirePayableHere, requirePayments, submit } from './payments';
 import { notify } from './notices';
 import { sareAutopays, sarePaymentMethods, sarePortalAccounts, sareRentPayments } from './schema';
 
@@ -32,6 +33,7 @@ export async function saveAutopay(r: Resident, input: AutopayInput): Promise<Aut
   const settings = await requirePayments(r.ctx);
   const lease = ownLease(r, input.leaseId);
   if (!lease.seesMoney) throw new NotFoundError();
+  requirePayableHere(lease);
   if (!(AUTOPAY_DAYS as readonly number[]).includes(input.dayOfMonth)) throw new ValidationError('Choose a day from the 1st to the 5th.');
   if (input.maxCents !== null && input.maxCents < MIN_PAYMENT_CENTS) throw new ValidationError('The limit must be at least $1.');
   return withScope(r.ctx, P.billingWrite, async (s) => {
@@ -99,7 +101,7 @@ async function runOne(s: Scope, autopayId: string, day: string, settings: SareSe
   // The same test as signing in: the account must still belong to someone on this lease. After the
   // lease ends nothing is taken automatically: a move-out charge is theirs to look at first.
   const person = await residentForEmail(s, account.email);
-  const lease = person ? (await openLeases(s, [autopay.personId])).find((l) => l.id === autopay.leaseId && l.seesMoney && l.status !== 'past') : undefined;
+  const lease = person ? (await openLeases(s, [autopay.personId])).find((l) => l.id === autopay.leaseId && l.seesMoney && l.status !== 'past' && runHere(l)) : undefined;
   if (!lease || !person!.leases.some((l) => l.id === lease.id)) return null;
   const balance = await loadBalance(s, lease, settings, day);
   if (balance.dueCents < MIN_PAYMENT_CENTS) return null;

@@ -5,6 +5,7 @@ import { formatDay, formatMoney } from '@/ui/format';
 import { monthOf, nextMonth } from '../billing-rules';
 import { addDays, dayInZone, daysBetween } from '../rules';
 import { loadSettings } from '../settings';
+import { runHere } from '../switchover';
 import { residentForEmail } from './access';
 import { autopaysOn } from './autopay';
 import { nextRun } from './autopay-days';
@@ -25,7 +26,7 @@ export async function sendRentRemindersInScope(s: Scope, now: Date): Promise<str
   let sent = 0;
   for (const account of accounts) {
     const found = await residentForEmail(s, account.email);
-    for (const lease of found?.leases.filter((l) => l.role === 'resident' && l.status !== 'past') ?? []) {
+    for (const lease of found?.leases.filter((l) => l.role === 'resident' && l.status !== 'past' && runHere(l)) ?? []) {
       const balance = await loadBalance(s, lease, settings, day);
       const autopay = (await autopaysOn(s, [lease.id])).find((a) => a.status === 'active');
       if (beforeRent) {

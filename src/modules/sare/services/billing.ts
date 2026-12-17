@@ -3,7 +3,8 @@
  * scheduled run. Every line it posts carries a billingKey (unique, voided lines included), so a
  * month can be run any number of times and never charges twice; rent a month already has (posted
  * by AppFolio and imported, or by an earlier run) is skipped, and so is a recurring charge AppFolio
- * already posted on the same account. A lease is billed by its dates and signing (isBillable), one
+ * already posted on the same account. Only leases the console runs are billed (../switchover.ts), by
+ * their dates and signing (isBillable), one
  * tenancy per unit per day. One-off charges, credits, voiding,
  * recurring charges and utility bills are in billing-adjustments.ts.
  */
@@ -20,7 +21,9 @@ import { pendingByLease } from '../portal/balance';
 import { applyCredit, lockLeaseMoney } from '../portal/ledger';
 import { sareLeaseParties, sareLeases, sareLedgerEntries, sareProperties, sareRecurringCharges, sareUnits, type PropertyKind } from '../schema';
 import { loadSettings, type SareSettings } from '../settings';
+import { billedHere } from '../switchover';
 import { leaseNames, personNames, today } from './portfolio';
+import { latePayments } from './switchover';
 
 export { ACCOUNTS };
 
@@ -38,7 +41,7 @@ export type BillLine = {
   amountCents: number;
   day: string;
 };
-export type SkipReason = 'already billed' | 'no rent' | 'no start date' | 'not signed' | 'overlaps another lease' | 'in AppFolio';
+export type SkipReason = 'already billed' | 'no rent' | 'no start date' | 'not signed' | 'overlaps another lease' | 'in AppFolio' | 'AppFolio bills it';
 export type Skipped = { leaseId: string; unitName: string; name: string | null; reason: SkipReason; detail?: string };
 export type Posted = { posted: number; totalCents: number };
 
@@ -203,12 +206,16 @@ export async function monthlyCharges(s: Scope, month: string, settings: SareSett
   requireMonth(month);
   const all = await leasesWithUnits(s);
   const day = today();
-  const { billed, overlapping } = withoutOverlaps(all.filter((l) => isBillable(l, day) && coveredDays(l, month) > 0), month);
+  // AppFolio's leases count when looking for overlaps, so one unit is never billed by both.
+  const { billed: covering, overlapping } = withoutOverlaps(all.filter((l) => isBillable(l, day) && coveredDays(l, month) > 0), month);
+  const here = (l: BillableLease) => billedHere(l, month);
+  const billed = covering.filter(here);
   const names = await leaseNames(s, all.map((l) => l.id));
   const [rent, recurring] = await Promise.all([rentFor(s, month, settings, billed, names), recurringFor(s, month, billed, names)]);
   const lines = [...rent.lines, ...recurring.lines];
   const used = await usedKeys(s, lines.map((l) => l.key));
-  return { charges: lines.filter((l) => !used.has(l.key)), skipped: [...rent.skipped, ...recurring.skipped, ...unbillable(all, month, day, overlapping, names)] };
+  const elsewhere = covering.filter((l) => !here(l)).map((l): Skipped => ({ leaseId: l.id, unitName: l.unitName, name: names.get(l.id) ?? null, reason: 'AppFolio bills it' }));
+  return { charges: lines.filter((l) => !used.has(l.key)), skipped: [...rent.skipped, ...recurring.skipped, ...unbillable(all.filter(here), month, day, overlapping.filter(here), names), ...elsewhere] };
 }
 
 /** Leases that already have this month's late fee, voided (waived) ones and the earlier one-per-person kind included. */
@@ -221,7 +228,8 @@ async function leasesWithLateFee(s: Scope, month: string): Promise<Set<string>> 
  * Late fees due on `day` for the month's rent: one per lease with rent still open, however many
  * roommates owe it, counting only rent lines past their grace days (each line is due on its own
  * date). The one person who owes is charged, or the rent holder when several do. A fee voided here
- * was waived and is not charged again; a lease AppFolio already charged one is skipped.
+ * was waived and is not charged again; a lease AppFolio already charged one is skipped, and so is one
+ * AppFolio bills, or that paid in AppFolio after the switch until a manager has looked at it.
  */
 export async function lateFeesFor(s: Scope, month: string, day: string, settings: SareSettings): Promise<BillLine[]> {
   requireMonth(month);
@@ -232,8 +240,8 @@ export async function lateFeesFor(s: Scope, month: string, day: string, settings
     .where(and(s.where(sareLedgerEntries), eq(sareLedgerEntries.kind, 'charge'), inArray(sareLedgerEntries.account, RENT_ACCOUNTS), isNotNull(sareLedgerEntries.leaseId), inMonth(month), lte(sareLedgerEntries.day, lateCutoff(day, settings.lateFeeGraceDays))))
     .groupBy(sareLedgerEntries.leaseId, sareLedgerEntries.personId);
   const late = withoutPending(owing.filter((r) => Number(r.cents) > 0), await pendingByLease(s));
-  const [imported, charged, all] = await Promise.all([appFolioLines(s, month, [ACCOUNTS.lateFee]), leasesWithLateFee(s, month), leasesWithUnits(s)]);
-  const leases = all.filter((l) => (settings.lateFeesOnCommercial || l.kind !== 'commercial') && late.some((r) => r.leaseId === l.id) && !charged.has(l.id) && !imported.has(`${l.id}|${ACCOUNTS.lateFee}`));
+  const [imported, charged, all, paidThere] = await Promise.all([appFolioLines(s, month, [ACCOUNTS.lateFee]), leasesWithLateFee(s, month), leasesWithUnits(s), latePayments(s)]);
+  const leases = all.filter((l) => billedHere(l, month) && !paidThere.some((p) => p.leaseId === l.id) && (settings.lateFeesOnCommercial || l.kind !== 'commercial') && late.some((r) => r.leaseId === l.id) && !charged.has(l.id) && !imported.has(`${l.id}|${ACCOUNTS.lateFee}`));
   const ids = leases.map((l) => l.id);
   const [names, parties, people] = await Promise.all([leaseNames(s, ids), partiesOf(s, ids), personNames(s, late.map((r) => r.personId).filter((x): x is string => !!x))]);
   return leases

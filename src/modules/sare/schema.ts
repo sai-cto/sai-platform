@@ -85,6 +85,8 @@ export const sareLeases = tenantTable(
     countersignedOn: date('countersigned_on'),
     /** AppFolio still lists people on this lease as current although it ended (never closed out there). */
     afStillCurrent: boolean('af_still_current').notNull().default(false),
+    /** An AppFolio lease the console has taken over: the first month it bills ('YYYY-MM'). See switchover.ts. */
+    billedHereFrom: text('billed_here_from'),
     notes: text('notes'),
   },
   (t) => [
@@ -150,6 +152,11 @@ export const sareLedgerEntries = tenantTable(
      * archived lines included, so a run never posts the same charge twice, nor one a manager voided.
      */
     billingKey: text('billing_key'),
+    /**
+     * A payment AppFolio took after the console started billing the lease: true = it pays what was
+     * charged here, false = it paid an older AppFolio charge, null = nobody has said yet.
+     */
+    countsHere: boolean('counts_here'),
   },
   (t) => [
     afUnique('sare_ledger_entries', t),

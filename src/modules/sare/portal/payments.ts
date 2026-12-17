@@ -25,6 +25,7 @@ import { dayInZone } from '../rules';
 import { sareLeases, sareLedgerEntries } from '../schema';
 import { personNames, today } from '../services/portfolio';
 import { loadSettings } from '../settings';
+import { runHere } from '../switchover';
 import { ownLease, payableLeases, type Resident, type ResidentLease } from './access';
 import { autopayKey, nextRun } from './autopay-days';
 import { loadBalance, payerOf, payerScope, visibleEntries } from './balance';
@@ -54,6 +55,11 @@ export async function requirePayments(ctx: BusinessContext) {
   return settings;
 }
 
+/** A lease AppFolio still runs is paid there: money taken here would not reach that ledger. */
+export function requirePayableHere(lease: ResidentLease): void {
+  if (!runHere(lease)) throw new ValidationError('Online payments aren’t open for this lease yet. Keep paying the way you do now.');
+}
+
 /** "1,850.00" → cents, or null. */
 export function parseDollars(raw: string): number | null {
   const value = raw.replace(/[$,\s]/g, '');
@@ -68,6 +74,7 @@ export async function payNow(r: Resident, input: PayInput): Promise<PayResult> {
   const settings = await requirePayments(r.ctx);
   const lease = ownLease(r, input.leaseId);
   if (!lease.seesMoney) throw new NotFoundError();
+  requirePayableHere(lease);
   if (!isUuid(input.key)) throw new ValidationError('Something is off with this page. Reload it and try again.');
   const key = `portal:${r.account.id}:${input.key}`;
   const payment = await withScope(r.ctx, P.billingWrite, async (s) => {
@@ -287,7 +294,7 @@ export async function moneyFor(r: Resident, lease: ResidentLease) {
   const theirs = data.autopays.filter((a) => a.accountId !== r.account.id && a.status === 'active' && (!payer || payerOf(lease, a.personId) === payer.personId));
   const autopay = data.autopays.find((a) => a.accountId === r.account.id) ?? null;
   return {
-    settings, open: settings.residentPortal && paymentsOpen(r.ctx.environment, settings), fees: feeRules(settings), balance: data.balance, methods: data.methods, pending: data.pending,
+    settings, open: settings.residentPortal && paymentsOpen(r.ctx.environment, settings) && runHere(lease), fees: feeRules(settings), balance: data.balance, methods: data.methods, pending: data.pending,
     autopay,
     autopayNext: autopay ? nextRun(autopay, today(), data.ran.includes(autopayKey(autopay.id, monthOf(today())))) : null,
     /** Someone else on the lease already pays this balance automatically. */
