@@ -40,10 +40,12 @@ MAPS_SERVER=$(secret_arn google-maps-server-key); MAPS_BROWSER=$(secret_arn goog
 # HHMC customer emails through Microsoft 365 (docs/hhmc-emails.md): on once the client secret exists
 # and .env.aws names the app (HHMC_MAIL_CLIENT_ID).
 HHMC_MAIL_SECRET=$(secret_arn hhmc-mail-client-secret)
+# The Cornellian's read-only Shopify connection (docs/cornellian.md): on once its secrets exist.
+SHOPIFY_ID=$(secret_arn cornellian-shopify-client-id); SHOPIFY_SECRET=$(secret_arn cornellian-shopify-client-secret); SHOPIFY_TOKEN=$(secret_arn cornellian-shopify-admin-token)
 ANET_SB_LOGIN=$(secret_arn authorizenet-sandbox-api-login-id); ANET_SB_KEY=$(secret_arn authorizenet-sandbox-transaction-key); ANET_SB_SIG=$(secret_arn authorizenet-sandbox-signature-key)
 ANET_LV_LOGIN=$(secret_arn authorizenet-live-api-login-id); ANET_LV_KEY=$(secret_arn authorizenet-live-transaction-key); ANET_LV_SIG=$(secret_arn authorizenet-live-signature-key)
 
-CONTAINER=$(HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
+CONTAINER=$(SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
   DB_SECRET="$(out DatabaseOwnerSecretArn)" LINK_SECRET="$(out LinkSigningSecretArn)" CRON_SECRET_ARN="$(out CronSecretArn)" \
   MS_SECRET="$(out MicrosoftClientSecretArn)" LOG_GROUP="$(out LogGroupName)" node -e '
 const e = process.env;
@@ -79,6 +81,8 @@ const secrets = [
   ...(e.MAPS_SERVER ? [["GOOGLE_MAPS_API_KEY", e.MAPS_SERVER]] : []),
   ...(e.MAPS_BROWSER ? [["GOOGLE_MAPS_EMBED_KEY", e.MAPS_BROWSER]] : []),
   ...(hhmcMail ? [["HHMC_MAIL_CLIENT_SECRET", e.HHMC_MAIL_SECRET]] : []),
+  ...(e.SHOPIFY_ID && e.SHOPIFY_SECRET ? [["CORNELLIAN_SHOPIFY_CLIENT_ID", e.SHOPIFY_ID], ["CORNELLIAN_SHOPIFY_CLIENT_SECRET", e.SHOPIFY_SECRET]] : []),
+  ...(e.SHOPIFY_TOKEN ? [["CORNELLIAN_SHOPIFY_ADMIN_TOKEN", e.SHOPIFY_TOKEN]] : []),
   ...(anet ? [["AUTHORIZENET_SANDBOX_API_LOGIN_ID", e.ANET_SB_LOGIN], ["AUTHORIZENET_SANDBOX_TRANSACTION_KEY", e.ANET_SB_KEY], ["AUTHORIZENET_SANDBOX_SIGNATURE_KEY", e.ANET_SB_SIG]] : []),
   ...(anetLive ? [["AUTHORIZENET_LIVE_API_LOGIN_ID", e.ANET_LV_LOGIN], ["AUTHORIZENET_LIVE_TRANSACTION_KEY", e.ANET_LV_KEY], ["AUTHORIZENET_LIVE_SIGNATURE_KEY", e.ANET_LV_SIG]] : []),
 ];
