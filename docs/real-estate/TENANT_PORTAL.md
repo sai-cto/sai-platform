@@ -1,0 +1,199 @@
+# The resident portal
+
+Residents pay rent, ask for repairs, read their lease and write to the office. It is part of the
+Real Estate module: same app, same database, same ledger the managers already use. Built December
+2026. **Test mode only:** no live payment account exists, nothing is deployed, and the portal is off
+until a manager opens it in Settings.
+
+## See it
+
+```bash
+npm run portal:demo
+```
+
+Needs Docker running. Residents: http://localhost:3200/resident. Managers:
+http://localhost:3200/console/sare/sandbox/app (sign in as Sol SARE-Admin), then "Resident portal".
+`npm run portal:demo -- --reset` starts over with fresh data. It uses a database of its own, never
+the one with imported tenant data.
+
+The five made-up residents, and the password they share, are in
+`src/modules/sare/portal/demo-people.ts`. On this machine the sign-in page also lists them with an
+"Open" button. A code sent by email is printed in the terminal, because test mode never sends email.
+
+To play the bank: pay from a bank account as a resident, then as a manager open the payment under
+Resident portal > Online payments and press "The payment clears" or "The bank returns it".
+
+## What residents can do
+
+| Area | What works |
+| --- | --- |
+| Home | Balance, next payment and date, recent payments, open repairs, news, renewal offer, quick links, lease facts |
+| Payments | Pay what is due, the next rent or any amount; bank account, debit or credit card; the fee and total before paying; autopay with a chosen day and an optional limit; history, receipts and a statement as PDF; saved accounts |
+| Roommates | With rent shares set on the lease, everyone sees and pays their own part. Without them the lease owes one amount together. A co-signer sees what the person they signed for owes |
+| Maintenance | Category, urgency, description, up to 5 photos or PDFs, whether we may come in, progress, messages about the request, cancelling. Private to the sender unless they share it with roommates |
+| Lease and documents | Signed lease, building policies, move-in and move-out guides, statements, answering a renewal offer |
+| Messages | Conversations with the office, building news, a bell with read and unread, email for each kind (can be switched off) |
+| Profile | Phone, emergency contacts, email choices, password, signed-in devices, saved accounts |
+
+## What managers get
+
+Everything appears in the Real Estate pages they already use.
+
+| When | Where it shows |
+| --- | --- |
+| A resident asks for a repair | Maintenance, as an ordinary work order, with photos, entry permission and the conversation; an email to the office address in Settings |
+| A manager changes a work order | The resident's request, a notification and an email |
+| A charge is posted | The resident's balance, at once |
+| A bank payment is sent | "On its way": counted, but not on the ledger until it clears |
+| A payment clears, is returned or refunded | The lease's ledger, and the resident's history |
+| A check or cash arrives | Lease page, "Record a payment"; it can be reversed |
+| News or a document is published | Only the residents it is for: everyone, a building, or one lease |
+| A renewal is offered | Lease page; the resident's answer comes back there |
+| A resident's email or phone changes | Resident page, "Contact details". The email is the sign-in |
+
+## How it is built
+
+- **Code:** `src/modules/sare/portal/` (services, pages, processors; `app.tsx` lists the pages).
+  `src/app/resident/` and `src/app/api/resident-payments/webhook/` only pass requests on to it,
+  through the module's manifest, so the shared app names no business. Manager pages: `src/modules/sare/pages/portal-*.tsx`.
+- **Database:** migration `0040_sare_resident_portal.sql` adds tables for accounts, sign-in codes,
+  sessions, saved accounts, payments and what each one paid, autopay, processor events,
+  conversations, announcements, documents, emergency contacts, notices and renewal offers, plus a
+  few columns on work orders. Charges, leases, people and work orders stay in their existing tables.
+- **Residents are not console users.** They have their own accounts and sessions, matched to people
+  on leases by email. Each request loads that person's leases again, so someone taken off a lease
+  loses access at once.
+- **Isolation:** every portal service takes the signed-in resident and limits its queries to their
+  leases. An id that belongs to someone else is "not found". Row-level security keeps businesses,
+  and test and live data, apart underneath.
+- **Money:** all changes to one lease's money happen one at a time (a lock per lease). Oldest
+  charges are paid first and money paid ahead waits for the next charge, as in AppFolio.
+- **Never charged twice:** one key per payment form, per autopay and month, and per processor
+  charge. If the processor does not answer, the daily job looks the charge up there by our own
+  number, and sends it again only if it never arrived. Webhook events are stored by
+  id and applied once, after the signature and the amount are checked.
+- **Autopay** pays what is due once a month, from the chosen day (1st to 5th) up to the 10th. After
+  that it waits for the next month, and it stops when the lease ends, so a late or move-out charge
+  is never taken unannounced.
+- **Signing in:** a six-digit code by email (ten minutes, five tries), or a password of their own.
+  An email two different people share opens nothing until the office gives each their own.
+- **No account numbers here:** residents type them on Stripe's page. We keep a token, the bank's or
+  card's name and the last four digits.
+- **Daily job:** autopay, reminders and checking open payments run with the existing scheduler.
+
+## Payments: what we recommend
+
+**Stripe, with an account of its own for Student Agencies Properties, Inc.** Rent is paid out
+straight to the rent bank account; SAI never holds it in between. Prices checked December 2026.
+
+| | Bank payment (ACH) | Card | Settles | Autopay | Bank check | Fit |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Stripe** | 0.8%, at most $5 | 2.9% + 30¢ | about 4 business days (2 for 1.2%) | yes | Financial Connections, $1.50 an account | Best: cheap for rent, one integration, good test mode. Built |
+| Authorize.net (used by Hired Hands) | 0.75%, no maximum | 2.9% + 30¢ | up to 7 days | yes | none included | About $75 on a $9,800 payment where Stripe costs $5. $25 a month |
+| Plaid | Auth only checks an account; Transfer is by contract | no | by contract | yes | its core product | Not needed: Stripe's check does it. One more contract and bill |
+| Dwolla | by quote | no | 1 to 4 days | yes | through a partner | No cards, so a second processor would be needed |
+
+On the last 12 months in AppFolio (742 bank payments worth $1.70M, 371 card payments worth $808k):
+
+| | Stripe | Authorize.net |
+| --- | --- | --- |
+| Bank payments, a year | about $3,700 | about $12,700 |
+| Card payments, a year | about $23,500 | about $23,500 |
+
+Cards are the real cost. The portal passes a credit card's cost on to the resident who chooses it,
+at most 3%, shown before they pay. Bank payments are free and debit cards never carry a fee. With
+that, SAI pays roughly the bank payments, plus debit cards. Other Stripe costs: $4 for a failed bank
+payment, $15 for a disputed one.
+
+- **Failed payments:** the resident is told why and the amount is due again. Autopay pauses.
+- **Refunds:** from the payment's page, in full or part, back to the same account.
+- **Disputes:** bank payments can be disputed for about 60 days. The money leaves the balance and
+  the ledger shows it.
+- **Reconciliation:** each payment has our number and Stripe's reference. Matching Stripe's payouts
+  to the bank statement is **not built**.
+- **Rules:** card numbers never reach us, which keeps the card-security paperwork to the shortest
+  form. Bank-debit rules want account checks and proof of permission: the portal records both.
+- **Card fee: ask a lawyer first.** New York limits how a fee is shown, card brands want about 30
+  days' notice, and neither allows more than the card costs. It is one switch to turn off.
+
+Sources: [Stripe prices](https://stripe.com/pricing),
+[Stripe ACH](https://docs.stripe.com/payments/ach-direct-debit),
+[Authorize.net prices](https://www.authorize.net/sign-up/pricing.html),
+[Plaid Transfer](https://plaid.com/docs/transfer/), [Dwolla prices](https://www.dwolla.com/pricing),
+[Nacha rule on account checks](https://www.nacha.org/rules/supplementing-fraud-detection-standards-web-debits),
+[New York law on card fees](https://www.nysenate.gov/legislation/laws/GBS/518).
+
+## Where it should live
+
+| | `portal.thestudentagenciesbuilding.com` | `thestudentagenciesbuilding.com/portal` | A separate app |
+| --- | --- | --- | --- |
+| Works with the website as it is | Yes: the website only needs a button | No: the website is on a site builder (Duda) that cannot pass one path to our server | Yes |
+| Sign-in | Cookies stay on the portal's own address | Shared address with the website's scripts | Same as the first |
+| DNS and SSL | Two records; free certificate | Moving the whole website behind our own proxy | Two records; free certificate |
+| Hosting | The running console app plus CloudFront: estimated under $2 a month more | Same, plus the proxy | Estimated $18 a month more for a second server, or $41 with its own load balancer (`docs/aws.md` prices) |
+| Upkeep | One app, one release | One app, and the website's uptime becomes ours | Two apps and releases |
+
+**Recommended: the subdomain.** The code for it is in place: with `RESIDENT_PORTAL_URL` set, that
+address serves the portal and nothing else, the way customer links already have their own address.
+The console stays invisible there.
+
+## Going live: checklist
+
+Nothing here has been done. Each step that touches production needs the CTO's yes.
+
+**First, without payments** (repairs, messages, documents)
+1. Review and merge the branch. The portal stays off.
+2. Make a certificate and a CloudFront address like the console's (`infra/aws/console.yaml`,
+   `ConsoleDistribution`), and add two DNS records for `portal`.
+3. Set `RESIDENT_PORTAL_URL`. Leave `RESIDENT_PORTAL_ENVIRONMENT` and `RESIDENT_PORTAL_DEMO` unset.
+4. Let the platform send email to residents from a Real Estate address. Sign-in codes depend on it:
+   today live email is blocked for every business without a mailbox of its own.
+5. In Settings: office email, phone and after-hours number. Then open the portal.
+6. Fix missing and shared emails ("Who can sign in" > "No email" and "Shared email"), then upload
+   leases and house rules.
+7. Try it with a few residents, then add the button to the website and tell everyone.
+
+**Then, payments**
+1. Stripe account approved, bank account verified, lawyer's answer on the card fee.
+2. Change the three places that refuse live money on purpose: `paymentsOpen` in `portal/config.ts`,
+   and `assertTestKey` and the live-event check in `providers/stripe.ts`.
+3. Put the live key and webhook secret in Secrets Manager. The webhook address is the console's:
+   `/api/resident-payments/webhook`.
+4. Pay $1 from a staff bank account and a staff card; check the ledger, the payout and a refund.
+5. Build the payout-to-bank-statement match with Finance.
+6. Pick a month to switch, with AppFolio payments closed the same day so nobody pays twice.
+
+## What we need from people
+
+**CFO**
+- Yes or no to Stripe, and who owns the account at SAI.
+- The legal entity that receives rent, its EIN, address, and formation details.
+- The people Stripe must verify: someone who controls the company (name, birth date, home address,
+  last four SSN digits or ID), typed by them on Stripe's page, never sent to us.
+- The bank account for payouts, and a bank letter or statement. If it is a trust account, the bank's
+  yes to payouts and to returned payments being taken back out.
+- Whether deposits may be paid online. They must be kept apart from rent; the portal takes none now.
+- Who pays card costs: the resident (after the lawyer's yes) or SAI.
+- How payouts should reach the books, and who matches them each month.
+
+**Real estate managers**
+- Do roommates pay separately? If so, each person's share.
+- Whether payments may be partial, and whether residents who are very late must call first.
+- Who answers messages, how fast, and the after-hours number.
+- House rules, move-in and move-out guides, and signed leases as PDFs.
+- Missing or wrong resident emails, and one of their own for people who share one.
+- Wording of rent reminders, and whether co-signers get them.
+
+**Whoever runs the website and its DNS**
+- Two DNS records and a "Tenant portal" button.
+
+## Not done yet
+
+- Live payments, live email to residents, and the public address.
+- Matching Stripe payouts to the bank statement.
+- Signing a lease inside the portal. Residents read the signed copy; signing works as it does now.
+- Text messages. Notifications are in the portal and by email.
+- Documents from AppFolio are not imported: managers upload them.
+- Stripe's path is tested against a stand-in, not a Stripe account, because no test keys exist yet.
+- Automatic late fees should stay off: the first late day needs a check against New York's five-day
+  rule, and the fee is charged per person.

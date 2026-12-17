@@ -9,7 +9,8 @@ import { ThemeToggle } from '@/ui/theme-toggle';
  */
 export function PageThemeFooter() {
   const pathname = usePathname();
-  if (pathname === '/console' || pathname.startsWith('/console/')) return null;
+  // The console has it in the sidebar, the resident portal under Profile.
+  if (/^\/(console|resident)(\/|$)/.test(pathname)) return null;
   return (
     <footer className="flex justify-center px-4 pt-6 pb-[calc(1.5rem+var(--safe-bottom))] print:hidden">
       <ThemeToggle />

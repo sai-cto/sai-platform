@@ -36,7 +36,8 @@ test('the module registry and system health show every business as registered', 
   await loginAs(page, SEED.tech);
   await page.goto('/console/platform/modules');
   await expect(page.getByText(`${count} modules registered`)).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  // In the page itself: the framework keeps an empty alert of its own outside it, for screen readers.
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('row').filter({ hasText: 'Not registered' })).toHaveCount(0);
   await page.goto('/console/platform/health');
   await expect(page.getByText('Everything checked is working.')).toBeVisible();

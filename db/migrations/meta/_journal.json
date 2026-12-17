@@ -281,6 +281,13 @@
       "when": 1797460632498,
       "tag": "0039_today_fresh_start_terms_link",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797469130830,
+      "tag": "0040_sare_resident_portal",
+      "breakpoints": true
     }
   ]
 }

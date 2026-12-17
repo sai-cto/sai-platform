@@ -27,6 +27,9 @@ export const P = {
   recordsWrite: 'sare.records.write',
   /** Post rent, late fees, utility bills, charges and credits; void a posted line; recurring charges. */
   billingWrite: 'sare.billing.write',
+  /** Residents' messages, announcements, shared documents and portal accounts. */
+  portalRead: 'sare.portal.read',
+  portalWrite: 'sare.portal.write',
 } as const;
 
 export const permissions: PermissionDef[] = [
@@ -38,5 +41,17 @@ export const permissions: PermissionDef[] = [
   { key: P.leasingWrite, label: 'Change an application’s status', kind: 'write', defaultForStaff: false },
   { key: P.turnoverWrite, label: 'Record move-out deposit deductions', kind: 'write', defaultForStaff: false },
   { key: P.recordsWrite, label: 'Edit properties, units, residents and leases', kind: 'write', defaultForStaff: false },
-  { key: P.billingWrite, label: 'Post rent, late fees, utility bills, charges and credits', kind: 'write', defaultForStaff: false },
+  { key: P.billingWrite, label: 'Post rent, late fees, utility bills, charges and credits; record and refund payments', kind: 'write', defaultForStaff: false },
+  { key: P.portalRead, label: 'See residents’ messages, announcements, shared documents and portal accounts', kind: 'read', defaultForStaff: false },
+  { key: P.portalWrite, label: 'Message residents, publish announcements and documents, and manage portal access', kind: 'write', defaultForStaff: false },
+];
+
+/**
+ * What the resident portal's own service code may use (manifest accountPortal). A resident never
+ * holds these as a person: every portal service takes a Resident (portal/access.ts) and narrows its
+ * queries to that resident's leases.
+ */
+export const RESIDENT_PORTAL_PERMISSIONS: string[] = [
+  P.propertiesRead, P.moneyRead, P.maintenanceRead, P.maintenanceWrite, P.recordsWrite, P.billingWrite, P.portalRead, P.portalWrite, P.leasingWrite,
+  'files.read', 'files.write', 'notifications.write',
 ];

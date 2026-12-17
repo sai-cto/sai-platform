@@ -4,6 +4,7 @@
  * docs/real-estate/ has the spec, the parity table and the decision log.
  */
 import { eq } from 'drizzle-orm';
+import { afterCommit } from '@/core/db/scope';
 import { defineModule } from '@/core/modules/contract';
 import { formatMoney, formatNumber } from '@/ui/format';
 import { ENTITIES, leaseEntity } from './entities';
@@ -13,10 +14,17 @@ import { ApplicationsPage, LeasingPage, ShowingsPage } from './pages/leasing';
 import { NewWorkOrderPage, VendorsPage, WorkOrderPage, WorkOrdersPage } from './pages/maintenance';
 import { BillingPage } from './pages/billing';
 import { DelinquencyPage, RentRollPage } from './pages/money';
+import { PortalConversationPage, PortalMessagesPage } from './pages/portal-messages';
+import { PortalPaymentPage, PortalPaymentsPage } from './pages/portal-payments';
+import { PortalAccessPage, PortalAnnouncementsPage, PortalDocumentsPage } from './pages/portal-publishing';
 import { PropertiesPage, UnitPage } from './pages/properties';
 import { SettingsPage } from './pages/settings';
 import { TurnoverPage } from './pages/turnover';
-import { P, permissions } from './permissions';
+import { P, permissions, RESIDENT_PORTAL_PERMISSIONS } from './permissions';
+import { runAutopays } from './portal/autopay';
+import { orderPhoto, REPAIR_PHOTO } from './portal/maintenance';
+import { sendRentRemindersInScope } from './portal/reminders';
+import { catchUpPayments } from './portal/payments';
 import { sareLedgerEntries } from './schema';
 import { seedDemoData } from './seed';
 import { runMonthlyBillingInScope } from './services/billing';
@@ -31,9 +39,8 @@ export const sareModule = defineModule({
   description: "Leasing and management of SAI's owned and affiliated properties: apartments, commercial spaces, eHub. Replaces AppFolio.",
   plannedScope: [
     'Requirements to confirm with the Real Estate managers (docs/real-estate/QUESTIONS_FOR_MANAGERS.md)',
-    'Rent payments through Authorize.net (now: ledgers are view-only, imported from AppFolio)',
-    'Emails and texts to residents; a resident portal for maintenance requests',
-    'Lease documents and e-signing',
+    'Live rent payments through Stripe (the resident portal takes test payments now)',
+    'Texts to residents; e-signing leases',
   ],
   permissions,
   entities: [...ENTITIES],
@@ -49,6 +56,7 @@ export const sareModule = defineModule({
         { label: 'Delinquency', path: 'delinquency' },
         { label: 'Billing', path: 'billing' },
         { label: 'Maintenance', path: 'maintenance' },
+        { label: 'Resident portal', path: 'portal' },
         { label: 'Leasing', path: 'leasing' },
         { label: 'Turnover', path: 'turnover' },
         { label: 'Settings', path: 'settings' },
@@ -69,6 +77,13 @@ export const sareModule = defineModule({
         { path: 'maintenance/new', title: 'New work order', permission: P.maintenanceWrite, component: NewWorkOrderPage },
         { path: 'maintenance/vendors', title: 'Vendors', permission: P.maintenanceRead, component: VendorsPage },
         { path: 'maintenance/:id', title: 'Work order', permission: P.maintenanceRead, component: WorkOrderPage },
+        { path: 'portal', title: 'Resident portal', permission: P.portalRead, component: PortalMessagesPage },
+        { path: 'portal/messages/:id', title: 'Conversation', permission: P.portalRead, component: PortalConversationPage },
+        { path: 'portal/payments', title: 'Online payments', permission: P.moneyRead, component: PortalPaymentsPage },
+        { path: 'portal/payments/:id', title: 'Online payment', permission: P.moneyRead, component: PortalPaymentPage },
+        { path: 'portal/announcements', title: 'Announcements', permission: P.portalRead, component: PortalAnnouncementsPage },
+        { path: 'portal/documents', title: 'Shared documents', permission: P.portalRead, component: PortalDocumentsPage },
+        { path: 'portal/access', title: 'Who can sign in', permission: P.portalRead, component: PortalAccessPage },
         { path: 'leasing', title: 'Leasing', permission: P.leasingRead, component: LeasingPage },
         { path: 'leasing/applications', title: 'Applications', permission: P.leasingRead, component: ApplicationsPage },
         { path: 'leasing/showings', title: 'Showings', permission: P.leasingRead, component: ShowingsPage },
@@ -100,21 +115,31 @@ export const sareModule = defineModule({
   ],
 
   workItem: { label: 'Leases', entityKey: leaseEntity.key },
-  // Rent is still collected in AppFolio: the ledger's payment lines are AppFolio's receipts, so
-  // these numbers are as fresh as the last import. A payment's amount is negative when reversed.
+  // The ledger's payment lines: AppFolio's receipts (as fresh as the last import), and payments made
+  // in the resident portal or recorded by the office. A refund or a reversal is a negative line.
+  // They are never also written to the platform's payments table, which would count them twice.
   revenue: [
     {
       table: sareLedgerEntries,
       amountCents: sareLedgerEntries.amountCents,
       paid: { day: sareLedgerEntries.day },
       where: eq(sareLedgerEntries.kind, 'payment'),
-      note: 'Receipts from AppFolio, as of the last import',
+      note: 'Payments on the resident ledgers; AppFolio receipts as of the last import',
     },
   ],
   settings: { schema: settingsSchema, defaults: settingsDefaults, fields: settingsFields },
   // Daily: this month's rent and recurring charges, and late fees, each only where a manager
   // switched it on in Business settings (both off by default: AppFolio still bills).
-  scheduledTasks: [{ key: 'sare.monthly-billing', run: (s, now) => runMonthlyBillingInScope(s, now) }],
+  // After it: autopay (which pays what was just billed), payments that lost their answer, and rent
+  // reminders. All three do nothing while the resident portal is switched off.
+  scheduledTasks: [
+    { key: 'sare.monthly-billing', run: (s, now) => runMonthlyBillingInScope(s, now) },
+    { key: 'sare.autopay', run: async (s, now) => { afterCommit(s, async () => void (await runAutopays(s.ctx, now))); return 'starting autopay'; } },
+    { key: 'sare.payments-catch-up', run: async (s, now) => { afterCommit(s, async () => void (await catchUpPayments(s.ctx, now))); return 'checking open payments'; } },
+    { key: 'sare.rent-reminders', run: (s, now) => sendRentRemindersInScope(s, now) },
+  ],
+  accountPortal: { permissions: RESIDENT_PORTAL_PERMISSIONS, load: async () => (await import('./portal/app')).residentPortal },
+  staffFiles: async (ctx, name) => (name.startsWith(REPAIR_PHOTO) ? orderPhoto(ctx, name.slice(REPAIR_PHOTO.length)) : null),
   seedDemoData,
   // Run from inside the app, as HHMC and BRSS are: one row of sections for everyone (the CTO
   // included), with Data and Activity log next to Settings, and Business settings and People and

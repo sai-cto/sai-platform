@@ -14,6 +14,7 @@ import type { BusinessContext } from '@/core/tenancy/context';
 import { coveredDays, isDay, isMonth, monthLabel, monthOf, monthRange, monthsBetween, splitTotal } from '../billing-rules';
 import { ledgerEntryEntity, recurringChargeEntity } from '../entities';
 import { P } from '../permissions';
+import { applyCredit, lockLeaseMoney } from '../portal/ledger';
 import { sareLeases, sareLedgerEntries, sareRecurringCharges, sareUnits } from '../schema';
 import { ACCOUNTS, leasesCovering, partiesOf, postLines, rentHolder, requirePostableMonth, type BillLine, type Posted } from './billing';
 import { requireId } from './leases';
@@ -89,10 +90,14 @@ export async function addLeaseCharge(ctx: BusinessContext, leaseId: string, raw:
   return withScope(ctx, P.billingWrite, async (s) => {
     const lease = await leaseRow(s, leaseId);
     const [parties, names] = await Promise.all([partiesOf(s, [lease.id]), leaseNames(s, [lease.id])]);
-    return createRecord(s, ledgerEntryEntity, {
+    await lockLeaseMoney(s, lease.id);
+    const line = await createRecord(s, ledgerEntryEntity, {
       leaseId: lease.id, unitId: lease.unitId, personId: rentHolder(parties, lease.id), day: input.day || today(), kind: 'charge', account: input.account,
       description: input.description, amountCents, paidCents: 0, party: names.get(lease.id) ?? null, billingKey: `manual:${randomUUID()}`,
     });
+    // Money the resident paid ahead covers a new charge at once.
+    if (amountCents > 0) await applyCredit(s, lease.id);
+    return line;
   });
 }
 

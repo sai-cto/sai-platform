@@ -217,6 +217,26 @@ export type PublicIntakeDef = {
   run: (ctx: BusinessContext, body: unknown) => Promise<void>;
 };
 
+/**
+ * The pages of an account portal, shown by src/app/resident. Loaded only when a page of it is
+ * opened, so its pages cost the console nothing.
+ */
+export type AccountPortalApp = {
+  title: string;
+  /** Whose portal it is: the end of every browser tab title. */
+  owner: string;
+  description: string;
+  /** Around every page behind sign-in. Sends people without a session to the sign-in page. */
+  Shell: (props: { children: ReactNode }) => ReactNode | Promise<ReactNode>;
+  SignIn: () => ReactNode | Promise<ReactNode>;
+  /** The page at this path (its parts, none for the home page), or null when there is none. */
+  page: (path: string[], query: Record<string, string | undefined>) => { title: string; content: ReactNode } | null;
+  /** A file of the signed-in person; checks the session and whose it is. */
+  file: (kind: string, id: string) => Promise<Response>;
+  /** A payment processor's webhook. Checks the signature itself. */
+  processorNews: (payload: string, headers: Headers) => Promise<{ status: number; body: string }>;
+};
+
 export type ModuleManifest = {
   /** Must equal the slug of the business this module serves (the name used in its URLs). */
   key: string;
@@ -263,6 +283,12 @@ export type ModuleManifest = {
   /** Customer links this module hands out. Served at /l/<token>/… from portals.customer. */
   linkPurposes?: LinkPurposeDef[];
   publicIntakes?: PublicIntakeDef[];
+  /**
+   * A portal for customers who sign in with an account this module keeps (src/core/accounts), e.g.
+   * the residents' portal. `permissions` is what its service code may use, checked like a link
+   * purpose's; the module narrows every query to the signed-in account.
+   */
+  accountPortal?: { permissions: string[]; load: () => Promise<AccountPortalApp> };
   widgets: WidgetDef[];
   /**
    * The console's search box (Ctrl/Cmd-K) on this business's pages: records matching what was

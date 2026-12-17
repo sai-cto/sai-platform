@@ -107,6 +107,11 @@ export function validateRegistry(): string[] {
           problems.push(`Public intake "${intake.key}" may not hold "${permission}" (only ${mod.key} permissions).`);
       }
     }
+    // A portal with its own accounts: the same ceiling as a customer link.
+    for (const permission of mod.accountPortal?.permissions ?? []) {
+      if (!permissionKeys.has(permission) && !linkCore.has(permission))
+        problems.push(`The account portal of ${mod.key} may not hold "${permission}" (only ${mod.key} permissions and ${[...linkCore].join(', ')}).`);
+    }
     for (const task of mod.scheduledTasks ?? []) {
       if (!task.key.startsWith(`${mod.key}.`))
         problems.push(`Scheduled task "${task.key}" must start with "${mod.key}.".`);

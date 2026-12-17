@@ -16,6 +16,9 @@ import { listRecurringCharges } from '../services/billing-adjustments';
 import { leaseLedger } from '../services/money';
 import { fullName } from '../services/portfolio';
 import { Chips, Fact, Facts, LEASE_STATUS_LABELS, LeaseStatusBadge, PageLink, ROLE_LABELS, SearchBox, Select, formatDay, hrefWith, yearText } from './parts';
+import { emergencyContacts } from '../portal/office-people';
+import { offersOn } from '../portal/renewals';
+import { ContactCard, ReceivedPaymentCard, RenewalCard, RentSharesCard, ReversePaymentButton } from './portal-cards';
 import { LeaseBillingCard, VoidLineButton } from './lease-billing';
 import { PartiesTable } from './properties';
 
@@ -92,10 +95,11 @@ export async function LeasePage({ ctx, basePath, params }: PortalPageProps) {
   const seesMoney = can(ctx, P.moneyRead);
   const canDeduct = can(ctx, P.turnoverWrite);
   const canBill = can(ctx, P.billingWrite);
-  const { detail, ledger, recurring } = await withScope(ctx, P.propertiesRead, async (s) => ({
+  const { detail, ledger, recurring, offer } = await withScope(ctx, P.propertiesRead, async (s) => ({
     detail: await getLeaseDetail(s, params.id),
     ledger: seesMoney ? await leaseLedger(s, params.id) : null,
     recurring: seesMoney ? await listRecurringCharges(s, params.id) : [],
+    offer: can(ctx, P.leasingRead) ? ((await offersOn(s, [params.id]))[0] ?? null) : null,
   }));
   const { lease, unit, property, parties, deductions } = detail;
   const residents = parties.filter((p) => p.role === 'resident');
@@ -128,6 +132,8 @@ export async function LeasePage({ ctx, basePath, params }: PortalPageProps) {
       <Card title="Residents and co-signers" description="Rent is held on one resident in AppFolio. Roommates' shares are not recorded there." flush>
         <PartiesTable parties={parties} basePath={basePath} />
       </Card>
+
+      {seesMoney ? <RentSharesCard ctx={ctx} lease={lease} residents={parties.filter((p) => p.role === 'resident').map((p) => ({ id: p.personId, name: fullName(p.person), shareCents: p.rentShareCents }))} /> : null}
 
       {seesMoney ? (
         <Card title="Deposit" description="Record what will be kept from the deposit at move-out. Nothing is charged or refunded from here." tone="amber">
@@ -162,6 +168,10 @@ export async function LeasePage({ ctx, basePath, params }: PortalPageProps) {
         </Card>
       ) : null}
 
+      {can(ctx, P.leasingRead) && seesMoney ? <RenewalCard ctx={ctx} lease={lease} offer={offer} /> : null}
+
+      {seesMoney ? <ReceivedPaymentCard ctx={ctx} leaseId={lease.id} payers={parties.filter((p) => p.role !== 'occupant').map((p) => ({ id: p.personId, name: fullName(p.person) }))} /> : null}
+
       {seesMoney ? <LeaseBillingCard ctx={ctx} leaseId={lease.id} recurring={recurring} canBill={canBill} /> : null}
 
       {seesMoney && ledger ? (
@@ -193,7 +203,7 @@ export async function LeasePage({ ctx, basePath, params }: PortalPageProps) {
                         <Td className="text-right tabular-nums">{line.kind === 'charge' ? formatMoney(line.amountCents) : ''}</Td>
                         <Td className="text-right tabular-nums">{line.kind === 'payment' ? formatMoney(line.amountCents) : ''}</Td>
                         <Td className="text-right tabular-nums">{formatMoney(line.balanceCents)}</Td>
-                        {canBill ? <Td className="text-right"><VoidLineButton ctx={ctx} line={line} /></Td> : null}
+                        {canBill ? <Td className="text-right"><VoidLineButton ctx={ctx} line={line} /><ReversePaymentButton ctx={ctx} line={line} lines={ledger.lines} /></Td> : null}
                       </tr>
                     );
                   })}
@@ -257,7 +267,7 @@ export async function PeoplePage({ ctx, basePath, searchParams }: PortalPageProp
 }
 
 export async function PersonPage({ ctx, basePath, params }: PortalPageProps) {
-  const { person, leases } = await withScope(ctx, P.propertiesRead, (s) => getPerson(s, params.id));
+  const { person, leases, contacts } = await withScope(ctx, P.propertiesRead, async (s) => ({ ...(await getPerson(s, params.id)), contacts: await emergencyContacts(s, params.id) }));
   return (
     <div className="space-y-4">
       <PageHeader title={fullName(person)} description={`${leases.length} lease${leases.length === 1 ? '' : 's'}`} />
@@ -267,6 +277,7 @@ export async function PersonPage({ ctx, basePath, params }: PortalPageProps) {
           <Fact label="Phone">{formatPhone(person.phone) || '—'}</Fact>
         </Facts>
       </Card>
+      <ContactCard ctx={ctx} person={person} contacts={contacts} />
       <Card title="Leases" flush>
         {leases.length === 0 ? (
           <EmptyState title="Not on any lease" />

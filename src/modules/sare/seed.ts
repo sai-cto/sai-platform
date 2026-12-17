@@ -10,6 +10,7 @@ import {
   applicationEntity, depositDeductionEntity, inspectionEntity, leaseEntity, leasePartyEntity, ledgerEntryEntity, personEntity, propertyEntity, recurringChargeEntity, showingEntity, unitEntity,
   unitTurnEntity, vendorEntity, workOrderEntity,
 } from './entities';
+import { seedPortalData } from './portal/seed';
 import { addDays, dayInZone, leaseYearLabel, leaseYearStart } from './rules';
 
 const UNITS = [
@@ -62,7 +63,7 @@ export async function seedDemoData(s: Scope): Promise<void> {
   const thisMonth = `${today.slice(0, 7)}-01`;
   const lastMonth = `${addDays(thisMonth, -1).slice(0, 7)}-01`;
   const months = [lastMonth, thisMonth];
-  await seedRecords(s, ledgerEntryEntity, current.flatMap((lease, i) => months.flatMap((day, m) => {
+  const ledger = await seedRecords(s, ledgerEntryEntity, current.flatMap((lease, i) => months.flatMap((day, m) => {
     const behind = i === 1 && m === 1;
     const charge = { leaseId: lease.id, unitId: lease.unitId, day, kind: 'charge' as const, account: 'Residential Rent Revenue', description: 'Rent', amountCents: lease.rentCents, paidCents: behind ? 0 : lease.rentCents };
     const payment = { leaseId: lease.id, unitId: lease.unitId, day, kind: 'payment' as const, description: 'Online payment', amountCents: lease.rentCents, paymentType: 'eCheck' };
@@ -101,4 +102,5 @@ export async function seedDemoData(s: Scope): Promise<void> {
     { leaseId: past.id, description: 'Cleaning', amountCents: 15000 },
     { leaseId: past.id, description: 'Repair: bedroom door', amountCents: 27000 },
   ]);
+  await seedPortalData(s, { people, leases: current, units, ledger, propertyId: residential.id });
 }
