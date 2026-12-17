@@ -246,6 +246,8 @@ Resources:
                   - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/authorizenet-*'
                   # The "SAI HHMC Mail" Entra app's client secret (Microsoft Graph, hhmc@ only; docs/hhmc-emails.md).
                   - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/hhmc-mail-*'
+                  # The Cornellian's read-only Shopify app (scripts/aws/cornellian-shopify-setup.sh; docs/cornellian.md).
+                  - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/cornellian-shopify-*'
 
   TaskRole:
     Type: AWS::IAM::Role

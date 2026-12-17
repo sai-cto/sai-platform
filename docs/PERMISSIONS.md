@@ -147,6 +147,21 @@ tech, executive and business admin and 🔑 for staff; a `write` permission is t
 | Change the price list, shipping zones and rates | `brss.catalog.manage` | write | ✅ | ✅ | — | ✅ | 🔑 |
 | Change BRSS settings: tax, fees, peak dates, switches | `brss.settings.manage` | write | ✅ | ✅ | — | ✅ | 🔑 |
 
+### The Cornellian (`corn`)
+
+| Action | Key | Type | Super admin | Tech team | Executive | Business admin | Business staff |
+|---|---|---|:-:|:-:|:-:|:-:|:-:|
+| See Today, the calendar, deadlines and notes *(on by default for new staff)* | `corn.desk.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Add and finish deadlines, and write notes *(on by default for new staff)* | `corn.desk.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See dedications (buyers, their text and photo links) *(on by default for new staff)* | `corn.dedications.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Move dedications along and assign them *(on by default for new staff)* | `corn.dedications.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See Freshman Register ads *(on by default for new staff)* | `corn.ads.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Add ads, move them along and assign them *(on by default for new staff)* | `corn.ads.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See yearbook sections and pages *(on by default for new staff)* | `corn.production.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Add and change yearbook sections and pages *(on by default for new staff)* | `corn.production.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See sales from Shopify | `corn.sales.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Update data from the sheet, the form and Shopify | `corn.imports.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+
 ## Rules that are not a single cell
 
 These are enforced in code and each has a test (file in brackets).

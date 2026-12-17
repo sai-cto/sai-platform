@@ -12,6 +12,8 @@ export const SEED = {
   hhmcAdmin: 'hhmc.admin@sai.example',
   sareAdmin: 'sare.admin@sai.example',
   sareStaff: 'sare.staff@sai.example',
+  cornAdmin: 'corn.admin@sai.example',
+  cornStaff: 'corn.staff@sai.example',
   multi: 'multi@sai.example',
 } as const;
 

@@ -14,9 +14,9 @@ test.describe('each role sees exactly its own navigation', () => {
       await loginAs(page, email);
       for (const label of PLATFORM_LINKS) await expect(page.getByTestId('nav-platform').first().getByRole('link', { name: label })).toBeVisible();
       await expect(sidebar(page).getByRole('link', { name: 'Executive view' })).toBeVisible();
-      // The Cornellian keeps the console tabs (HHMC, BRSS and Real Estate run their admin inside the app).
-      await page.goto('/console/corn');
-      await expect(page).toHaveURL(/\/console\/corn\/live\/app/);
+      // The Freshman Register keeps the console tabs (the businesses with an app of their own run their admin inside it).
+      await page.goto('/console/cfr');
+      await expect(page).toHaveURL(/\/console\/cfr\/live\/app/);
       expect(await tabLabels(page)).toEqual(ALL_TABS);
     }
   });
@@ -25,7 +25,7 @@ test.describe('each role sees exactly its own navigation', () => {
     await loginAs(page, SEED.executive);
     await expect(sidebar(page).getByRole('link', { name: 'Executive view' })).toBeVisible();
     await expect(page.getByTestId('nav-platform')).toHaveCount(0);
-    await page.goto('/console/corn');
+    await page.goto('/console/cfr');
     expect(await tabLabels(page)).toEqual(['Overview', 'Data', 'Activity log']);
     await expect(page.getByRole('group', { name: 'Data mode' })).toHaveCount(0);
     await page.goto('/console/brss/live/data/core.customer');
@@ -47,8 +47,8 @@ test.describe('each role sees exactly its own navigation', () => {
     await expect(page.getByRole('link', { name: 'Export CSV' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Delete permanently' })).toHaveCount(0);
     // Settings are visible but read-only for the admin of a business whose module keeps the console tabs.
-    await loginAs(page, 'corn.admin@sai.example');
-    await page.goto('/console/corn/settings');
+    await loginAs(page, 'cfr.admin@sai.example');
+    await page.goto('/console/cfr/settings');
     await expect(page.getByText('Only the tech team can change them')).toBeVisible();
     await expect(page.getByRole('button', { name: /Turn (on|off)/ })).toHaveCount(0);
   });
@@ -361,11 +361,11 @@ test('keyboard: command palette and business shortcuts', async ({ page }) => {
   await page.keyboard.press('[');
   await expect(page).toHaveURL(/\/console\/hhmc\/live\/app/);
   // "g" shortcuts follow the console tabs, so they are tried on a business that keeps them
-  // (HHMC, BRSS and Real Estate run their admin inside the app, with no tabs).
-  await page.goto('/console/corn/live/app');
+  // (those with an app of their own run their admin inside it, with no tabs).
+  await page.goto('/console/cfr/live/app');
   await page.keyboard.press('g');
   await page.keyboard.press('d');
-  await expect(page).toHaveURL(/\/console\/corn\/live\/data/);
+  await expect(page).toHaveURL(/\/console\/cfr\/live\/data/);
 });
 
 test('works on a phone: the menu opens as a drawer and nothing scrolls sideways', async ({ page }) => {
