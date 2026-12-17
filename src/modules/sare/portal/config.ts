@@ -4,7 +4,10 @@
  *
  *   RESIDENT_PORTAL_ENVIRONMENT  "live" = real residents; anything else = test mode, with fake ones
  *   RESIDENT_PORTAL_URL          the portal's own address, once it has one (src/proxy.ts)
- *   RENT_PAYMENTS_PROVIDER       "stripe" (test keys only) or "simulator" (the default)
+ *   RENT_PAYMENTS_PROVIDER       "stripe" or "simulator" (the default: pretend money, test mode only)
+ *   STRIPE_RENT_SECRET_KEY, STRIPE_RENT_WEBHOOK_SECRET             Stripe's test keys, for test mode
+ *   STRIPE_RENT_LIVE_SECRET_KEY, STRIPE_RENT_LIVE_WEBHOOK_SECRET   its live keys, for real residents
+ *   RENT_PAYMENTS_LIVE           "true" = may charge real money. The owner's decision; off by default
  *   RESIDENT_PORTAL_DEMO         "true" on this machine only: pick a test resident to sign in as
  */
 import { isLocalDatabaseUrl, siteUrl } from '@/core/demo/pilot';
@@ -26,17 +29,32 @@ export function portalUrl(path = ''): string {
   return `${origin}${PORTAL_PATH}${path ? `/${path.replace(/^\//, '')}` : ''}`;
 }
 
-export function rentProviderName(): RentProviderName {
-  return process.env.RENT_PAYMENTS_PROVIDER === 'stripe' ? 'stripe' : 'simulator';
+/** Who takes the payments. For real residents never the pretend one, which would mark real rent as paid. */
+export function rentProviderName(environment: Environment, env: NodeJS.ProcessEnv = process.env): RentProviderName {
+  return environment === 'live' || env.RENT_PAYMENTS_PROVIDER === 'stripe' ? 'stripe' : 'simulator';
 }
 
-/**
- * Can this portal take a payment? Both providers here are test ones (pretend money), so they work on
- * test data only. On live data a pretend payment would mark real rent as paid: refused, whatever the
- * settings say, until the owner approves a live payment account and this rule is changed on purpose.
- */
-export function paymentsOpen(environment: Environment, settings: Pick<SareSettings, 'onlinePayments'>): boolean {
-  return settings.onlinePayments && environment === 'sandbox';
+export const LIVE_KEY = /^(sk|rk)_live_/;
+
+/** Everything real payments need, each on its own line for the managers' Payouts page. */
+export function livePaymentSteps(env: NodeJS.ProcessEnv = process.env): { label: string; done: boolean }[] {
+  return [
+    { label: 'Stripe is the payment service', done: env.RENT_PAYMENTS_PROVIDER === 'stripe' },
+    { label: 'Stripe’s live key is saved', done: LIVE_KEY.test(env.STRIPE_RENT_LIVE_SECRET_KEY ?? '') },
+    { label: 'Stripe can report back (live webhook)', done: Boolean(env.STRIPE_RENT_LIVE_WEBHOOK_SECRET) },
+    { label: 'The resident portal is open to real residents', done: portalEnvironment(env) === 'live' },
+    { label: 'Real payments are switched on, with the owner’s approval', done: env.RENT_PAYMENTS_LIVE === 'true' },
+  ];
+}
+
+/** May real money be charged? Only with every step done. Taking any one away stops it at once. */
+export function livePaymentsOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return livePaymentSteps(env).every((step) => step.done);
+}
+
+/** Can this portal take a payment? Test data always may, with pretend or test money; real residents only once livePaymentsOn. */
+export function paymentsOpen(environment: Environment, settings: Pick<SareSettings, 'onlinePayments'>, env: NodeJS.ProcessEnv = process.env): boolean {
+  return settings.onlinePayments && (environment === 'sandbox' || livePaymentsOn(env));
 }
 
 export function feeRules(settings: SareSettings): FeeRules {

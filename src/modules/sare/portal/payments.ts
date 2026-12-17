@@ -106,7 +106,7 @@ export class DoublePaymentError extends ValidationError {}
 export async function ownMethod(s: Scope, accountId: string, methodId: string): Promise<PaymentMethod> {
   const [method] = isUuid(methodId) ? await s.db.select().from(sarePaymentMethods).where(and(s.where(sarePaymentMethods), eq(sarePaymentMethods.id, methodId), eq(sarePaymentMethods.accountId, accountId))) : [];
   if (!method) throw new ValidationError('Choose how to pay.');
-  if (method.provider !== rentProviderName()) throw new ValidationError('That account was saved with an earlier payment service. Please add it again.');
+  if (method.provider !== rentProviderName(s.ctx.environment)) throw new ValidationError('That account was saved with an earlier payment service. Please add it again.');
   return method;
 }
 
@@ -130,7 +130,7 @@ export async function submit(ctx: BusinessContext, paymentId: string, options: {
   });
   const { payment, method } = found;
   if (payment.status !== 'created') return { paymentId, redirectUrl: null };
-  const provider = rentProvider(payment.provider);
+  const provider = rentProvider(payment.provider, ctx.environment);
   let outcome: ChargeOutcome;
   try {
     // The processor forgets a key after a day or so. Before sending again, look whether the first
@@ -283,7 +283,7 @@ export async function moneyFor(r: Resident, lease: ResidentLease) {
   const data = await withScope(r.ctx, P.moneyRead, async (s) => {
     const [balance, methods, autopays, pending, ran] = await Promise.all([
       loadBalance(s, lease, settings),
-      s.db.select().from(sarePaymentMethods).where(and(s.where(sarePaymentMethods), eq(sarePaymentMethods.accountId, r.account.id), eq(sarePaymentMethods.provider, rentProviderName()))).orderBy(desc(sarePaymentMethods.isDefault), desc(sarePaymentMethods.createdAt)),
+      s.db.select().from(sarePaymentMethods).where(and(s.where(sarePaymentMethods), eq(sarePaymentMethods.accountId, r.account.id), eq(sarePaymentMethods.provider, rentProviderName(s.ctx.environment)))).orderBy(desc(sarePaymentMethods.isDefault), desc(sarePaymentMethods.createdAt)),
       s.db.select().from(sareAutopays).where(and(s.where(sareAutopays), eq(sareAutopays.leaseId, lease.id))),
       s.db.select().from(sareRentPayments).where(and(s.where(sareRentPayments), eq(sareRentPayments.leaseId, lease.id), eq(sareRentPayments.accountId, r.account.id), inArray(sareRentPayments.status, ['created', 'processing']))).orderBy(desc(sareRentPayments.submittedAt)),
       s.db.select({ key: sareRentPayments.idempotencyKey }).from(sareRentPayments).where(and(s.where(sareRentPayments), eq(sareRentPayments.leaseId, lease.id), eq(sareRentPayments.accountId, r.account.id), eq(sareRentPayments.source, 'autopay'))),
@@ -330,7 +330,7 @@ const CONFIRM_MINUTES = 60;
 export async function refreshPayment(ctx: BusinessContext, paymentId: string, options: { giveUp?: boolean; now?: Date } = {}): Promise<void> {
   const payment = await withScope(ctx, P.moneyRead, (s) => paymentById(s, paymentId));
   if (!payment.providerRef || (payment.status !== 'created' && payment.status !== 'processing')) return;
-  const provider = rentProvider(payment.provider);
+  const provider = rentProvider(payment.provider, ctx.environment);
   try {
     let outcome = await provider.check(payment.providerRef);
     const waited = (options.now ?? new Date()).getTime() - payment.submittedAt.getTime();

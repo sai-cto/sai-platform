@@ -14,6 +14,8 @@ import {
   sareMessages,
   sarePaymentAllocations,
   sarePaymentMethods,
+  sarePayoutItems,
+  sarePayouts,
   sarePortalAccounts,
   sarePortalCodes,
   sarePortalSessions,
@@ -125,6 +127,34 @@ export const paymentAllocationEntity: EntityDef<typeof sarePaymentAllocations> =
   searchColumns: [],
 };
 
+export const payoutEntity: EntityDef<typeof sarePayouts> = {
+  key: 'sare.payout',
+  label: 'payout',
+  labelPlural: 'Payouts to the bank',
+  table: sarePayouts,
+  ...money,
+  ownPage: 'portal',
+  // Stripe's record of money that reached the bank stays on the books.
+  archiveGuard: async (_s, row) => (row.status === 'failed' || row.status === 'canceled' ? null : 'Only a payout that failed can be archived.'),
+  immutableFields: ['provider', 'payoutRef'],
+  titleOf: (row) => `Payout of ${(Number(row.amountCents) / 100).toFixed(2)}`,
+  listColumns: [{ key: 'sentAt', label: 'Sent', format: 'datetime' }, { key: 'amountCents', label: 'Amount', format: 'money' }, { key: 'status', label: 'Status' }],
+  searchColumns: ['payoutRef'],
+};
+
+export const payoutItemEntity: EntityDef<typeof sarePayoutItems> = {
+  key: 'sare.payout_item',
+  label: 'payout line',
+  labelPlural: 'Payout lines',
+  table: sarePayoutItems,
+  ...money,
+  ownPage: 'portal',
+  immutableFields: ['payoutId', 'itemRef', 'grossCents', 'feeCents', 'netCents'],
+  titleOf: (row) => `${text(row.kind, 'Line')} of ${(Number(row.netCents) / 100).toFixed(2)}`,
+  listColumns: [{ key: 'kind', label: 'Kind' }, { key: 'grossCents', label: 'Amount', format: 'money' }, { key: 'feeCents', label: 'Fee', format: 'money' }],
+  searchColumns: ['itemRef', 'paymentRef'],
+};
+
 export const autopayEntity: EntityDef<typeof sareAutopays> = {
   key: 'sare.autopay',
   label: 'autopay',
@@ -232,6 +262,8 @@ export const PORTAL_ENTITIES = [
   paymentMethodEntity,
   rentPaymentEntity,
   paymentAllocationEntity,
+  payoutEntity,
+  payoutItemEntity,
   autopayEntity,
   providerEventEntity,
   announcementEntity,

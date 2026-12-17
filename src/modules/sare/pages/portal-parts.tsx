@@ -10,12 +10,13 @@ import { portalEnvironment } from '../portal/config';
 import type { Message } from '../portal/messages';
 import type { RentPaymentStatus } from '../portal/schema';
 
-export type PortalTab = 'messages' | 'payments' | 'announcements' | 'documents' | 'access';
+export type PortalTab = 'messages' | 'payments' | 'payouts' | 'announcements' | 'documents' | 'access';
 
 export function PortalTabs({ ctx, basePath, current }: { ctx: BusinessContext; basePath: string; current: PortalTab }) {
   const tabs = [
     { key: 'messages', label: 'Messages', href: `${basePath}/portal`, show: can(ctx, P.portalRead) },
     { key: 'payments', label: 'Online payments', href: `${basePath}/portal/payments`, show: can(ctx, P.moneyRead) },
+    { key: 'payouts', label: 'Payouts', href: `${basePath}/portal/payouts`, show: can(ctx, P.moneyRead) },
     { key: 'announcements', label: 'Announcements', href: `${basePath}/portal/announcements`, show: can(ctx, P.portalRead) },
     { key: 'documents', label: 'Documents', href: `${basePath}/portal/documents`, show: can(ctx, P.portalRead) },
     { key: 'access', label: 'Who can sign in', href: `${basePath}/portal/access`, show: can(ctx, P.portalRead) },

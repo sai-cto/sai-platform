@@ -85,7 +85,7 @@ export async function refundPayment(ctx: BusinessContext, paymentId: string, inp
     const [line] = await s.db.select().from(sareLedgerEntries).where(and(s.where(sareLedgerEntries), eq(sareLedgerEntries.billingKey, `payment:${payment.id}`)));
     if (!line || !payment.providerRef) throw new NotFoundError('That payment is not on the ledger.');
     const charged = cents === most ? cents + payment.feeCents : cents; // the last of it brings the fee back
-    const answer = await rentProvider(payment.provider).refund({ ref: payment.providerRef, cents: charged, key: `refund:${payment.id}:${payment.refundedCents}` });
+    const answer = await rentProvider(payment.provider, ctx.environment).refund({ ref: payment.providerRef, cents: charged, key: `refund:${payment.id}:${payment.refundedCents}` });
     if (!answer.ok) throw new ValidationError(`The refund was refused: ${answer.reason}`);
     await takeBack(s, line, { key: `refund:${payment.id}:${payment.refundedCents}`, day: today(), amountCents: cents, description: `Refund: ${reason}` });
     const refundedCents = payment.refundedCents + cents;

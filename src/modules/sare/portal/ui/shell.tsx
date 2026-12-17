@@ -25,8 +25,8 @@ export async function PortalShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col bg-r-paper font-r-body text-r-ink">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-full focus:bg-r-ink focus:px-4 focus:py-2 focus:text-r-paper">Skip to the page</a>
-      {paymentsOpen(resident.ctx.environment, portal!.settings) ? (
-        <p className="bg-r-wash px-4 py-1.5 text-center text-xs text-r-ink-2 print:hidden">Test mode: {rentProviderName() === 'stripe' ? 'Stripe test accounts' : 'pretend bank accounts'}, no real money moves</p>
+      {resident.ctx.environment === 'sandbox' && paymentsOpen('sandbox', portal!.settings) ? (
+        <p className="bg-r-wash px-4 py-1.5 text-center text-xs text-r-ink-2 print:hidden">Test mode: {rentProviderName('sandbox') === 'stripe' ? 'Stripe test accounts' : 'pretend bank accounts'}, no real money moves</p>
       ) : null}
       <header className="sticky top-0 z-30 border-b border-r-line bg-r-paper print:hidden">
         <div className="mx-auto flex h-16 max-w-[1120px] items-center gap-6 px-5 sm:px-8">

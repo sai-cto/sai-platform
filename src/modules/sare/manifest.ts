@@ -17,6 +17,7 @@ import { BillingPage } from './pages/billing';
 import { DelinquencyPage, RentRollPage } from './pages/money';
 import { PortalConversationPage, PortalMessagesPage } from './pages/portal-messages';
 import { PortalPaymentPage, PortalPaymentsPage } from './pages/portal-payments';
+import { PayoutPage, PayoutsPage } from './pages/portal-payouts';
 import { PortalAccessPage, PortalAnnouncementsPage, PortalDocumentsPage } from './pages/portal-publishing';
 import { PropertiesPage, UnitPage } from './pages/properties';
 import { SettingsPage } from './pages/settings';
@@ -26,6 +27,7 @@ import { runAutopays } from './portal/autopay';
 import { orderPhoto, REPAIR_PHOTO } from './portal/maintenance';
 import { sendRentRemindersInScope } from './portal/reminders';
 import { catchUpPayments } from './portal/payments';
+import { payoutsConnected, syncPayouts } from './portal/payouts';
 import { sareLedgerEntries } from './schema';
 import { seedDemoData } from './seed';
 import { runMonthlyBillingInScope } from './services/billing';
@@ -85,6 +87,8 @@ export const sareModule = defineModule({
         { path: 'portal/messages/:id', title: 'Conversation', permission: P.portalRead, component: PortalConversationPage },
         { path: 'portal/payments', title: 'Online payments', permission: P.moneyRead, component: PortalPaymentsPage },
         { path: 'portal/payments/:id', title: 'Online payment', permission: P.moneyRead, component: PortalPaymentPage },
+        { path: 'portal/payouts', title: 'Payouts', permission: P.moneyRead, component: PayoutsPage },
+        { path: 'portal/payouts/:id', title: 'Payout', permission: P.moneyRead, component: PayoutPage },
         { path: 'portal/announcements', title: 'Announcements', permission: P.portalRead, component: PortalAnnouncementsPage },
         { path: 'portal/documents', title: 'Shared documents', permission: P.portalRead, component: PortalDocumentsPage },
         { path: 'portal/access', title: 'Who can sign in', permission: P.portalRead, component: PortalAccessPage },
@@ -142,6 +146,14 @@ export const sareModule = defineModule({
     { key: 'sare.monthly-billing', run: (s, now) => runMonthlyBillingInScope(s, now) },
     { key: 'sare.autopay', run: async (s, now) => { afterCommit(s, async () => void (await runAutopays(s.ctx, now))); return 'starting autopay'; } },
     { key: 'sare.payments-catch-up', run: async (s, now) => { afterCommit(s, async () => void (await catchUpPayments(s.ctx, now))); return 'checking open payments'; } },
+    {
+      key: 'sare.payouts',
+      run: async (s, now) => {
+        if (!payoutsConnected(s.ctx.environment)) return 'Stripe is not connected';
+        afterCommit(s, async () => void (await syncPayouts(s.ctx, now)));
+        return 'reading payouts';
+      },
+    },
     { key: 'sare.rent-reminders', run: (s, now) => sendRentRemindersInScope(s, now) },
   ],
   accountPortal: { permissions: RESIDENT_PORTAL_PERMISSIONS, load: async () => (await import('./portal/app')).residentPortal },

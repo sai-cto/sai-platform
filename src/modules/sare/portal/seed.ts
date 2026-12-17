@@ -14,7 +14,7 @@ import type { sareLedgerEntries, sareUnits } from '../schema';
 import type { Person } from './access';
 import {
   announcementEntity, autopayEntity, conversationEntity, documentEntity, emergencyContactEntity, messageEntity, paymentAllocationEntity, paymentMethodEntity, portalAccountEntity, portalCodeEntity, portalSessionEntity,
-  providerEventEntity, renewalOfferEntity, rentPaymentEntity, residentNoticeEntity,
+  payoutEntity, payoutItemEntity, providerEventEntity, renewalOfferEntity, rentPaymentEntity, residentNoticeEntity,
 } from './entities';
 
 type Seeded = { people: Person[]; leases: Lease[]; units: (typeof sareUnits.$inferSelect)[]; ledger: (typeof sareLedgerEntries.$inferSelect)[]; propertyId: string };
@@ -53,6 +53,8 @@ export async function seedPortalData(s: Scope, d: Seeded): Promise<void> {
   await seedRecords(s, rentPaymentEntity, [0, 1].map((i) => ({ ...payer(i), number: `R-00000${i + 1}`, methodKind: 'bank' as const, methodLabel: 'Example Savings Bank ••1111', amountCents: 50000, status: 'failed' as const, failureReason: 'Not enough money in the account', provider: 'simulator' as const, providerRef: `sim_pay_seed-${i}`, idempotencyKey: `seed-${i}`, submittedAt: at(35) })));
   await seedRecords(s, autopayEntity, [0, 1].map((i) => ({ ...payer(i), dayOfMonth: 1, status: 'paused' as const, pausedReason: 'Not enough money in the account', authorizedAt: at(40) })));
   await seedRecords(s, providerEventEntity, [0, 1].map((i) => ({ eventId: `sim_evt_seed-${i}`, type: 'simulator.returned', result: 'failed', processedAt: at(33) })));
+  const payouts = await seedRecords(s, payoutEntity, [0, 1].map((i) => ({ provider: 'simulator' as const, payoutRef: `sim_po_seed-${i}`, amountCents: 49600, status: 'failed' as const, sentAt: at(35 + i), arrivesOn: at(34 + i).toISOString().slice(0, 10), failureReason: 'Sample: the bank account was closed' })));
+  await seedRecords(s, payoutItemEntity, payouts.map((p, i) => ({ payoutId: p.id, itemRef: `sim_txn_seed-${i}`, kind: 'other' as const, grossCents: 50000, feeCents: 400, netCents: 49600, description: 'Sample line' })));
   const paid = d.ledger.filter((e) => e.kind === 'payment').slice(0, 2);
   await seedRecords(s, paymentAllocationEntity, paid.map((p) => {
     const charge = d.ledger.find((e) => e.kind === 'charge' && e.leaseId === p.leaseId && e.day === p.day)!;

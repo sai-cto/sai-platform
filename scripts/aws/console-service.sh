@@ -45,15 +45,22 @@ MAPS_SERVER=$(secret_arn google-maps-server-key); MAPS_BROWSER=$(secret_arn goog
 HHMC_MAIL_SECRET=$(secret_arn hhmc-mail-client-secret)
 # The Cornellian's read-only Shopify connection (docs/cornellian.md): on once its secrets exist.
 SHOPIFY_ID=$(secret_arn cornellian-shopify-client-id); SHOPIFY_SECRET=$(secret_arn cornellian-shopify-client-secret); SHOPIFY_TOKEN=$(secret_arn cornellian-shopify-admin-token)
+# Rent payments through Stripe (docs/real-estate/TENANT_PORTAL.md): test mode uses Stripe once its two
+# TEST secrets exist. Real money only with RENT_PAYMENTS_LIVE=true in .env.aws AND the two live
+# secrets (CTO approval), and only once the portal itself is live.
+RENT_SK=$(secret_arn rent-stripe-secret-key); RENT_WH=$(secret_arn rent-stripe-webhook-secret)
+RENT_LV_SK=$(secret_arn rent-stripe-live-secret-key); RENT_LV_WH=$(secret_arn rent-stripe-live-webhook-secret)
 ANET_SB_LOGIN=$(secret_arn authorizenet-sandbox-api-login-id); ANET_SB_KEY=$(secret_arn authorizenet-sandbox-transaction-key); ANET_SB_SIG=$(secret_arn authorizenet-sandbox-signature-key)
 ANET_LV_LOGIN=$(secret_arn authorizenet-live-api-login-id); ANET_LV_KEY=$(secret_arn authorizenet-live-transaction-key); ANET_LV_SIG=$(secret_arn authorizenet-live-signature-key)
 
-CONTAINER=$(RESIDENT_PORTAL_URL="$RESIDENT_PORTAL_URL" SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
+CONTAINER=$(RENT_SK="$RENT_SK" RENT_WH="$RENT_WH" RENT_LV_SK="$RENT_LV_SK" RENT_LV_WH="$RENT_LV_WH" RENT_PAYMENTS_LIVE="${RENT_PAYMENTS_LIVE:-}" RESIDENT_PORTAL_URL="$RESIDENT_PORTAL_URL" SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
   DB_SECRET="$(out DatabaseOwnerSecretArn)" LINK_SECRET="$(out LinkSigningSecretArn)" CRON_SECRET_ARN="$(out CronSecretArn)" \
   MS_SECRET="$(out MicrosoftClientSecretArn)" LOG_GROUP="$(out LogGroupName)" node -e '
 const e = process.env;
 const anet = Boolean(e.ANET_SB_LOGIN && e.ANET_SB_KEY && e.ANET_SB_SIG);
 const anetLive = anet && e.AUTHORIZENET_LIVE === "true" && Boolean(e.ANET_LV_LOGIN && e.ANET_LV_KEY && e.ANET_LV_SIG);
+const rent = Boolean(e.RENT_SK && e.RENT_WH);
+const rentLiveKeys = Boolean(e.RENT_LV_SK && e.RENT_LV_WH);
 const hhmcMail = Boolean(e.HHMC_MAIL_SECRET && e.HHMC_MAIL_CLIENT_ID);
 const env = {
   NODE_ENV: "production", AWS_REGION: e.AWS_REGION,
@@ -75,6 +82,8 @@ const env = {
   // Test mode until RESIDENT_PORTAL_ENVIRONMENT=live is put in .env.aws (CTO approval).
   ...(e.RESIDENT_PORTAL_URL ? { RESIDENT_PORTAL_URL: e.RESIDENT_PORTAL_URL } : {}),
   ...(e.RESIDENT_PORTAL_ENVIRONMENT ? { RESIDENT_PORTAL_ENVIRONMENT: e.RESIDENT_PORTAL_ENVIRONMENT } : {}),
+  ...(rent || rentLiveKeys ? { RENT_PAYMENTS_PROVIDER: "stripe" } : {}),
+  ...(rentLiveKeys && e.RENT_PAYMENTS_LIVE === "true" ? { RENT_PAYMENTS_LIVE: "true" } : {}),
   ...(anet ? { PAYMENT_PROVIDER: "authorizenet" } : {}),
   ...(anetLive ? { AUTHORIZENET_LIVE_ENABLED: "true" } : {}),
   ...(hhmcMail ? { HHMC_MAIL_PROVIDER: "graph", HHMC_MAIL_CLIENT_ID: e.HHMC_MAIL_CLIENT_ID, HHMC_MAIL_FROM: e.HHMC_MAIL_FROM || "hiredhands@studentagencies.com", HHMC_TEST_EMAIL_TO: e.HHMC_TEST_EMAIL_TO } : {}),
@@ -89,6 +98,8 @@ const secrets = [
   ...(hhmcMail ? [["HHMC_MAIL_CLIENT_SECRET", e.HHMC_MAIL_SECRET]] : []),
   ...(e.SHOPIFY_ID && e.SHOPIFY_SECRET ? [["CORNELLIAN_SHOPIFY_CLIENT_ID", e.SHOPIFY_ID], ["CORNELLIAN_SHOPIFY_CLIENT_SECRET", e.SHOPIFY_SECRET]] : []),
   ...(e.SHOPIFY_TOKEN ? [["CORNELLIAN_SHOPIFY_ADMIN_TOKEN", e.SHOPIFY_TOKEN]] : []),
+  ...(rent ? [["STRIPE_RENT_SECRET_KEY", e.RENT_SK], ["STRIPE_RENT_WEBHOOK_SECRET", e.RENT_WH]] : []),
+  ...(rentLiveKeys ? [["STRIPE_RENT_LIVE_SECRET_KEY", e.RENT_LV_SK], ["STRIPE_RENT_LIVE_WEBHOOK_SECRET", e.RENT_LV_WH]] : []),
   ...(anet ? [["AUTHORIZENET_SANDBOX_API_LOGIN_ID", e.ANET_SB_LOGIN], ["AUTHORIZENET_SANDBOX_TRANSACTION_KEY", e.ANET_SB_KEY], ["AUTHORIZENET_SANDBOX_SIGNATURE_KEY", e.ANET_SB_SIG]] : []),
   ...(anetLive ? [["AUTHORIZENET_LIVE_API_LOGIN_ID", e.ANET_LV_LOGIN], ["AUTHORIZENET_LIVE_TRANSACTION_KEY", e.ANET_LV_KEY], ["AUTHORIZENET_LIVE_SIGNATURE_KEY", e.ANET_LV_SIG]] : []),
 ];
