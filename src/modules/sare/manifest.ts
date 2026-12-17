@@ -43,7 +43,7 @@ export const sareModule = defineModule({
   description: "Leasing and management of SAI's owned and affiliated properties: apartments, commercial spaces, eHub. Replaces AppFolio.",
   plannedScope: [
     'Requirements to confirm with the Real Estate managers (docs/real-estate/QUESTIONS_FOR_MANAGERS.md)',
-    'Live rent payments through Stripe (the resident portal takes test payments now)',
+    'Switching on live rent payments and email to residents (built, waiting for the accounts and approval)',
     'Texts to residents; e-signing leases',
   ],
   permissions,
