@@ -75,8 +75,8 @@ export function checkDemoPassword(email: string, password: string): DemoAccount 
 export const ACCESS_COOKIE = 'sai_demo_access';
 
 /** Is the site-wide access password switched on? (Only in demo mode, and only with a password.) */
-export function accessGateEnabled(): boolean {
-  return isDemoMode() && (process.env.DEMO_ACCESS_PASSWORD ?? '').length > 0;
+export function accessGateEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.DEMO_MODE === 'true' && (env.DEMO_ACCESS_PASSWORD ?? '').length > 0;
 }
 
 /** The value of the access cookie for the configured password (changes if the password changes). */

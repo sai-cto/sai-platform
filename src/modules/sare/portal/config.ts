@@ -5,8 +5,10 @@
  *   RESIDENT_PORTAL_ENVIRONMENT  "sandbox" = fake data (local demo); anything else = live
  *   RESIDENT_PORTAL_URL          the portal's own address, once it has one (src/proxy.ts)
  *   RENT_PAYMENTS_PROVIDER       "stripe" (test keys only) or "simulator" (the default)
- *   RESIDENT_PORTAL_DEMO         "true" on this machine only: pick a test resident to sign in as
+ *   RESIDENT_PORTAL_DEMO         "true" = pick a test resident to sign in as: on this machine, or on the
+ *                                hosted demo behind its access password (src/core/demo/demo.ts)
  */
+import { accessGateEnabled } from '@/core/demo/demo';
 import { isLocalDatabaseUrl, siteUrl } from '@/core/demo/pilot';
 import type { Environment } from '@/core/tenancy/context';
 import type { SareSettings } from '../settings';
@@ -42,7 +44,11 @@ export function feeRules(settings: SareSettings): FeeRules {
   return { cardFeePercent: settings.cardFeePercent, cardFeeFixedCents: Math.round(settings.cardFeeFixedDollars * 100), bankFeeCents: Math.round(settings.bankFeeDollars * 100) };
 }
 
-/** Signing in as a test resident with one click: fake data, on this machine, in development. */
+/**
+ * Signing in as a test resident with one click. Only where everything is made up and no stranger can
+ * come: in development on this machine, or on the hosted demo, which asks for its password first.
+ */
 export function demoSignInOn(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.RESIDENT_PORTAL_DEMO === 'true' && env.NODE_ENV !== 'production' && env.RESIDENT_PORTAL_ENVIRONMENT === 'sandbox' && isLocalDatabaseUrl(env.DATABASE_URL);
+  if (env.RESIDENT_PORTAL_DEMO !== 'true' || env.RESIDENT_PORTAL_ENVIRONMENT !== 'sandbox') return false;
+  return accessGateEnabled(env) || (env.NODE_ENV !== 'production' && isLocalDatabaseUrl(env.DATABASE_URL));
 }

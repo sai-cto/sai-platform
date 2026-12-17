@@ -1,0 +1,60 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  The resident portal's demo (docs/real-estate/TENANT_PORTAL.md): what its one container needs.
+  Apart from the console's stack on purpose: no access to the real database, files or secrets.
+  Created and removed by scripts/aws/portal-demo.sh.
+
+Parameters:
+  VpcId: { Type: 'AWS::EC2::VPC::Id' }
+
+Resources:
+  Images:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: sai-portal-demo
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"keep 3 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":3},"action":{"type":"expire"}}]}'
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /sai/portal-demo
+      RetentionInDays: 14
+
+  AccessPassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: sai/portal-demo/access-password
+      Description: Opens the resident portal demo, and signs in as its made-up manager.
+      GenerateSecretString: { PasswordLength: 16, ExcludePunctuation: true, ExcludeUppercase: true, ExcludeCharacters: 'l1o0i' }
+
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Resident portal demo (load balancer traffic in, everything out)
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 3000, ToPort: 3000, CidrIp: 172.31.0.0/16, Description: Load balancer inside the VPC }
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: sai-portal-demo-execution
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy]
+      Policies:
+        - PolicyName: read-access-password
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement: [{ Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: !Ref AccessPassword }]
+
+Outputs:
+  ImagesUri: { Value: !GetAtt Images.RepositoryUri }
+  LogGroupName: { Value: !Ref LogGroup }
+  AccessPasswordArn: { Value: !Ref AccessPassword }
+  SecurityGroupId: { Value: !GetAtt SecurityGroup.GroupId }
+  ExecutionRoleArn: { Value: !GetAtt ExecutionRole.Arn }

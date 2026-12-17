@@ -40,7 +40,7 @@ export async function SignInPage() {
         {portal && demoSignInOn() ? (
           <section className="mt-12">
             <h2 className="mb-1 font-r-head text-[17px] font-semibold">Test residents</h2>
-            <p className="mb-4 text-sm text-r-ink-2">Made-up people, on this computer only.</p>
+            <p className="mb-4 text-sm text-r-ink-2">Made-up people. Try anything: no real money moves.</p>
             <DemoPeople people={DEMO_PEOPLE} />
           </section>
         ) : null}
