@@ -1,9 +1,11 @@
 /** LEASES and RESIDENTS: the lists, one lease (people, ledger, deposit), and one person. */
+import Link from 'next/link';
 import type { PortalPageProps } from '@/core/modules/contract';
 import { withScope } from '@/core/db/scope';
 import { can } from '@/core/rbac/permissions';
 import { ActionForm } from '@/ui/action-form';
 import { Badge } from '@/ui/badge';
+import { buttonClass } from '@/ui/button';
 import { ConfirmButton } from '@/ui/confirm-button';
 import { formatMoney, formatNumber, formatPhone } from '@/ui/format';
 import { Card, EmptyState, Field, PageHeader, Table, Td, Th, inputClass } from '@/ui/layout';
@@ -20,7 +22,10 @@ import { emergencyContacts } from '../portal/office-people';
 import { offersOn } from '../portal/renewals';
 import { ContactCard, ReceivedPaymentCard, RenewalCard, RentSharesCard, ReversePaymentButton } from './portal-cards';
 import { LeaseBillingCard, VoidLineButton } from './lease-billing';
+import { AddPersonCard, LeaseToolsCard, PartyButtons, canChangePeople, canManageLeases } from './lease-tools';
 import { PartiesTable } from './properties';
+import { LeaseSwitchCard } from './switchover';
+import { runHere } from '../switchover';
 
 const FILTER_LABELS: Record<(typeof LEASE_FILTERS)[number], string> = { active: 'Living here now', notice: 'Moving out', future: 'Future', ending: 'Ending in 90 days', past: 'Past', all: 'All' };
 
@@ -33,7 +38,7 @@ export async function LeasesPage({ ctx, basePath, searchParams }: PortalPageProp
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Leases" description="One lease per unit per stay: the residents on it, their co-signers, the dates and the rent." />
+      <PageHeader title="Leases" description="One lease per unit per stay: the residents on it, their co-signers, the dates and the rent." actions={canManageLeases(ctx) ? <Link href={`${here}/new`} className={buttonClass()}>New lease</Link> : undefined} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Chips current={status} items={LEASE_FILTERS.map((key) => ({ key, label: FILTER_LABELS[key], href: hrefWith(here, searchParams, { status: key, page: undefined }) }))} />
         <form action={here} className="flex items-end gap-2">
@@ -103,6 +108,7 @@ export async function LeasePage({ ctx, basePath, params }: PortalPageProps) {
   }));
   const { lease, unit, property, parties, deductions } = detail;
   const residents = parties.filter((p) => p.role === 'resident');
+  const here = runHere(lease);
   const deducted = deductions.reduce((sum, d) => sum + d.amountCents, 0);
 
   return (
@@ -129,9 +135,13 @@ export async function LeasePage({ ctx, basePath, params }: PortalPageProps) {
         </Facts>
       </Card>
 
-      <Card title="Residents and co-signers" description="Rent is held on one resident in AppFolio. Roommates' shares are not recorded there." flush>
-        <PartiesTable parties={parties} basePath={basePath} />
+      {seesMoney ? <LeaseSwitchCard ctx={ctx} lease={lease} /> : null}
+      <LeaseToolsCard ctx={ctx} basePath={basePath} lease={lease} />
+
+      <Card title="Residents and co-signers" description={here ? 'One resident holds the rent. With shares set below, each roommate is charged their own part.' : "Rent is held on one resident in AppFolio. Roommates' shares are not recorded there."} flush>
+        <PartiesTable parties={parties} basePath={basePath} actions={canChangePeople(ctx, lease) ? (party) => <PartyButtons ctx={ctx} lease={lease} party={party} /> : undefined} />
       </Card>
+      <AddPersonCard ctx={ctx} lease={lease} parties={parties} />
 
       {seesMoney ? <RentSharesCard ctx={ctx} lease={lease} residents={parties.filter((p) => p.role === 'resident').map((p) => ({ id: p.personId, name: fullName(p.person), shareCents: p.rentShareCents }))} /> : null}
 
@@ -170,9 +180,9 @@ export async function LeasePage({ ctx, basePath, params }: PortalPageProps) {
 
       {can(ctx, P.leasingRead) && seesMoney ? <RenewalCard ctx={ctx} lease={lease} offer={offer} /> : null}
 
-      {seesMoney ? <ReceivedPaymentCard ctx={ctx} leaseId={lease.id} payers={parties.filter((p) => p.role !== 'occupant').map((p) => ({ id: p.personId, name: fullName(p.person) }))} /> : null}
+      {seesMoney && here ? <ReceivedPaymentCard ctx={ctx} leaseId={lease.id} payers={parties.filter((p) => p.role !== 'occupant').map((p) => ({ id: p.personId, name: fullName(p.person) }))} /> : null}
 
-      {seesMoney ? <LeaseBillingCard ctx={ctx} leaseId={lease.id} recurring={recurring} canBill={canBill} /> : null}
+      {seesMoney ? <LeaseBillingCard ctx={ctx} leaseId={lease.id} here={here} recurring={recurring} canBill={canBill} /> : null}
 
       {seesMoney && ledger ? (
         <Card title="Ledger" description={`Charged ${formatMoney(ledger.chargedCents)} · received ${formatMoney(ledger.paidCents)} · ${formatNumber(ledger.lines.length)} entries. AppFolio's lines are imported; a line posted here can be voided.`} flush>

@@ -10,6 +10,7 @@ import { formatMoney, formatNumber } from '@/ui/format';
 import { ENTITIES, leaseEntity } from './entities';
 import { DashboardPage } from './pages/dashboard';
 import { LeasePage, LeasesPage, PeoplePage, PersonPage } from './pages/leases';
+import { NewLeasePage, RenewLeasePage } from './pages/lease-tools';
 import { ApplicationsPage, LeasingPage, ShowingsPage } from './pages/leasing';
 import { NewWorkOrderPage, VendorsPage, WorkOrderPage, WorkOrdersPage } from './pages/maintenance';
 import { BillingPage } from './pages/billing';
@@ -28,6 +29,7 @@ import { catchUpPayments } from './portal/payments';
 import { sareLedgerEntries } from './schema';
 import { seedDemoData } from './seed';
 import { runMonthlyBillingInScope } from './services/billing';
+import { rollLeasesInScope } from './services/lease-rollover';
 import { dashboardSummary } from './services/dashboard';
 import { settingsDefaults, settingsFields, settingsSchema } from './settings';
 
@@ -69,6 +71,8 @@ export const sareModule = defineModule({
         { path: 'people', title: 'Residents', permission: P.propertiesRead, component: PeoplePage },
         { path: 'people/:id', title: 'Resident', permission: P.propertiesRead, component: PersonPage },
         { path: 'leases', title: 'Leases', permission: P.propertiesRead, component: LeasesPage },
+        { path: 'leases/new', title: 'New lease', permission: P.recordsWrite, component: NewLeasePage },
+        { path: 'leases/:id/renew', title: 'Renew a lease', permission: P.recordsWrite, component: RenewLeasePage },
         { path: 'leases/:id', title: 'Lease', permission: P.propertiesRead, component: LeasePage },
         { path: 'rent-roll', title: 'Rent roll', permission: P.moneyRead, component: RentRollPage },
         { path: 'delinquency', title: 'Delinquency', permission: P.moneyRead, component: DelinquencyPage },
@@ -132,7 +136,9 @@ export const sareModule = defineModule({
   // switched it on in Business settings (both off by default: AppFolio still bills).
   // After it: autopay (which pays what was just billed), payments that lost their answer, and rent
   // reminders. All three do nothing while the resident portal is switched off.
+  // First of all, leases that start or end today, so the billing sees them as they are.
   scheduledTasks: [
+    { key: 'sare.leases', run: (s, now) => rollLeasesInScope(s, now) },
     { key: 'sare.monthly-billing', run: (s, now) => runMonthlyBillingInScope(s, now) },
     { key: 'sare.autopay', run: async (s, now) => { afterCommit(s, async () => void (await runAutopays(s.ctx, now))); return 'starting autopay'; } },
     { key: 'sare.payments-catch-up', run: async (s, now) => { afterCommit(s, async () => void (await catchUpPayments(s.ctx, now))); return 'checking open payments'; } },

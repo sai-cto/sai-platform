@@ -1,8 +1,11 @@
 /** PROPERTIES: every unit with who lives there now and where it stands for next year; and one unit. */
+import Link from 'next/link';
+import type { ReactNode } from 'react';
 import type { PortalPageProps } from '@/core/modules/contract';
 import { withScope } from '@/core/db/scope';
 import { can } from '@/core/rbac/permissions';
 import { Badge } from '@/ui/badge';
+import { buttonClass } from '@/ui/button';
 import { formatMoney, formatNumber, formatPhone } from '@/ui/format';
 import { Card, EmptyState, PageHeader, Table, Td, Th } from '@/ui/layout';
 import { RowLink } from '@/ui/row-link';
@@ -11,6 +14,7 @@ import { leaseYearLabel, percent } from '../rules';
 import { occupancyOf } from '../services/dashboard';
 import { getUnitDetail, type Party } from '../services/leases';
 import { fullName, loadPortfolio, type Lease, type UnitState } from '../services/portfolio';
+import { canManageLeases } from './lease-tools';
 import { Chips, Fact, Facts, LeaseStatusBadge, PageLink, PriorityBadge, ROLE_LABELS, Section, NumberCard, WorkOrderStatusBadge, bedBath, formatDay, hrefWith, yearText } from './parts';
 
 /** Where a unit stands for next lease year, in one badge. */
@@ -89,7 +93,7 @@ export async function PropertiesPage({ ctx, basePath, searchParams }: PortalPage
   );
 }
 
-function PartiesTable({ parties, basePath }: { parties: Party[]; basePath: string }) {
+function PartiesTable({ parties, basePath, actions }: { parties: Party[]; basePath: string; actions?: (party: Party) => ReactNode }) {
   if (parties.length === 0) return <EmptyState title="Nobody is on this lease" />;
   const nameOf = new Map(parties.map((p) => [p.personId, fullName(p.person)]));
   return (
@@ -100,6 +104,7 @@ function PartiesTable({ parties, basePath }: { parties: Party[]; basePath: strin
           <Th>Role</Th>
           <Th>Email</Th>
           <Th>Phone</Th>
+          {actions ? <Th><span className="sr-only">Change</span></Th> : null}
         </tr>
       </thead>
       <tbody>
@@ -109,6 +114,7 @@ function PartiesTable({ parties, basePath }: { parties: Party[]; basePath: strin
             <Td>{ROLE_LABELS[party.role]}{party.cosignsForId && nameOf.get(party.cosignsForId) ? <span className="text-zinc-500"> for {nameOf.get(party.cosignsForId)}</span> : null}</Td>
             <Td>{party.person.email ?? '—'}</Td>
             <Td className="whitespace-nowrap">{formatPhone(party.person.phone) || '—'}</Td>
+            {actions ? <Td className="text-right">{actions(party)}</Td> : null}
           </RowLink>
         ))}
       </tbody>
@@ -145,7 +151,7 @@ export async function UnitPage({ ctx, basePath, params }: PortalPageProps) {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={unit.name} description={<><PageLink href={hrefWith(`${basePath}/properties`, {}, { property: property.id })}>{property.name}</PageLink> · {unit.unitType ?? bedBath(unit)}</>} />
+      <PageHeader title={unit.name} actions={canManageLeases(ctx) ? <Link href={`${basePath}/leases/new?unit=${unit.id}`} className={buttonClass({ variant: 'secondary' })}>New lease</Link> : undefined} description={<><PageLink href={hrefWith(`${basePath}/properties`, {}, { property: property.id })}>{property.name}</PageLink> · {unit.unitType ?? bedBath(unit)}</>} />
       <Card>
         <Facts>
           <Fact label="Layout">{bedBath(unit)}</Fact>

@@ -34,14 +34,17 @@ export async function updateContact(ctx: BusinessContext, personId: string, raw:
   authorize(ctx, P.portalWrite); // it decides who signs in
   return withScope(ctx, P.recordsWrite, async (s) => {
     const { person } = await getPerson(s, personId);
-    if (email && email !== person.email?.trim().toLowerCase()) {
-      const others = await s.db.select({ firstName: sarePeople.firstName, lastName: sarePeople.lastName }).from(sarePeople).where(and(s.where(sarePeople), ne(sarePeople.id, person.id), eq(sql`lower(trim(${sarePeople.email}))`, email)));
-      const other = others.find((o) => fullName(o).toLowerCase() !== fullName(person).toLowerCase());
-      if (other) throw new ValidationError(`${fullName(other)} already uses that email. Each person needs their own to sign in.`);
-      await moveAccount(s, person.id, cleanEmail(person.email ?? ''), email, others.length > 0);
-    }
+    if (email && email !== person.email?.trim().toLowerCase()) await claimEmail(s, person, email);
     await updateRecord(s, personEntity, person.id, { email: email || null, phone: phone || null });
   });
+}
+
+/** Makes sure nobody else uses this email before it is put on a person, and moves their portal account to it. */
+export async function claimEmail(s: Scope, person: { id: string; firstName: string; lastName: string; email: string | null }, email: string): Promise<void> {
+  const others = await s.db.select({ firstName: sarePeople.firstName, lastName: sarePeople.lastName }).from(sarePeople).where(and(s.where(sarePeople), ne(sarePeople.id, person.id), eq(sql`lower(trim(${sarePeople.email}))`, email)));
+  const other = others.find((o) => fullName(o).toLowerCase() !== fullName(person).toLowerCase());
+  if (other) throw new ValidationError(`${fullName(other)} already uses that email. Each person needs their own to sign in.`);
+  await moveAccount(s, person.id, cleanEmail(person.email ?? ''), email, others.length > 0);
 }
 
 /**

@@ -17,6 +17,8 @@ const MIDDLE_BUTTON = 1;
 export function RowLink({ href, children, className, testId }: { href: string; children: ReactNode; className?: string; testId?: string }) {
   const router = useRouter();
   const open = (e: MouseEvent<HTMLTableRowElement>, newTab: boolean) => {
+    // A dialog opened from this row sits elsewhere on the page, but React still sends its clicks here.
+    if (!e.currentTarget.contains(e.target as Node)) return;
     if ((e.target as HTMLElement).closest(INTERACTIVE)) return;
     if (window.getSelection()?.toString()) return;
     if (newTab) window.open(href, '_blank', 'noopener');
