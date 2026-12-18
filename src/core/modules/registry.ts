@@ -102,6 +102,7 @@ export function validateRegistry(): string[] {
     for (const intake of mod.publicIntakes ?? []) {
       if (!intake.key.startsWith(`${mod.key}.`))
         problems.push(`Public intake "${intake.key}" must start with "${mod.key}.".`);
+      if (intake.webhook && intake.form) problems.push(`Public intake "${intake.key}" is either a webhook or a website form, not both.`);
       for (const permission of intake.permissions) {
         if (!permissionKeys.has(permission))
           problems.push(`Public intake "${intake.key}" may not hold "${permission}" (only ${mod.key} permissions).`);

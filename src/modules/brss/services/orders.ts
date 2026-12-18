@@ -499,7 +499,7 @@ export function createOrder(ctx: BusinessContext, raw: OrderInput): Promise<Orde
 /** `awaitingPayment`: saved, but shown to nobody and emailed about only once it is paid (site/checkout.ts). */
 export type NewOrderOptions = { placedOnline?: boolean; awaitingPayment?: boolean };
 
-/** Creates an order inside an open scope (the office's form, and the website). */
+/** Creates an order inside an open scope (the office's form, the customer website, an accepted website order). */
 export async function createOrderInScope(s: Scope, raw: OrderInput, options: NewOrderOptions = {}): Promise<Order> {
   authorize(s.ctx, P.ordersWrite);
   const types = parseTypes(raw.types);

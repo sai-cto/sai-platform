@@ -20,6 +20,7 @@ import { MessagePage, MessagesPage } from './pages/messages';
 import { NewOrderPage, OrderPage, OrdersPage } from './pages/orders';
 import { PricesPage, SETTINGS_AREAS, SettingsPage } from './pages/settings';
 import { VisitPage } from './pages/visit';
+import { WebsiteOrderPage, WebsiteOrdersPage } from './pages/website-orders';
 import { P, permissions } from './permissions';
 import { addDays } from './rules';
 import { brssAppointments, brssOrders, brssPayments } from './schema';
@@ -30,6 +31,7 @@ import { searchBrss } from './services/search';
 import { sendDueEmails } from './services/outbox';
 import { catchUpCardAttempts, chargeOverdueStorage, handleCardEvent } from './services/payments';
 import { queueReminderEmails } from './services/reminders';
+import { submitWebsiteOrder, websiteOrderOrigins, websiteOrdersEnvironment } from './services/website-orders';
 import { readCardEvent } from './payments/stripe';
 import type { CardEvent } from './payments/types';
 import { settleOpenCheckouts } from './site/checkout';
@@ -44,6 +46,7 @@ export const brssModule = defineModule({
     'Card payments with live money: built, off until the CTO switches them on (docs/brss/payments.md)',
     'Customer emails to customers themselves (now: sent to the test inbox until the CTO switches customers on), and texts (saved, not sent)',
     'The customer website on its own domain (now: a test address, on test data: docs/brss/customer-site.md)',
+    'The customer booking website sending orders here (built and switched off: Website orders, until managers approve it)',
     'Google Maps and route planning',
   ],
   permissions,
@@ -57,6 +60,7 @@ export const brssModule = defineModule({
         { label: 'Home', path: '' },
         { label: 'Calendar', path: 'calendar' },
         { label: 'Orders', path: 'orders' },
+        { label: 'Website orders', path: 'website-orders' },
         { label: 'Appointments', path: 'appointments' },
         { label: 'Customers', path: 'customers' },
         { label: 'Items', path: 'items' },
@@ -95,6 +99,8 @@ export const brssModule = defineModule({
         { path: 'messages', title: 'Messages', permission: P.ordersRead, component: MessagesPage },
         { path: 'messages/:id', title: 'Message', permission: P.ordersRead, component: MessagePage },
         { path: 'reports', title: 'Reports', permission: P.reportsRead, component: ReportsPage },
+        { path: 'website-orders', title: 'Website orders', permission: P.ordersRead, component: WebsiteOrdersPage },
+        { path: 'website-orders/:id', title: 'Website order', permission: P.ordersRead, component: WebsiteOrderPage },
         { path: 'outbox', title: 'Emails', permission: P.ordersRead, component: OutboxPage },
         { path: 'outbox/new', title: 'Write an email', permission: P.ordersWrite, component: OutboxComposePage },
         { path: 'outbox/:id', title: 'Email', permission: P.ordersRead, component: OutboxMessagePage },
@@ -179,6 +185,15 @@ export const brssModule = defineModule({
   // Nothing runs until Stripe's signature is checked and the event is from test mode; test-mode
   // payments belong to the console's Test mode, so that is where they are recorded.
   publicIntakes: [
+    // The website's order form, at /api/public/forms/brss/website-order (docs/brss/website-orders.md).
+    // OFF until the managers approve it: BRSS_WEBSITE_ORDERS on the server and Settings › "Take
+    // orders from the website". It only saves the order for a manager; nothing is booked or charged.
+    {
+      key: 'brss.website-order',
+      permissions: [P.websiteOrdersSubmit],
+      form: { environment: () => websiteOrdersEnvironment(), origins: () => websiteOrderOrigins() },
+      run: (ctx, body) => submitWebsiteOrder(ctx, body),
+    },
     {
       key: 'brss.card-events',
       permissions: [P.paymentsRead, P.paymentsWrite, P.crewUse, P.ordersRead, P.ordersWrite, P.appointmentsManage],

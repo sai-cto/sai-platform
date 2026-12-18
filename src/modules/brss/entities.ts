@@ -26,6 +26,7 @@ import {
   brssOrderItems,
   brssOrders,
   brssOutbox,
+  brssWebsiteOrders,
   brssPayments,
   brssProducts,
   brssSavedCards,
@@ -531,6 +532,27 @@ export const messageEntity: EntityDef<typeof brssMessages> = {
   ownPage: 'messages',
 };
 
+/** Orders sent in by the website's order form, waiting for a manager (docs/brss/website-orders.md). */
+export const websiteOrderEntity: EntityDef<typeof brssWebsiteOrders> = {
+  key: 'brss.website_order',
+  label: 'website order',
+  labelPlural: 'Website orders',
+  table: brssWebsiteOrders,
+  readPermission: P.ordersRead,
+  // The website form holds this alone; managers hold it with everything else.
+  writePermission: P.websiteOrdersSubmit,
+  titleOf: (row) => `${text(row.firstName, '')} ${text(row.lastName, '')}`.trim() || 'Website order',
+  listColumns: [
+    { key: 'receivedAt', label: 'Received', format: 'datetime' },
+    { key: 'firstName', label: 'First name' },
+    { key: 'lastName', label: 'Last name' },
+    { key: 'email', label: 'Email' },
+    { key: 'status', label: 'Status' },
+  ],
+  searchColumns: ['firstName', 'lastName', 'email'],
+  ownPage: 'website-orders',
+};
+
 export const ENTITIES = [
   settingsEntity,
   productEntity,
@@ -559,5 +581,6 @@ export const ENTITIES = [
   siteSessionEntity,
   siteCheckoutEntity,
   messageEntity,
+  websiteOrderEntity,
 ];
 

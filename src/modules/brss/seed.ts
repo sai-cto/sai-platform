@@ -25,6 +25,7 @@ import {
   orderEntity,
   orderItemEntity,
   outboxEntity,
+  websiteOrderEntity,
   paymentEntity,
   productEntity,
   settingsEntity,
@@ -267,5 +268,11 @@ export async function seedDemoData(s: Scope): Promise<void> {
   await seedRecords(s, issueEntity, [
     { issueNumber: 'IS-000001', area: 'Warehouse', message: 'Pallet C-12 label is torn: re-label before the next delivery run.', resolved: false },
     { issueNumber: 'IS-000002', area: 'Crew visit', message: 'Customer was not home for a pickup window; rebooked by phone.', resolved: true },
+  ]);
+  // Two orders "sent from the website", to try the review screen (the form itself stays off).
+  const visitFor = (offset: number, building: string) => ({ type: 'pickup', day: addDays(today, offset), timeWindow: '11 AM - 1 PM', region: 'North Campus', building, room: '214', estimatedBoxes: 8, estimatedNonBoxed: 1 });
+  await seedRecords(s, websiteOrderEntity, [
+    { requestKey: 'demo-website-order-1', status: 'new', firstName: 'Riley', lastName: 'Webform', email: 'riley.webform@example.com', phone: '607-555-0142', netId: 'rw123', classYear: '2028', referrer: 'Friend', types: ['storage'], storageTermMonths: 4, visit: visitFor(12, 'Risley'), supplies: [], notes: 'Can you come after 11?' },
+    { requestKey: 'demo-website-order-2', status: 'turned_down', firstName: 'Casey', lastName: 'Webform', email: 'casey.webform@example.com', types: ['storage'], storageTermMonths: 4, visit: visitFor(14, 'Balch'), supplies: [], reviewedBy: 'Demo manager', reviewedAt: new Date(), reviewNote: 'Sent twice: the same order came in by phone.' },
   ]);
 }

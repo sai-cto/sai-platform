@@ -50,6 +50,8 @@ export const settingsSchema = z.object({
   emailCustomers: z.boolean(),
   /** Booking, confirmation, change, cancellation and missed-visit emails. */
   sendAppointmentEmails: z.boolean(),
+  /** Take orders from the website's order form into Website orders (also needs the server's switch). */
+  acceptWebsiteOrders: z.boolean(),
   sendStorageEndEmails: z.boolean(),
   sendReminderEmails: z.boolean(),
   sendTextReminders: z.boolean(),
@@ -89,6 +91,8 @@ export const DEFAULT_SETTINGS: BrssSettings = {
   // Off until Jai turns it on: every email goes to the test inbox instead.
   emailCustomers: false,
   sendAppointmentEmails: true,
+  // Off until the managers have tested the website's order form and approved it.
+  acceptWebsiteOrders: false,
   sendStorageEndEmails: true,
   sendReminderEmails: true,
   sendTextReminders: false,
@@ -116,6 +120,7 @@ export const SWITCHES: { key: keyof BrssSettings; label: string; help: string }[
   { key: 'chargeOverdueStorage', label: 'Charge for overdue storage', help: 'When on, once the grace period is over the monthly overdue fee (a quarter of what was paid, plus tax) is added to the order and charged to the saved card, every month until the items are delivered or discarded. Without a card it stays unpaid and an issue is raised. Cards are charged in Test mode only, for now.' },
   { key: 'chargeFeesToSavedCard', label: 'Charge late fees to the saved card', help: 'Late reschedule, late cancellation and no-show fees are charged to the customer’s saved card at once, as Salesforce did. Without a card, or if it is refused, the fee stays unpaid on the order. Test mode only, for now.' },
   { key: 'emailCustomers', label: 'Email customers (Live)', help: 'Off: every email goes to the test inbox below, marked [TEST], and no customer gets anything. On: Live emails go to customers, but only once the server is also set to allow it (the CTO’s switch, BRSS_MAIL_CUSTOMERS). Test mode always uses the test inbox.' },
+  { key: 'acceptWebsiteOrders', label: 'Take orders from the website', help: 'Off: the website’s order form is not accepted (the website works as today). On: orders sent from the form wait in Website orders for a manager to make the order or turn it down. Nothing is booked or charged by the website. Also needs the server’s switch (BRSS_WEBSITE_ORDERS).' },
   { key: 'sendAppointmentEmails', label: 'Appointment emails', help: 'When a visit is booked, confirmed, moved, cancelled or missed. Each waits in Emails for the delay below, where a manager can edit or skip it.' },
   { key: 'sendStorageEndEmails', label: 'Storage-end notices', help: 'Notice 14 days before storage ends and a final warning 2 days before, unless a delivery is booked.' },
   { key: 'sendReminderEmails', label: 'Appointment reminder emails', help: 'A week before and the day before each visit.' },
