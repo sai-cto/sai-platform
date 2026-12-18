@@ -14,6 +14,7 @@ import { addDays, dayInZone, TIME_ZONE } from '../rules';
 import { sareLeaseParties, sareLeases, sareLedgerEntries, sarePeople, sareUnits } from '../schema';
 import { requireId } from '../services/leases';
 import { personNames, today } from '../services/portfolio';
+import { requireRunHere } from '../services/switchover';
 import { rentPaymentEntity } from './entities';
 import { lockLeaseMoney, postPayment, takeBack } from './ledger';
 import { notify } from './notices';
@@ -84,7 +85,7 @@ export async function refundPayment(ctx: BusinessContext, paymentId: string, inp
     const [line] = await s.db.select().from(sareLedgerEntries).where(and(s.where(sareLedgerEntries), eq(sareLedgerEntries.billingKey, `payment:${payment.id}`)));
     if (!line || !payment.providerRef) throw new NotFoundError('That payment is not on the ledger.');
     const charged = cents === most ? cents + payment.feeCents : cents; // the last of it brings the fee back
-    const answer = await rentProvider(payment.provider).refund({ ref: payment.providerRef, cents: charged, key: `refund:${payment.id}:${payment.refundedCents}` });
+    const answer = await rentProvider(payment.provider, ctx.environment).refund({ ref: payment.providerRef, cents: charged, key: `refund:${payment.id}:${payment.refundedCents}` });
     if (!answer.ok) throw new ValidationError(`The refund was refused: ${answer.reason}`);
     await takeBack(s, line, { key: `refund:${payment.id}:${payment.refundedCents}`, day: today(), amountCents: cents, description: `Refund: ${reason}` });
     const refundedCents = payment.refundedCents + cents;
@@ -115,8 +116,9 @@ export async function recordReceivedPayment(ctx: BusinessContext, leaseId: strin
   if (input.day > today() || input.day < addDays(today(), -MAX_DAYS_BACK)) throw new ValidationError(`The day must be within the last ${MAX_DAYS_BACK} days.`);
   await withScope(ctx, P.billingWrite, async (s) => {
     await lockLeaseMoney(s, leaseId);
-    const [row] = await s.db.select({ unitId: sareLeases.unitId }).from(sareLeases).innerJoin(sareLeaseParties, eq(sareLeaseParties.leaseId, sareLeases.id)).where(and(s.where(sareLeases), eq(sareLeases.id, leaseId), s.where(sareLeaseParties), eq(sareLeaseParties.personId, input.personId)));
+    const [row] = await s.db.select({ unitId: sareLeases.unitId, afKey: sareLeases.afKey, billedHereFrom: sareLeases.billedHereFrom }).from(sareLeases).innerJoin(sareLeaseParties, eq(sareLeaseParties.leaseId, sareLeases.id)).where(and(s.where(sareLeases), eq(sareLeases.id, leaseId), s.where(sareLeaseParties), eq(sareLeaseParties.personId, input.personId)));
     if (!row) throw new ValidationError('Choose someone on this lease.');
+    requireRunHere(row, 'record the payment');
     const names = await personNames(s, [input.personId]);
     const id = randomUUID();
     await postPayment(s, { key: `received:${id}`, leaseId, unitId: row.unitId, personId: input.personId, party: names.get(input.personId) ?? null, day: input.day, amountCents: cents, paymentType: input.type, reference: input.reference || null, description: `${input.type} received at the office` });

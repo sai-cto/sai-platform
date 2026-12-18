@@ -125,8 +125,8 @@ payment, $15 for a disputed one.
 - **Refunds:** from the payment's page, in full or part, back to the same account.
 - **Disputes:** bank payments can be disputed for about 60 days. The money leaves the balance and
   the ledger shows it.
-- **Reconciliation:** each payment has our number and Stripe's reference. Matching Stripe's payouts
-  to the bank statement is **not built**.
+- **Reconciliation:** each payment has our number and Stripe's reference, and each payout is matched
+  to its payments and ticked off against the bank statement ("Matching the bank" below).
 - **Rules:** card numbers never reach us, which keeps the card-security paperwork to the shortest
   form. Bank-debit rules want account checks and proof of permission: the portal records both.
 - **Card fee: ask a lawyer first.** New York limits how a fee is shown, card brands want about 30
@@ -163,22 +163,56 @@ Nothing here has been done. Each step that touches production needs the CTO's ye
    (`infra/aws/resident-portal.yaml`), and add two DNS records for `portal`.
 3. Set `RESIDENT_PORTAL_URL` to the new address and `RESIDENT_PORTAL_ENVIRONMENT=live`. Leave
    `RESIDENT_PORTAL_DEMO` unset.
-4. Let the platform send email to residents from a Real Estate address. Sign-in codes depend on it:
-   today live email is blocked for every business without a mailbox of its own.
+4. Connect the Real Estate mailbox, then allow email to residents (`EMAIL.md`). Sign-in codes depend
+   on it.
 5. In Settings: office email, phone and after-hours number. Then open the portal.
 6. Fix missing and shared emails ("Who can sign in" > "No email" and "Shared email"), then upload
    leases and house rules.
 7. Try it with a few residents, then add the button to the website and tell everyone.
 
-**Then, payments**
-1. Stripe account approved, bank account verified, lawyer's answer on the card fee.
-2. Change the three places that refuse live money on purpose: `paymentsOpen` in `portal/config.ts`,
-   and `assertTestKey` and the live-event check in `providers/stripe.ts`.
-3. Put the live key and webhook secret in Secrets Manager. The webhook address is the console's:
-   `/api/resident-payments/webhook`.
-4. Pay $1 from a staff bank account and a staff card; check the ledger, the payout and a refund.
-5. Build the payout-to-bank-statement match with Finance.
-6. Pick a month to switch, with AppFolio payments closed the same day so nobody pays twice.
+**Then, payments.** The code is ready and switched off. All five lines on **Resident portal > Payouts**
+(Live) must say Done before a cent can be charged; taking any one away stops new charges at once.
+Payments already sent, refunds and returns keep being followed.
+
+1. Stripe account approved, bank account verified, lawyer's answer on the card fee. In Stripe, set
+   payouts to **automatic, daily**: only those say which payments are in them.
+2. Try it with Stripe's test keys first. Make a webhook in Stripe's test mode to the console's
+   `/api/resident-payments/webhook`, for the events `payment_intent.succeeded`,
+   `payment_intent.payment_failed` and `charge.dispute.funds_withdrawn`, then:
+
+   ```bash
+   scripts/aws/set-secret.sh rent-stripe-secret-key
+   ```
+   ```bash
+   scripts/aws/set-secret.sh rent-stripe-webhook-secret
+   ```
+
+   After the next deploy, test mode uses Stripe's test banks and cards instead of the pretend ones.
+3. The same with the live key and a live webhook: `rent-stripe-live-secret-key` and
+   `rent-stripe-live-webhook-secret`. The script refuses a key of the wrong kind. They charge nothing.
+4. With the CTO's yes, add `RENT_PAYMENTS_LIVE=true` to `.env.aws` and deploy. Then a manager turns on
+   "Let residents pay online" in Settings.
+5. Pay $1 from a staff bank account and a staff card; check the ledger, the payout and a refund.
+6. Pick a month to switch, with AppFolio payments closed the same day so nobody pays twice
+   (Billing > Switch from AppFolio).
+
+### Matching the bank
+
+Stripe pays out once a day, as one deposit less its fees. **Resident portal > Payouts** reads those
+every day, and:
+
+- matches each line to a payment in the portal, and checks that the lines add up to the deposit;
+- says what needs a look: a payment that is not ours, a refund made at Stripe instead of here, a
+  payment the bank took back, a payout that failed;
+- lists payments that cleared more than a week ago and are in no payout.
+
+The page says when Stripe was last read, and what went wrong if a check failed.
+
+A manager then finds the deposit on the bank statement and ticks it off with the bank's day and
+amount. If that differs, it is kept and flagged. Nothing on this page moves money or changes a lease.
+There is no connection to the bank itself: the statement is read by a person.
+
+In test mode, "Make a pretend payout" pays out everything that has cleared, with made-up fees.
 
 ## What we need from people
 
@@ -206,11 +240,11 @@ Nothing here has been done. Each step that touches production needs the CTO's ye
 
 ## Not done yet
 
-- Live payments, live email to residents, and the public address.
-- Matching Stripe payouts to the bank statement.
+- Switching on: live payments, email to residents, and the public address. The code is ready; each
+  needs an account or mailbox and the CTO's yes.
 - Signing a lease inside the portal. Residents read the signed copy; signing works as it does now.
 - Text messages. Notifications are in the portal and by email.
 - Documents from AppFolio are not imported: managers upload them.
 - Stripe's path is tested against a stand-in, not a Stripe account, because no test keys exist yet.
-- Automatic late fees should stay off: the first late day needs a check against New York's five-day
-  rule, and the fee is charged per person.
+- Late fees follow New York's limits as we read them (one per lease, from the 7th, at most $50 or 5%
+  of the rent). A lawyer should confirm before automatic late fees are switched on.

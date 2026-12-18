@@ -180,7 +180,7 @@ export async function AddMethodPage({ next }: { next?: string }) {
   const lease = leaseForPaying(r);
   const money = lease && (await moneyFor(r, lease));
   if (!lease || !money?.open) redirect(HOME);
-  const test = rentProviderName() === 'simulator';
+  const test = rentProviderName(r.ctx.environment) === 'simulator';
   const choices = TEST_METHODS.filter((m) => m.kind === 'bank' || money.settings.acceptCards);
   return (
     <div className="max-w-xl">

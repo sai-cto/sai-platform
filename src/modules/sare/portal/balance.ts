@@ -9,7 +9,7 @@
  */
 import { and, asc, eq, gt, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import type { Scope } from '@/core/db/scope';
-import { coveredDays, RENT_ACCOUNTS, isBillable, monthLabel, monthOf, monthRange, nextMonth, prorate, rentLines, spanIn } from '../billing-rules';
+import { coveredDays, RENT_ACCOUNTS, isBillable, lateCutoff, monthLabel, monthOf, monthRange, nextMonth, prorate, rentLines, spanIn } from '../billing-rules';
 import { sareLedgerEntries, sareRecurringCharges } from '../schema';
 import type { SareSettings } from '../settings';
 import { today } from '../services/portfolio';
@@ -57,12 +57,12 @@ export function visibleEntries(s: Scope, lease: ResidentLease): Promise<Entry[]>
     .orderBy(asc(sareLedgerEntries.day), asc(sareLedgerEntries.kind), asc(sareLedgerEntries.createdAt));
 }
 
-/** Payment lines made here that have not paid a charge with all of their money: what waits as credit. */
+/** Payments made here (or in AppFolio, for what was charged here) that have not paid a charge with all of their money: what waits as credit. */
 export async function unusedPayments(s: Scope, leaseId: string): Promise<{ entry: Entry; leftCents: number }[]> {
   const entries = await s.db
     .select()
     .from(sareLedgerEntries)
-    .where(and(s.where(sareLedgerEntries), eq(sareLedgerEntries.leaseId, leaseId), eq(sareLedgerEntries.kind, 'payment'), sql`${sareLedgerEntries.billingKey} ~ '^(payment|received|refund|returned|reversed):'`))
+    .where(and(s.where(sareLedgerEntries), eq(sareLedgerEntries.leaseId, leaseId), eq(sareLedgerEntries.kind, 'payment'), sql`(${sareLedgerEntries.billingKey} ~ '^(payment|received|refund|returned|reversed):' or ${sareLedgerEntries.countsHere})`))
     .orderBy(asc(sareLedgerEntries.day), asc(sareLedgerEntries.createdAt));
   if (!entries.length) return [];
   const used = await s.db
@@ -73,13 +73,14 @@ export async function unusedPayments(s: Scope, leaseId: string): Promise<{ entry
   const usedBy = new Map(used.map((u) => [u.id, Number(u.cents)]));
   // Money given back ("refund:<payment>…") comes off the payment it belongs to.
   const back = new Map<string, number>();
+  const paymentId = (e: Entry) => e.billingKey?.split(':')[1] ?? e.id;
   for (const e of entries.filter((x) => x.amountCents < 0)) {
-    const of = e.billingKey!.split(':')[1];
+    const of = paymentId(e);
     back.set(of, (back.get(of) ?? 0) - e.amountCents);
   }
   return entries
     .filter((e) => e.amountCents > 0)
-    .map((entry) => ({ entry, leftCents: entry.amountCents - (back.get(entry.billingKey!.split(':')[1]) ?? 0) - (usedBy.get(entry.id) ?? 0) }))
+    .map((entry) => ({ entry, leftCents: entry.amountCents - (back.get(paymentId(entry)) ?? 0) - (usedBy.get(entry.id) ?? 0) }))
     .filter((p) => p.leftCents > 0);
 }
 
@@ -181,20 +182,13 @@ export async function loadBalance(s: Scope, lease: ResidentLease, settings: Sare
   const toCome = upcoming.reduce((a, u) => a + u.amountCents, 0);
   return {
     owedCents, creditCents, pendingCents, dueCents, dueSince,
-    overdue: dueSince !== null && dueSince <= lateFrom(day, settings),
+    overdue: dueSince !== null && dueSince <= lateCutoff(day, settings.lateFeeGraceDays),
     upcoming,
     next: dueCents > 0 ? { day: dueSince ?? day, amountCents: dueCents } : nextDue(upcoming, Math.max(0, -net)),
     after: nextDue(upcoming, Math.max(0, -net)),
     maxCents: Math.max(0, net + toCome),
     separate: payer !== null,
   };
-}
-
-/** Charges dated this day or earlier are late: the grace days have passed (as lateCutoff does). */
-function lateFrom(day: string, settings: SareSettings): string {
-  const date = new Date(`${day}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - settings.lateFeeGraceDays);
-  return date.toISOString().slice(0, 10);
 }
 
 /** The next day with something to pay, after money already paid ahead is used up. */

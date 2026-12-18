@@ -18,6 +18,7 @@ import { nextYearOf } from '../services/dashboard';
 import { PAGE_SIZE, pageOf } from '../services/leases';
 import { APPLICATION_STATUSES, listApplications, listShowings, showingsByMonth } from '../services/leasing';
 import { loadPortfolio, type UnitState } from '../services/portfolio';
+import { canManageLeases } from './lease-tools';
 import { APPLICATION_STATUS_LABELS, ApplicationStatusBadge, Chips, Meter, NumberCard, PageLink, Section, Select, SearchBox, bedBath, formatDay, hrefWith, yearText } from './parts';
 
 function LeasingTabs({ basePath, current }: { basePath: string; current: 'board' | 'applications' | 'showings' }) {
@@ -178,6 +179,7 @@ export async function ApplicationsPage({ ctx, basePath, searchParams }: PortalPa
                       ) : (
                         <ApplicationStatusBadge status={application.status} />
                       )}
+                      {application.status === 'approved' && !application.cosignerFor && canManageLeases(ctx) ? <PageLink href={`${basePath}/leases/new?application=${application.id}`}>Make the lease</PageLink> : null}
                     </Td>
                   </tr>
                 ))}

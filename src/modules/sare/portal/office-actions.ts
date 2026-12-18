@@ -19,10 +19,12 @@ import { shareDocument, withdrawDocument } from './documents';
 import { replyAsOffice, setConversationStatus, writeAboutOrder, writeToResident } from './messages';
 import { createOpenLink } from './auth';
 import { portalUrl } from './config';
+import { sendTestEmail } from './mail';
 import { setPortalAccess } from './office-accounts';
 import { setRentShares, updateContact } from './office-people';
 import { pretendBankAnswer, recordReceivedPayment, refundPayment, reverseReceivedPayment } from './office-payments';
 import { parseDollars } from './payments';
+import { markSeen, pretendPayout, syncPayouts, unmarkSeen } from './payouts';
 import { offerRenewal, withdrawOffer } from './renewals';
 import { documentFrom } from './uploads';
 
@@ -37,6 +39,29 @@ function run(slug: string, mode: string, fn: (ctx: BusinessContext, base: string
 
 export async function refundPaymentAction(slug: string, mode: string, id: string, _prev: Form, form: FormData): Promise<ActionResult> {
   return run(slug, mode, (ctx) => refundPayment(ctx, id, { amount: text(form, 'amount'), reason: text(form, 'reason') }));
+}
+
+export async function sendTestEmailAction(slug: string, mode: string): Promise<ActionResult> {
+  return run(slug, mode, (ctx) => sendTestEmail(ctx));
+}
+
+export async function checkPayoutsAction(slug: string, mode: string): Promise<ActionResult> {
+  return run(slug, mode, async (ctx) => {
+    const changed = await syncPayouts(ctx);
+    return changed ? `${changed} new or changed.` : 'Nothing new.';
+  });
+}
+
+export async function markPayoutSeenAction(slug: string, mode: string, id: string, _prev: Form, form: FormData): Promise<ActionResult> {
+  return run(slug, mode, (ctx) => markSeen(ctx, id, { day: text(form, 'day'), amount: text(form, 'amount') }));
+}
+
+export async function unmarkPayoutSeenAction(slug: string, mode: string, id: string): Promise<ActionResult> {
+  return run(slug, mode, (ctx) => unmarkSeen(ctx, id));
+}
+
+export async function pretendPayoutAction(slug: string, mode: string): Promise<ActionResult> {
+  return run(slug, mode, (ctx) => pretendPayout(ctx));
 }
 
 export async function pretendBankAnswerAction(slug: string, mode: string, id: string, answer: 'clear' | 'return'): Promise<ActionResult> {

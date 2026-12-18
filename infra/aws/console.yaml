@@ -248,6 +248,10 @@ Resources:
                   - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/hhmc-mail-*'
                   # The "SAI BRSS Mail" Entra app's client secret (Microsoft Graph, brss@ only; docs/brss/emails.md).
                   - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/brss-mail-*'
+                  # The "SAI Real Estate Mail" Entra app's client secret (one mailbox only; docs/real-estate/EMAIL.md).
+                  - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/sare-mail-*'
+                  # Rent payments through Stripe, test and live (docs/real-estate/TENANT_PORTAL.md).
+                  - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/rent-stripe-*'
                   # The Cornellian's read-only Shopify app (scripts/aws/cornellian-shopify-setup.sh; docs/cornellian.md).
                   - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:sai/console/cornellian-shopify-*'
                   # BRSS card payments: a Stripe TEST key and its webhook secret (docs/brss/payments.md).

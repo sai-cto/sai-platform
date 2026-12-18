@@ -18,7 +18,9 @@ import { applyCredit, lockLeaseMoney } from '../portal/ledger';
 import { sareLeases, sareLedgerEntries, sareRecurringCharges, sareUnits } from '../schema';
 import { ACCOUNTS, leasesCovering, partiesOf, postLines, rentHolder, requirePostableMonth, type BillLine, type Posted } from './billing';
 import { requireId } from './leases';
+import { requireRunHere } from './switchover';
 import { leaseNames, today } from './portfolio';
+import { billedHere } from '../switchover';
 
 /** Accounts a manager may charge by hand (AppFolio's, from its charge history). */
 export const CHARGE_ACCOUNTS = [
@@ -52,7 +54,7 @@ const cents = (value: string) => Math.round(Number(value) * 100);
 const MAX_MONTHS_FROM_TODAY = 24;
 const day = z
   .string()
-  .refine(isDay, 'Choose a date')
+  .refine(isDay, { message: 'Choose a date', abort: true })
   .refine((d) => Math.abs(monthsBetween(monthOf(today()), monthOf(d))) <= MAX_MONTHS_FROM_TODAY, 'Choose a date within two years of today');
 const month = z.string().refine(isMonth, 'Choose a month, like 2027-01');
 const checked = (v: unknown) => v === true || v === 'on' || v === 'true';
@@ -89,6 +91,7 @@ export async function addLeaseCharge(ctx: BusinessContext, leaseId: string, raw:
   const amountCents = positive(cents(input.amount)) * (checked(input.credit) ? -1 : 1);
   return withScope(ctx, P.billingWrite, async (s) => {
     const lease = await leaseRow(s, leaseId);
+    requireRunHere(lease, 'add the charge');
     const [parties, names] = await Promise.all([partiesOf(s, [lease.id]), leaseNames(s, [lease.id])]);
     await lockLeaseMoney(s, lease.id);
     const line = await createRecord(s, ledgerEntryEntity, {
@@ -155,6 +158,8 @@ export async function endRecurringCharge(ctx: BusinessContext, id: string) {
   return withScope(ctx, P.billingWrite, (s) => archiveRecord(s, recurringChargeEntity, id));
 }
 
+export type UtilityLine = BillLine & { inAppFolio: boolean };
+
 const utilityInput = z.object({
   month,
   description: z.string().trim().min(2, 'Say what the bill is, like December water').max(200),
@@ -172,9 +177,10 @@ const billKey = (description: string, totalCents: number, split: string) =>
 
 /**
  * How a utility bill splits across the apartments occupied that month (one lease per apartment: the
- * one covering the most days), charged to each apartment's rent holder.
+ * one covering the most days), charged to each apartment's rent holder. Every apartment has its part;
+ * those AppFolio bills are marked, and charged there.
  */
-export async function utilityPreview(s: Scope, raw: unknown): Promise<BillLine[]> {
+export async function utilityPreview(s: Scope, raw: unknown): Promise<UtilityLine[]> {
   authorize(s.ctx, P.moneyRead);
   const input = parse(utilityInput, raw);
   requirePostableMonth(input.month);
@@ -200,6 +206,7 @@ export async function utilityPreview(s: Scope, raw: unknown): Promise<BillLine[]
     kind: 'utility', key: `utility:${input.month}:${billKey(input.description, totalCents, input.split)}:${lease.id}`, leaseId: lease.id, unitId: lease.unitId, unitName: lease.unitName,
     personId: rentHolder(parties, lease.id), name: names.get(lease.id) ?? null,
     account: ACCOUNTS.utility, description: `${input.description} (${monthLabel(input.month)})`, amountCents: parts[i], day: posted,
+    inAppFolio: !billedHere(lease, input.month),
   }));
 }
 
@@ -207,5 +214,5 @@ export async function postUtilityBill(ctx: BusinessContext, raw: unknown): Promi
   const input = parse(utilityInput, raw);
   positive(cents(input.total));
   authorize(ctx, P.moneyRead);
-  return withScope(ctx, P.billingWrite, async (s) => postLines(s, await utilityPreview(s, input)));
+  return withScope(ctx, P.billingWrite, async (s) => postLines(s, (await utilityPreview(s, input)).filter((l) => !l.inAppFolio)));
 }

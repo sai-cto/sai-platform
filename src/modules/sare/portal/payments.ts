@@ -25,6 +25,7 @@ import { dayInZone } from '../rules';
 import { sareLeases, sareLedgerEntries } from '../schema';
 import { personNames, today } from '../services/portfolio';
 import { loadSettings } from '../settings';
+import { runHere } from '../switchover';
 import { ownLease, payableLeases, type Resident, type ResidentLease } from './access';
 import { autopayKey, nextRun } from './autopay-days';
 import { loadBalance, payerOf, payerScope, visibleEntries } from './balance';
@@ -54,6 +55,11 @@ export async function requirePayments(ctx: BusinessContext) {
   return settings;
 }
 
+/** A lease AppFolio still runs is paid there: money taken here would not reach that ledger. */
+export function requirePayableHere(lease: ResidentLease): void {
+  if (!runHere(lease)) throw new ValidationError('Online payments aren’t open for this lease yet. Keep paying the way you do now.');
+}
+
 /** "1,850.00" → cents, or null. */
 export function parseDollars(raw: string): number | null {
   const value = raw.replace(/[$,\s]/g, '');
@@ -68,6 +74,7 @@ export async function payNow(r: Resident, input: PayInput): Promise<PayResult> {
   const settings = await requirePayments(r.ctx);
   const lease = ownLease(r, input.leaseId);
   if (!lease.seesMoney) throw new NotFoundError();
+  requirePayableHere(lease);
   if (!isUuid(input.key)) throw new ValidationError('Something is off with this page. Reload it and try again.');
   const key = `portal:${r.account.id}:${input.key}`;
   const payment = await withScope(r.ctx, P.billingWrite, async (s) => {
@@ -99,7 +106,7 @@ export class DoublePaymentError extends ValidationError {}
 export async function ownMethod(s: Scope, accountId: string, methodId: string): Promise<PaymentMethod> {
   const [method] = isUuid(methodId) ? await s.db.select().from(sarePaymentMethods).where(and(s.where(sarePaymentMethods), eq(sarePaymentMethods.id, methodId), eq(sarePaymentMethods.accountId, accountId))) : [];
   if (!method) throw new ValidationError('Choose how to pay.');
-  if (method.provider !== rentProviderName()) throw new ValidationError('That account was saved with an earlier payment service. Please add it again.');
+  if (method.provider !== rentProviderName(s.ctx.environment)) throw new ValidationError('That account was saved with an earlier payment service. Please add it again.');
   return method;
 }
 
@@ -123,7 +130,7 @@ export async function submit(ctx: BusinessContext, paymentId: string, options: {
   });
   const { payment, method } = found;
   if (payment.status !== 'created') return { paymentId, redirectUrl: null };
-  const provider = rentProvider(payment.provider);
+  const provider = rentProvider(payment.provider, ctx.environment);
   let outcome: ChargeOutcome;
   try {
     // The processor forgets a key after a day or so. Before sending again, look whether the first
@@ -276,7 +283,7 @@ export async function moneyFor(r: Resident, lease: ResidentLease) {
   const data = await withScope(r.ctx, P.moneyRead, async (s) => {
     const [balance, methods, autopays, pending, ran] = await Promise.all([
       loadBalance(s, lease, settings),
-      s.db.select().from(sarePaymentMethods).where(and(s.where(sarePaymentMethods), eq(sarePaymentMethods.accountId, r.account.id), eq(sarePaymentMethods.provider, rentProviderName()))).orderBy(desc(sarePaymentMethods.isDefault), desc(sarePaymentMethods.createdAt)),
+      s.db.select().from(sarePaymentMethods).where(and(s.where(sarePaymentMethods), eq(sarePaymentMethods.accountId, r.account.id), eq(sarePaymentMethods.provider, rentProviderName(s.ctx.environment)))).orderBy(desc(sarePaymentMethods.isDefault), desc(sarePaymentMethods.createdAt)),
       s.db.select().from(sareAutopays).where(and(s.where(sareAutopays), eq(sareAutopays.leaseId, lease.id))),
       s.db.select().from(sareRentPayments).where(and(s.where(sareRentPayments), eq(sareRentPayments.leaseId, lease.id), eq(sareRentPayments.accountId, r.account.id), inArray(sareRentPayments.status, ['created', 'processing']))).orderBy(desc(sareRentPayments.submittedAt)),
       s.db.select({ key: sareRentPayments.idempotencyKey }).from(sareRentPayments).where(and(s.where(sareRentPayments), eq(sareRentPayments.leaseId, lease.id), eq(sareRentPayments.accountId, r.account.id), eq(sareRentPayments.source, 'autopay'))),
@@ -287,7 +294,7 @@ export async function moneyFor(r: Resident, lease: ResidentLease) {
   const theirs = data.autopays.filter((a) => a.accountId !== r.account.id && a.status === 'active' && (!payer || payerOf(lease, a.personId) === payer.personId));
   const autopay = data.autopays.find((a) => a.accountId === r.account.id) ?? null;
   return {
-    settings, open: settings.residentPortal && paymentsOpen(r.ctx.environment, settings), fees: feeRules(settings), balance: data.balance, methods: data.methods, pending: data.pending,
+    settings, open: settings.residentPortal && paymentsOpen(r.ctx.environment, settings) && runHere(lease), fees: feeRules(settings), balance: data.balance, methods: data.methods, pending: data.pending,
     autopay,
     autopayNext: autopay ? nextRun(autopay, today(), data.ran.includes(autopayKey(autopay.id, monthOf(today())))) : null,
     /** Someone else on the lease already pays this balance automatically. */
@@ -323,7 +330,7 @@ const CONFIRM_MINUTES = 60;
 export async function refreshPayment(ctx: BusinessContext, paymentId: string, options: { giveUp?: boolean; now?: Date } = {}): Promise<void> {
   const payment = await withScope(ctx, P.moneyRead, (s) => paymentById(s, paymentId));
   if (!payment.providerRef || (payment.status !== 'created' && payment.status !== 'processing')) return;
-  const provider = rentProvider(payment.provider);
+  const provider = rentProvider(payment.provider, ctx.environment);
   try {
     let outcome = await provider.check(payment.providerRef);
     const waited = (options.now ?? new Date()).getTime() - payment.submittedAt.getTime();

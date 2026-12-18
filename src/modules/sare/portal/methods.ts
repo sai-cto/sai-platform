@@ -17,17 +17,18 @@ import { sareAutopays, sarePaymentMethods, sarePortalAccounts } from './schema';
 const MAX_METHODS = 10;
 
 async function saveMethod(s: Scope, accountId: string, method: SavedMethod): Promise<PaymentMethod> {
+  const provider = rentProviderName(s.ctx.environment);
   const mine = await s.db.select().from(sarePaymentMethods).where(and(s.where(sarePaymentMethods), eq(sarePaymentMethods.accountId, accountId)));
-  const same = mine.find((m) => m.provider === rentProviderName() && m.methodRef === method.methodRef);
+  const same = mine.find((m) => m.provider === provider && m.methodRef === method.methodRef);
   if (same) return same; // the return page was opened twice
   if (mine.length >= MAX_METHODS) throw new ValidationError('Remove an account you no longer use first.');
-  return createRecord(s, paymentMethodEntity, { accountId, provider: rentProviderName(), ...method, isDefault: !mine.some((m) => m.isDefault && m.provider === rentProviderName()), authorizedAt: new Date() });
+  return createRecord(s, paymentMethodEntity, { accountId, provider, ...method, isDefault: !mine.some((m) => m.isDefault && m.provider === provider), authorizedAt: new Date() });
 }
 
 /** Test mode without Stripe: picks one of the pretend accounts. */
 export async function addTestMethod(r: Resident, choice: string): Promise<PaymentMethod> {
   const settings = await requirePayments(r.ctx);
-  if (rentProviderName() !== 'simulator') throw new ValidationError('Test accounts are not available.');
+  if (rentProviderName(r.ctx.environment) !== 'simulator') throw new ValidationError('Test accounts are not available.');
   const method = testMethod(choice);
   if (method.kind !== 'bank' && !settings.acceptCards) throw new ValidationError('Cards aren’t accepted right now.');
   return withScope(r.ctx, P.billingWrite, (s) => saveMethod(s, r.account.id, method));
@@ -36,27 +37,27 @@ export async function addTestMethod(r: Resident, choice: string): Promise<Paymen
 /** The address of Stripe's page where the resident adds a bank account or card. */
 export async function stripeSetupUrl(r: Resident): Promise<string> {
   const settings = await requirePayments(r.ctx);
-  if (rentProviderName() !== 'stripe') throw new ValidationError('Stripe is not connected.');
+  if (rentProviderName(r.ctx.environment) !== 'stripe') throw new ValidationError('Stripe is not connected.');
   let customerRef = r.account.providerCustomerRef;
   if (!customerRef) {
-    customerRef = await createCustomer({ name: r.name, email: r.account.email, accountId: r.account.id });
+    customerRef = await createCustomer(r.ctx.environment, { name: r.name, email: r.account.email, accountId: r.account.id });
     await withScope(r.ctx, P.portalWrite, (s) => updateRecord(s, portalAccountEntity, r.account.id, { providerCustomerRef: customerRef }));
   }
-  return methodSetupUrl({ customerRef, cards: settings.acceptCards, returnUrl: portalUrl('payments/methods/added'), cancelUrl: portalUrl('payments/methods') });
+  return methodSetupUrl(r.ctx.environment, { customerRef, cards: settings.acceptCards, returnUrl: portalUrl('payments/methods/added'), cancelUrl: portalUrl('payments/methods') });
 }
 
 /** Back from Stripe's page: saves what was added there, if that page was this resident's. */
 export async function finishStripeSetup(r: Resident, sessionId: string): Promise<PaymentMethod | null> {
   await requirePayments(r.ctx);
-  if (rentProviderName() !== 'stripe' || !/^cs_test_[A-Za-z0-9]+$/.test(sessionId)) return null;
-  const { customerRef, method } = await finishedSetup(sessionId);
+  if (rentProviderName(r.ctx.environment) !== 'stripe' || !/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId)) return null;
+  const { customerRef, method } = await finishedSetup(r.ctx.environment, sessionId);
   if (!method || !customerRef || customerRef !== r.account.providerCustomerRef) return null;
   return withScope(r.ctx, P.billingWrite, (s) => saveMethod(s, r.account.id, method));
 }
 
 export function listMethods(r: Resident): Promise<PaymentMethod[]> {
   return withScope(r.ctx, P.moneyRead, (s) =>
-    s.db.select().from(sarePaymentMethods).where(and(s.where(sarePaymentMethods), eq(sarePaymentMethods.accountId, r.account.id), eq(sarePaymentMethods.provider, rentProviderName()))).orderBy(desc(sarePaymentMethods.isDefault), desc(sarePaymentMethods.createdAt)),
+    s.db.select().from(sarePaymentMethods).where(and(s.where(sarePaymentMethods), eq(sarePaymentMethods.accountId, r.account.id), eq(sarePaymentMethods.provider, rentProviderName(r.ctx.environment)))).orderBy(desc(sarePaymentMethods.isDefault), desc(sarePaymentMethods.createdAt)),
   );
 }
 
@@ -82,7 +83,7 @@ export function removeMethod(r: Resident, methodId: string): Promise<string> {
       const [next] = await s.db.select({ id: sarePaymentMethods.id }).from(sarePaymentMethods).where(and(s.where(sarePaymentMethods), eq(sarePaymentMethods.accountId, r.account.id), eq(sarePaymentMethods.provider, method.provider))).orderBy(desc(sarePaymentMethods.createdAt)).limit(1);
       if (next) await updateRecord(s, paymentMethodEntity, next.id, { isDefault: true });
     }
-    afterCommit(s, () => rentProvider(method.provider).forget(method.methodRef));
+    afterCommit(s, () => rentProvider(method.provider, r.ctx.environment).forget(method.methodRef));
     return methodName(method);
   });
 }

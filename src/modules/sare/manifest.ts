@@ -10,12 +10,14 @@ import { formatMoney, formatNumber } from '@/ui/format';
 import { ENTITIES, leaseEntity } from './entities';
 import { DashboardPage } from './pages/dashboard';
 import { LeasePage, LeasesPage, PeoplePage, PersonPage } from './pages/leases';
+import { NewLeasePage, RenewLeasePage } from './pages/lease-tools';
 import { ApplicationsPage, LeasingPage, ShowingsPage } from './pages/leasing';
 import { NewWorkOrderPage, VendorsPage, WorkOrderPage, WorkOrdersPage } from './pages/maintenance';
 import { BillingPage } from './pages/billing';
 import { DelinquencyPage, RentRollPage } from './pages/money';
 import { PortalConversationPage, PortalMessagesPage } from './pages/portal-messages';
 import { PortalPaymentPage, PortalPaymentsPage } from './pages/portal-payments';
+import { PayoutPage, PayoutsPage } from './pages/portal-payouts';
 import { PortalAccessPage, PortalAnnouncementsPage, PortalDocumentsPage } from './pages/portal-publishing';
 import { PropertiesPage, UnitPage } from './pages/properties';
 import { SettingsPage } from './pages/settings';
@@ -25,9 +27,11 @@ import { runAutopays } from './portal/autopay';
 import { orderPhoto, REPAIR_PHOTO } from './portal/maintenance';
 import { sendRentRemindersInScope } from './portal/reminders';
 import { catchUpPayments } from './portal/payments';
+import { payoutsConnected, syncPayouts } from './portal/payouts';
 import { sareLedgerEntries } from './schema';
 import { seedDemoData } from './seed';
 import { runMonthlyBillingInScope } from './services/billing';
+import { rollLeasesInScope } from './services/lease-rollover';
 import { dashboardSummary } from './services/dashboard';
 import { settingsDefaults, settingsFields, settingsSchema } from './settings';
 
@@ -39,7 +43,7 @@ export const sareModule = defineModule({
   description: "Leasing and management of SAI's owned and affiliated properties: apartments, commercial spaces, eHub. Replaces AppFolio.",
   plannedScope: [
     'Requirements to confirm with the Real Estate managers (docs/real-estate/QUESTIONS_FOR_MANAGERS.md)',
-    'Live rent payments through Stripe (the resident portal takes test payments now)',
+    'Switching on live rent payments and email to residents (built, waiting for the accounts and approval)',
     'Texts to residents; e-signing leases',
   ],
   permissions,
@@ -69,6 +73,8 @@ export const sareModule = defineModule({
         { path: 'people', title: 'Residents', permission: P.propertiesRead, component: PeoplePage },
         { path: 'people/:id', title: 'Resident', permission: P.propertiesRead, component: PersonPage },
         { path: 'leases', title: 'Leases', permission: P.propertiesRead, component: LeasesPage },
+        { path: 'leases/new', title: 'New lease', permission: P.recordsWrite, component: NewLeasePage },
+        { path: 'leases/:id/renew', title: 'Renew a lease', permission: P.recordsWrite, component: RenewLeasePage },
         { path: 'leases/:id', title: 'Lease', permission: P.propertiesRead, component: LeasePage },
         { path: 'rent-roll', title: 'Rent roll', permission: P.moneyRead, component: RentRollPage },
         { path: 'delinquency', title: 'Delinquency', permission: P.moneyRead, component: DelinquencyPage },
@@ -81,6 +87,8 @@ export const sareModule = defineModule({
         { path: 'portal/messages/:id', title: 'Conversation', permission: P.portalRead, component: PortalConversationPage },
         { path: 'portal/payments', title: 'Online payments', permission: P.moneyRead, component: PortalPaymentsPage },
         { path: 'portal/payments/:id', title: 'Online payment', permission: P.moneyRead, component: PortalPaymentPage },
+        { path: 'portal/payouts', title: 'Payouts', permission: P.moneyRead, component: PayoutsPage },
+        { path: 'portal/payouts/:id', title: 'Payout', permission: P.moneyRead, component: PayoutPage },
         { path: 'portal/announcements', title: 'Announcements', permission: P.portalRead, component: PortalAnnouncementsPage },
         { path: 'portal/documents', title: 'Shared documents', permission: P.portalRead, component: PortalDocumentsPage },
         { path: 'portal/access', title: 'Who can sign in', permission: P.portalRead, component: PortalAccessPage },
@@ -132,10 +140,20 @@ export const sareModule = defineModule({
   // switched it on in Business settings (both off by default: AppFolio still bills).
   // After it: autopay (which pays what was just billed), payments that lost their answer, and rent
   // reminders. All three do nothing while the resident portal is switched off.
+  // First of all, leases that start or end today, so the billing sees them as they are.
   scheduledTasks: [
+    { key: 'sare.leases', run: (s, now) => rollLeasesInScope(s, now) },
     { key: 'sare.monthly-billing', run: (s, now) => runMonthlyBillingInScope(s, now) },
     { key: 'sare.autopay', run: async (s, now) => { afterCommit(s, async () => void (await runAutopays(s.ctx, now))); return 'starting autopay'; } },
     { key: 'sare.payments-catch-up', run: async (s, now) => { afterCommit(s, async () => void (await catchUpPayments(s.ctx, now))); return 'checking open payments'; } },
+    {
+      key: 'sare.payouts',
+      run: async (s) => {
+        if (!payoutsConnected(s.ctx.environment)) return 'Stripe is not connected';
+        afterCommit(s, async () => void (await syncPayouts(s.ctx)));
+        return 'reading payouts';
+      },
+    },
     { key: 'sare.rent-reminders', run: (s, now) => sendRentRemindersInScope(s, now) },
   ],
   accountPortal: { permissions: RESIDENT_PORTAL_PERMISSIONS, load: async () => (await import('./portal/app')).residentPortal },

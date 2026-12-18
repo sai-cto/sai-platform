@@ -32,12 +32,12 @@ function CreditBox({ id }: { id: string }) {
   );
 }
 
-export function LeaseBillingCard({ ctx, leaseId, recurring, canBill }: { ctx: BusinessContext; leaseId: string; recurring: Recurring[]; canBill: boolean }) {
+export function LeaseBillingCard({ ctx, leaseId, here, recurring, canBill }: { ctx: BusinessContext; leaseId: string; here: boolean; recurring: Recurring[]; canBill: boolean }) {
   const slug = ctx.business.slug;
   const mode = ctx.environment;
   const from = nextMonth(monthOf(today()));
   return (
-    <Card title="Billing" description="One-off charges and credits go straight on the ledger, charged to the resident who holds the rent. Recurring charges are added with the rent on the 1st.">
+    <Card title="Billing" description={here ? 'One-off charges and credits go straight on the ledger, charged to the resident who holds the rent. Recurring charges are added with the rent on the 1st.' : 'AppFolio still bills this lease. Recurring charges you set up here start once it is switched to the console.'}>
       <h3 className="text-sm font-medium text-zinc-900">Recurring charges</h3>
       {recurring.length === 0 ? (
         <p className="mt-1 text-sm text-zinc-500">None. Rent is billed from the lease itself.</p>
@@ -65,8 +65,8 @@ export function LeaseBillingCard({ ctx, leaseId, recurring, canBill }: { ctx: Bu
             <CreditBox id="rc-credit" />
           </ActionForm>
 
-          <h3 className="mt-5 text-sm font-medium text-zinc-900">Add a charge or credit</h3>
-          <ActionForm action={addLeaseChargeAction.bind(null, slug, mode, leaseId)} submitLabel="Add to ledger" className="mt-1 grid grid-cols-1 items-end gap-2 sm:grid-cols-2 xl:grid-cols-[13rem_minmax(0,1fr)_8rem_10rem_auto_auto]">
+          {here ? <h3 className="mt-5 text-sm font-medium text-zinc-900">Add a charge or credit</h3> : null}
+          {here ? <ActionForm action={addLeaseChargeAction.bind(null, slug, mode, leaseId)} submitLabel="Add to ledger" className="mt-1 grid grid-cols-1 items-end gap-2 sm:grid-cols-2 xl:grid-cols-[13rem_minmax(0,1fr)_8rem_10rem_auto_auto]">
             <Field label="Account" htmlFor="lc-account">
               <Select id="lc-account" name="account" defaultValue="Cleaning">{CHARGE_ACCOUNTS.map((a) => <option key={a} value={a}>{a}</option>)}</Select>
             </Field>
@@ -74,7 +74,7 @@ export function LeaseBillingCard({ ctx, leaseId, recurring, canBill }: { ctx: Bu
             <Field label="Amount ($)" htmlFor="lc-amount"><input id="lc-amount" name="amount" required inputMode="decimal" placeholder="195.00" className={inputClass} /></Field>
             <Field label="Date" htmlFor="lc-day"><input id="lc-day" name="day" type="date" defaultValue={today()} className={inputClass} /></Field>
             <CreditBox id="lc-credit" />
-          </ActionForm>
+          </ActionForm> : null}
         </>
       ) : null}
     </Card>
