@@ -5,7 +5,7 @@
  *      to go after Settings › "Automatic emails wait" minutes, so a manager can read, edit or
  *      skip it in Emails first. A manager can also write one, or send one at once.
  *   2. The scheduled task brss.send-emails (every 15 minutes) sends what is due, through the mail
- *      channel (services/email/channel.ts: Microsoft 365 as brss@studentagencies.com).
+ *      channel (services/email/channel.ts: Microsoft 365, as the BRSS mailbox).
  *
  * WHO GETS IT (recipientFor): a customer only in Live, with the server's switch on
  * (BRSS_MAIL_CUSTOMERS=on, the CTO's) AND Settings › "Email customers" on. Otherwise, and always
@@ -163,8 +163,8 @@ async function claim(s: Scope, id: string, now: Date): Promise<Claim> {
     }
   }
   const channel = mailChannel();
-  if (!channel) {
-    await updateRecord(s, outboxEntity, id, { status: 'held', note: 'Email is not set up on this server yet (BRSS_MAIL_PROVIDER).' });
+  if (!channel || !mailFrom()) {
+    await updateRecord(s, outboxEntity, id, { status: 'held', note: 'Email is not set up on this server yet (BRSS_MAIL_PROVIDER, BRSS_MAIL_FROM).' });
     return null;
   }
   const route = recipientFor(s.ctx.environment, await loadSettings(s), row.toAddress);

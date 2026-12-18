@@ -1,5 +1,5 @@
 /**
- * Microsoft 365 through Microsoft Graph: sends as brss@studentagencies.com, with an Entra app
+ * Microsoft 365 through Microsoft Graph: sends as the BRSS mailbox (BRSS_MAIL_FROM), with an Entra app
  * that Exchange limits to that one mailbox (RBAC for Applications; setup in docs/brss/emails.md).
  * Modelled on HHMC's sender (src/modules/hhmc/services/email/graph.ts).
  *
@@ -19,8 +19,8 @@ export function graphMailConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Gr
   const tenantId = (env.BRSS_MAIL_TENANT_ID || env.MICROSOFT_TENANT_ID || '').trim();
   const clientId = env.BRSS_MAIL_CLIENT_ID?.trim() ?? '';
   const clientSecret = env.BRSS_MAIL_CLIENT_SECRET?.trim() ?? '';
-  const from = env.BRSS_MAIL_FROM?.trim() || 'brss@studentagencies.com';
-  return tenantId && clientId && clientSecret ? { tenantId, clientId, clientSecret, from } : null;
+  const from = env.BRSS_MAIL_FROM?.trim() ?? '';
+  return tenantId && clientId && clientSecret && from ? { tenantId, clientId, clientSecret, from } : null;
 }
 
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

@@ -113,7 +113,7 @@ used it). It is still in git history on `main` (commit `eacd4e2`).
 
 | # | Decision | Reason |
 |---|---|---|
-| 60 | BRSS sends through Microsoft Graph as brss@studentagencies.com, with its own Entra app ("SAI BRSS Mail") limited by Exchange RBAC for Applications to that one mailbox; its own small sender, modelled on HHMC's, not HHMC's code. | Salesforce sends from brss@; replies and the Sent copy stay in that mailbox. A module may not depend on another module. |
+| 60 | BRSS sends through Microsoft Graph as the brss@ mailbox (its address set on the server only, as in 45), with its own Entra app ("SAI BRSS Mail") limited by Exchange RBAC for Applications to that one mailbox; its own small sender, modelled on HHMC's, not HHMC's code. | Salesforce sends from brss@; replies and the Sent copy stay in that mailbox. A module may not depend on another module. |
 | 61 | Every email goes to a test inbox, marked [TEST], unless Live AND the server switch `BRSS_MAIL_CUSTOMERS=on` (Jai) AND Settings › "Email customers (Live)" (managers). Test mode never emails a customer. No test inbox: held. The demo site never sends. | "Ship it with sending in a test mode (test inbox only) until Jai turns it on." Two keys: one person cannot email every customer by mistake. |
 | 62 | Who gets an email is decided when it is sent, not when it is queued. | Switching customers off stops everything still waiting at once. |
 | 63 | Automatic emails wait (10 minutes by default) in Emails before they go; managers can change, skip or send them, write new ones and send again. | Managers asked to see and control what customers get. |

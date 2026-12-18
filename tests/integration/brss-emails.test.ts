@@ -31,7 +31,7 @@ import { DEFAULT_SETTINGS } from '@/modules/brss/settings';
 import { USERS, ctxFor } from './helpers';
 
 const INBOX = 'brss.test.inbox@example.com';
-const ENV_KEYS = ['BRSS_MAIL_CUSTOMERS', 'BRSS_MAIL_TEST_TO', 'DEMO_MODE'] as const;
+const ENV_KEYS = ['BRSS_MAIL_CUSTOMERS', 'BRSS_MAIL_TEST_TO', 'BRSS_MAIL_FROM', 'DEMO_MODE'] as const;
 const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 let mail = fakeMailChannel();
 
@@ -48,6 +48,7 @@ beforeEach(() => {
   delete process.env.BRSS_MAIL_CUSTOMERS;
   delete process.env.BRSS_MAIL_TEST_TO;
   delete process.env.DEMO_MODE;
+  process.env.BRSS_MAIL_FROM = 'brss@example.com';
 });
 afterEach(() => setMailChannelForTests(undefined));
 afterAll(async () => {
@@ -115,7 +116,7 @@ describe('BRSS emails: automatic emails wait, then go to the test inbox', () => 
     expect(went.every((m) => m.status === 'sent' && m.testCopy && m.sentTo === INBOX && m.sentAt && m.messageId)).toBe(true);
     const mine = mail.sent.filter((m) => m.text.includes(order.orderNumber));
     expect(mine).toHaveLength(2);
-    expect(mine.every((m) => m.to === INBOX && m.from === 'brss@studentagencies.com' && m.subject.startsWith('[TEST] ') && m.text.includes(`would have gone to ${email}`))).toBe(true);
+    expect(mine.every((m) => m.to === INBOX && m.from === 'brss@example.com' && m.subject.startsWith('[TEST] ') && m.text.includes(`would have gone to ${email}`))).toBe(true);
     expect(mail.sent.some((m) => m.to === email)).toBe(false);
   });
 

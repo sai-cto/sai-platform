@@ -2,12 +2,13 @@
  * How BRSS customer emails leave the building (docs/brss/emails.md). One channel per server,
  * chosen from the environment, never from the browser:
  *
- *   BRSS_MAIL_PROVIDER  "graph": Microsoft 365, as brss@studentagencies.com (graph.ts). The Sent
+ *   BRSS_MAIL_PROVIDER  "graph": Microsoft 365, as the BRSS mailbox (graph.ts). The Sent
  *                       folder keeps a copy and replies go to that mailbox.
  *                       "fake": records emails in memory and sends nothing (tests, e2e, local).
  *                       unset: no channel; emails are held ("email is not set up here").
  *   BRSS_MAIL_CLIENT_ID, BRSS_MAIL_CLIENT_SECRET (Secrets Manager), MICROSOFT_TENANT_ID,
- *   BRSS_MAIL_FROM (default brss@studentagencies.com).
+ *   BRSS_MAIL_FROM: the BRSS mailbox's address. Set on the server only (scripts/aws/brss-mail-setup.sh):
+ *   no business address is written in the code (docs/brss/decision-log.md, 45). Unset: emails are held.
  *
  * Who actually gets each email is decided in ../outbox.ts (recipientFor): the customer only in
  * Live with BRSS_MAIL_CUSTOMERS=on AND Settings › "Email customers" on; otherwise the test inbox.
@@ -47,8 +48,9 @@ export function fakeMailChannel() {
   return channel;
 }
 
+/** The address emails are sent from; '' when the server has none (then nothing is sent). */
 export function mailFrom(env: NodeJS.ProcessEnv = process.env): string {
-  return env.BRSS_MAIL_FROM?.trim() || 'brss@studentagencies.com';
+  return env.BRSS_MAIL_FROM?.trim() ?? '';
 }
 
 export function mailChannelFromEnv(env: NodeJS.ProcessEnv = process.env): MailChannel | null {

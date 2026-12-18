@@ -1,6 +1,6 @@
 # BRSS customer emails
 
-BRSS emails customers from **brss@studentagencies.com** through Microsoft 365 (Microsoft Graph),
+BRSS emails customers from **the brss@ mailbox** (Salesforce's org-wide address) through Microsoft 365 (Microsoft Graph),
 the same way Hired Hands does (`docs/hhmc-emails.md`). **Until Jai turns customers on, every
 email goes to a test inbox, marked [TEST]. No customer gets anything.**
 
@@ -37,7 +37,7 @@ Texts are never sent (no Twilio account yet): they are saved in Emails.
 
 ## The emails
 
-Salesforce sends these from the org-wide address brss@studentagencies.com. "Here" is what this
+Salesforce sends these from the org-wide address, the brss@ mailbox. "Here" is what this
 app does now. Group = the Settings switch that turns it off.
 
 | # | Salesforce email | When | Here | Group |
@@ -81,11 +81,11 @@ Mailbox setup, once (as for Hired Hands; about 20 minutes):
    (`Connect-ExchangeOnline`), with the app's client id and its Enterprise application object id:
    ```powershell
    New-ServicePrincipal -AppId <client id> -ObjectId <enterprise app object id> -DisplayName "SAI BRSS Mail"
-   New-ManagementScope -Name "SAI BRSS Mail - brss mailbox only" -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'brss@studentagencies.com'"
+   New-ManagementScope -Name "SAI BRSS Mail - brss mailbox only" -RecipientRestrictionFilter "PrimarySmtpAddress -eq '<the brss@ mailbox address>'"
    New-ManagementRoleAssignment -App <client id> -Role "Application Mail.Send" -CustomResourceScope "SAI BRSS Mail - brss mailbox only"
    New-ManagementRoleAssignment -App <client id> -Role "Application Mail.Read" -CustomResourceScope "SAI BRSS Mail - brss mailbox only"
-   Test-ServicePrincipalAuthorization -Identity <client id> -Resource brss@studentagencies.com   # InScope: True
-   Test-ServicePrincipalAuthorization -Identity <client id> -Resource hiredhands@studentagencies.com   # InScope: False
+   Test-ServicePrincipalAuthorization -Identity <client id> -Resource <the brss@ mailbox address>   # InScope: True
+   Test-ServicePrincipalAuthorization -Identity <client id> -Resource <any other mailbox, e.g. hiredhands@>   # InScope: False
    ```
    Mail.Read is used only to find each email's Sent copy (its Message-ID) and to check a send that
    timed out before it is sent again.
@@ -95,10 +95,10 @@ Mailbox setup, once (as for Hired Hands; about 20 minutes):
    email goes there, marked [TEST], until customers are switched on.
 5. **Put it on AWS**, signed in as an admin (`aws sso login --profile sai`):
    ```sh
-   scripts/aws/brss-mail-setup.sh <client id> <test inbox>
+   scripts/aws/brss-mail-setup.sh <client id> <the brss@ mailbox address> <test inbox>
    ```
    It lets the console read `sai/console/brss-mail-*`, asks for the secret without echoing it
-   (Secrets Manager `sai/console/brss-mail-client-secret`), records the client id and test inbox in
+   (Secrets Manager `sai/console/brss-mail-client-secret`), records the client id, the mailbox and the test inbox in
    `.env.aws`, and restarts the console. Emails then go to the test inbox.
 6. **Check it**: in the console, Test mode › BRSS › Emails › Write an email. It arrives in the test
    inbox as "[TEST] …", from brss@, and is in brss@'s Sent folder.
@@ -119,7 +119,7 @@ on this server"), and can be sent later with Send now.
 | --- | --- |
 | `BRSS_MAIL_PROVIDER` | `graph` (set by console-service.sh once the secret and client id exist) or `fake` (tests: records, sends nothing). Unset: emails are held. |
 | `BRSS_MAIL_CLIENT_ID`, `BRSS_MAIL_CLIENT_SECRET` | The SAI BRSS Mail app. The secret comes from Secrets Manager only. Tenant: `MICROSOFT_TENANT_ID`. |
-| `BRSS_MAIL_FROM` | Default brss@studentagencies.com. |
+| `BRSS_MAIL_FROM` | The brss@ mailbox's address (set by the setup script). Not in the code: unset, nothing is sent. |
 | `BRSS_MAIL_TEST_TO` | The test inbox, when Settings › Emails has none. |
 | `BRSS_MAIL_CUSTOMERS` | `on` lets Live emails reach customers (with the Settings switch). Jai's switch. |
 

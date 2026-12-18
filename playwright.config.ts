@@ -52,6 +52,7 @@ export default defineConfig({
       // BRSS customer emails: an in-memory fake channel, to the test inbox only (never a customer).
       BRSS_MAIL_PROVIDER: 'fake',
       BRSS_MAIL_TEST_TO: 'brss.test.inbox@example.com',
+      BRSS_MAIL_FROM: 'brss@example.com',
       BRSS_MAIL_CUSTOMERS: '',
       NEXT_TELEMETRY_DISABLED: '1',
       // The dev server compiles every page the tests open; with HHMC's pages it reached Next's

@@ -44,7 +44,7 @@ MAPS_SERVER=$(secret_arn google-maps-server-key); MAPS_BROWSER=$(secret_arn goog
 # and .env.aws names the app (HHMC_MAIL_CLIENT_ID).
 HHMC_MAIL_SECRET=$(secret_arn hhmc-mail-client-secret)
 # BRSS customer emails through Microsoft 365 as brss@ (docs/brss/emails.md): on once the client
-# secret exists and .env.aws names the app (BRSS_MAIL_CLIENT_ID). Customers themselves are emailed
+# secret exists and .env.aws names the app and the mailbox (BRSS_MAIL_CLIENT_ID, BRSS_MAIL_FROM). Customers themselves are emailed
 # only with BRSS_MAIL_CUSTOMERS=on in .env.aws (the CTO's switch) AND the managers' Settings switch.
 BRSS_MAIL_SECRET=$(secret_arn brss-mail-client-secret)
 # The Cornellian's read-only Shopify connection (docs/cornellian.md): on once its secrets exist.
@@ -61,7 +61,7 @@ const e = process.env;
 const anet = Boolean(e.ANET_SB_LOGIN && e.ANET_SB_KEY && e.ANET_SB_SIG);
 const anetLive = anet && e.AUTHORIZENET_LIVE === "true" && Boolean(e.ANET_LV_LOGIN && e.ANET_LV_KEY && e.ANET_LV_SIG);
 const hhmcMail = Boolean(e.HHMC_MAIL_SECRET && e.HHMC_MAIL_CLIENT_ID);
-const brssMail = Boolean(e.BRSS_MAIL_SECRET && e.BRSS_MAIL_CLIENT_ID);
+const brssMail = Boolean(e.BRSS_MAIL_SECRET && e.BRSS_MAIL_CLIENT_ID && e.BRSS_MAIL_FROM);
 const env = {
   NODE_ENV: "production", AWS_REGION: e.AWS_REGION,
   PILOT_MODE: e.PILOT_MODE, PILOT_ACCOUNTS: e.PILOT_ACCOUNTS,
@@ -86,7 +86,7 @@ const env = {
   ...(anetLive ? { AUTHORIZENET_LIVE_ENABLED: "true" } : {}),
   // BRSS cards: Stripe test mode once its key exists (the app refuses a live key and live data).
   ...(e.BRSS_STRIPE_KEY ? { BRSS_CARD_PROCESSOR: "stripe" } : {}),
-  ...(brssMail ? { BRSS_MAIL_PROVIDER: "graph", BRSS_MAIL_CLIENT_ID: e.BRSS_MAIL_CLIENT_ID, BRSS_MAIL_FROM: e.BRSS_MAIL_FROM || "brss@studentagencies.com", BRSS_MAIL_TEST_TO: e.BRSS_MAIL_TEST_TO } : {}),
+  ...(brssMail ? { BRSS_MAIL_PROVIDER: "graph", BRSS_MAIL_CLIENT_ID: e.BRSS_MAIL_CLIENT_ID, BRSS_MAIL_FROM: e.BRSS_MAIL_FROM, BRSS_MAIL_TEST_TO: e.BRSS_MAIL_TEST_TO } : {}),
   ...(brssMail && e.BRSS_MAIL_CUSTOMERS === "on" ? { BRSS_MAIL_CUSTOMERS: "on" } : {}),
   ...(hhmcMail ? { HHMC_MAIL_PROVIDER: "graph", HHMC_MAIL_CLIENT_ID: e.HHMC_MAIL_CLIENT_ID, HHMC_MAIL_FROM: e.HHMC_MAIL_FROM || "hiredhands@studentagencies.com", HHMC_TEST_EMAIL_TO: e.HHMC_TEST_EMAIL_TO } : {}),
 };

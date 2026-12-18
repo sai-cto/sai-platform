@@ -66,13 +66,13 @@ async function SendingBanner({ ctx, basePath }: Pick<PortalPageProps, 'ctx' | 'b
   if (state.customers)
     return (
       <Note tone="green" title="Customers get these emails" testId="email-mode">
-        Sent from {state.from}. Automatic emails wait {state.delayMinutes} minutes before they go, so you can change or skip them here.
+        Sent from {state.from || 'the BRSS mailbox'}. Automatic emails wait {state.delayMinutes} minutes before they go, so you can change or skip them here.
       </Note>
     );
   if (state.testInbox)
     return (
       <Note tone="blue" title={ctx.environment === 'sandbox' ? 'Test mode: no customer gets an email' : 'Customers are not emailed yet: no customer gets an email'} testId="email-mode">
-        Every email goes to the test inbox, {state.testInbox}, marked [TEST], from {state.from}{state.channel ? '' : ' (once email is set up on this server)'}. Automatic emails wait {state.delayMinutes} minutes first.{settings}
+        Every email goes to the test inbox, {state.testInbox}, marked [TEST], from {state.from || 'the BRSS mailbox'}{state.channel && state.from ? '' : ' (once email is set up on this server)'}. Automatic emails wait {state.delayMinutes} minutes first.{settings}
       </Note>
     );
   return (

@@ -20,13 +20,14 @@ function fakeGraph(answers: { send?: () => Response | Promise<Response>; sent?: 
   return { calls, fetchImpl };
 }
 
-const config = { tenantId: 'tenant-1', clientId: 'client-1', clientSecret: 'very-secret-value', from: 'brss@studentagencies.com' };
-const message = { from: 'brss@studentagencies.com', to: 'brss.test.inbox@example.com', subject: 'Hello', text: 'Line one\n\nSee https://example.com/x?a=1&b=2', trackingId: 'brss-123' };
+const config = { tenantId: 'tenant-1', clientId: 'client-1', clientSecret: 'very-secret-value', from: 'brss@example.com' };
+const message = { from: 'brss@example.com', to: 'brss.test.inbox@example.com', subject: 'Hello', text: 'Line one\n\nSee https://example.com/x?a=1&b=2', trackingId: 'brss-123' };
 
 describe('BRSS Microsoft 365 sender', () => {
-  it('reads its settings from the environment only when all three are set', () => {
+  it('reads its settings from the environment only when all four are set', () => {
     expect(graphMailConfigFromEnv({ MICROSOFT_TENANT_ID: 't', BRSS_MAIL_CLIENT_ID: 'c' } as never)).toBeNull();
-    expect(graphMailConfigFromEnv({ MICROSOFT_TENANT_ID: 't', BRSS_MAIL_CLIENT_ID: 'c', BRSS_MAIL_CLIENT_SECRET: 's' } as never)).toEqual({ tenantId: 't', clientId: 'c', clientSecret: 's', from: 'brss@studentagencies.com' });
+    expect(graphMailConfigFromEnv({ MICROSOFT_TENANT_ID: 't', BRSS_MAIL_CLIENT_ID: 'c', BRSS_MAIL_CLIENT_SECRET: 's' } as never)).toBeNull();
+    expect(graphMailConfigFromEnv({ MICROSOFT_TENANT_ID: 't', BRSS_MAIL_CLIENT_ID: 'c', BRSS_MAIL_CLIENT_SECRET: 's', BRSS_MAIL_FROM: 'brss@example.com' } as never)).toEqual({ tenantId: 't', clientId: 'c', clientSecret: 's', from: 'brss@example.com' });
   });
 
   it('sends as the BRSS mailbox with the tracking id, signs in once, and finds the Message-ID', async () => {
@@ -36,7 +37,7 @@ describe('BRSS Microsoft 365 sender', () => {
     await channel.send({ ...message, trackingId: 'brss-124' });
     expect(graph.calls.filter((c) => c.url.includes('login.microsoftonline.com'))).toHaveLength(1);
     const send = graph.calls.find((c) => c.url.endsWith('/sendMail'))!;
-    expect(send.url).toBe('https://graph.microsoft.com/v1.0/users/brss%40studentagencies.com/sendMail');
+    expect(send.url).toBe('https://graph.microsoft.com/v1.0/users/brss%40example.com/sendMail');
     const body = JSON.parse(String(send.init.body));
     expect(body.message.toRecipients).toEqual([{ emailAddress: { address: 'brss.test.inbox@example.com' } }]);
     expect(body.message.internetMessageHeaders).toEqual([{ name: 'X-SAI-Email-Id', value: 'brss-123' }]);

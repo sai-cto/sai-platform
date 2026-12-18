@@ -12,7 +12,7 @@ case "$NAME" in
   microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key) ;;
   # The client secret of the "SAI HHMC Mail" Entra app (sends as hiredhands@studentagencies.com only).
   hhmc-mail-client-secret) ;;
-  # The client secret of the "SAI BRSS Mail" Entra app (sends as brss@studentagencies.com only).
+  # The client secret of the "SAI BRSS Mail" Entra app (sends as the BRSS mailbox only).
   brss-mail-client-secret) ;;
   # The Cornellian's Shopify app (read only): client ID and secret, or an older custom app's token.
   cornellian-shopify-client-id|cornellian-shopify-client-secret|cornellian-shopify-admin-token) ;;
