@@ -59,9 +59,9 @@ describe('orders become beds', () => {
   });
   test('a person’s correction of the address survives the next import', async () => {
     const [b] = await bedsOf('8002');
-    await updatePlace(manager, b.rental.id, { studentName: 'Ana Example', phone: '', email: '', building: 'donlon', room: 'rm 534', placeNotes: 'Side door', seenAt: b.rental.updatedAt.toISOString() });
+    await updatePlace(manager, b.rental.id, { studentName: 'Ana Example', phone: '', email: '', building: 'donlon', room: 'rm 555', placeNotes: 'Side door', seenAt: b.rental.updatedAt.toISOString() });
     await importOrders({ name: '8002', address: 'Balch Hall 100' });
-    expect((await bedsOf('8002'))[0]).toMatchObject({ needsAddress: false, rental: { building: 'Mary Donlon Hall', room: '534' } });
+    expect((await bedsOf('8002'))[0]).toMatchObject({ needsAddress: false, rental: { building: 'Mary Donlon Hall', room: '555' } });
   });
   test('two people saving the same form: the second is told, not overwritten', async () => {
     const [b] = await bedsOf('8002');
@@ -223,7 +223,7 @@ describe('finding and downloading', () => {
   test('search by order, name and dorm', async () => {
     const hits = await searchCbb(manager, '#8002', '/b');
     expect(hits[0]).toMatchObject({ group: 'Rentals', label: '#8002 · Ana Example' });
-    expect((await searchCbb(manager, 'donlon 534', '/b')).some((h) => h.label.includes('8002'))).toBe(true);
+    expect((await searchCbb(manager, 'donlon 555', '/b')).some((h) => h.label.includes('8002'))).toBe(true);
     expect(await searchCbb(manager, 'x', '/b')).toEqual([]);
   });
   test('spreadsheets follow the filters; an unknown list is nothing', async () => {

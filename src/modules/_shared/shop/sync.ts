@@ -88,12 +88,17 @@ async function saveCustomers(s: Scope, rows: SourceCustomer[], problems: SyncPro
 
 // ---- orders ----------------------------------------------------------------------------------------
 
-/** A CSV names the buyer only by email: the customer already here with it, if there is exactly one. */
+const lastTen = (phone: string | null): string => (phone ?? '').replace(/\D/g, '').slice(-10);
+
+/** A CSV names the buyer only by email or phone: the customer already here with it, if there is exactly one. */
 function customerFor(source: SourceOrder, byShopifyId: Map<string, Customer>): Customer | undefined {
   if (source.customer) return byShopifyId.get(source.customer.shopifyId);
-  if (!source.buyerEmail) return undefined;
-  const matches = [...byShopifyId.values()].filter((c) => !c.archivedAt && c.email?.toLowerCase() === source.buyerEmail);
-  return matches.length === 1 ? matches[0] : undefined;
+  const people = [...byShopifyId.values()].filter((c) => !c.archivedAt);
+  const byEmail = source.buyerEmail ? people.filter((c) => c.email?.toLowerCase() === source.buyerEmail) : [];
+  if (byEmail.length === 1) return byEmail[0];
+  const phone = lastTen(source.buyerPhone);
+  const byPhone = phone.length === 10 ? people.filter((c) => lastTen(c.phone) === phone) : [];
+  return byPhone.length === 1 ? byPhone[0] : undefined;
 }
 
 async function saveOrder(s: Scope, shop: Shop, source: SourceOrder, existing: ShopOrder | undefined, readFrom: ReadFrom, customerId: string | null): Promise<{ row: ShopOrder; outcome: Outcome }> {
@@ -103,7 +108,9 @@ async function saveOrder(s: Scope, shop: Shop, source: SourceOrder, existing: Sh
   if (!existing) return { row: await createRecord(s, shop.orders, { orderNumber, ...rest, readFrom, customerId }), outcome: 'created' };
   // A file may be older than what the live connection read, so it only ever adds missing orders.
   if (existing.archivedAt || (readFrom === 'file' && existing.readFrom === 'shopify')) return { row: existing, outcome: 'unchanged' };
-  const row = await updateRecord(s, shop.orders, existing.id, { ...rest, shopifyId: rest.shopifyId ?? existing.shopifyId, readFrom, customerId: customerId ?? existing.customerId });
+  // A file without the order form's answers never takes away the ones already here.
+  const lines = readFrom === 'file' ? likeJsonb(facts.lines.map((line, at) => (line.properties.length || existing.lines[at]?.title !== line.title ? line : { ...line, properties: existing.lines[at].properties }))) : rest.lines;
+  const row = await updateRecord(s, shop.orders, existing.id, { ...rest, lines, shopifyId: rest.shopifyId ?? existing.shopifyId, readFrom, customerId: customerId ?? existing.customerId });
   return { row, outcome: didChange(existing, row) ? 'updated' : 'unchanged' };
 }
 

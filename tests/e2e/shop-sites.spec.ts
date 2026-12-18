@@ -18,14 +18,14 @@ test('a student rents a bed, and the manager sees it', async ({ page }) => {
   await page.getByRole('button', { name: 'Add to cart' }).click();
   await expect(page).toHaveURL(`${BEDS}/cart`);
   await page.getByRole('link', { name: 'Check out' }).click();
-  for (const [label, value] of [['Email', 'browser.student@example.com'], ['First name', 'Robin'], ['Last name', 'Browser'], ['Address', '534 Mary Donlon Hall'], ['City', 'Ithaca'], ['State', 'NY'], ['ZIP code', '14853'], ['Phone', '(607) 555-0143']]) await page.getByLabel(label, { exact: true }).fill(value);
+  for (const [label, value] of [['Email', 'browser.student@example.com'], ['First name', 'Robin'], ['Last name', 'Browser'], ['Address', '555 Mary Donlon Hall'], ['City', 'Ithaca'], ['State', 'NY'], ['ZIP code', '14853'], ['Phone', '(607) 555-0143']]) await page.getByLabel(label, { exact: true }).fill(value);
   await page.getByRole('button', { name: 'Place order' }).click();
   await expect(page.getByRole('heading', { name: 'Thank you, Robin!' })).toBeVisible();
 
   await loginAs(page, SEED.cbbAdmin);
   await page.goto('/console/cbb/sandbox/app/rentals?q=Robin');
   const row = page.getByTestId('rental-row');
-  await expect(row).toContainText('Mary Donlon Hall 534');
+  await expect(row).toContainText('Mary Donlon Hall 555');
   await row.getByRole('link').first().click();
   await expect(page.getByText('Placed on the website')).toBeVisible();
 });
