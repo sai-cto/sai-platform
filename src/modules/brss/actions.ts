@@ -19,6 +19,7 @@ import { addEarlierItems, addVisitItems, addVisitLine, answerPacking, completeVi
 import { createCustomer, updateCustomer, type CustomerForm } from './services/customers';
 import { setLocationForMany, setOrderItemsStatus, updateItem } from './services/items';
 import { applyHousing, createMoveRequest, previewHousing, setIssueResolved, updateMoveRequest, type HousingResult, type MoveInput } from './services/manager';
+import { updateMessage } from './services/requests';
 import { addOrderLine, createOrder, markDiscarded, recordPayment, removeOrderLine, setOrderStatus, updateOrder, type OrderEdit, type OrderInput } from './services/orders';
 import { cancelCardAttempt, chargeFeeIfSwitchedOn, officeAccess, payByCard, refundPayment, removeSavedCard, startSavingCard, type CardPayInput, type PayResult } from './services/payments';
 import { P } from './permissions';
@@ -142,7 +143,7 @@ export async function recordPaymentAction(slug: string, mode: string, id: string
 export async function refundAction(slug: string, mode: string, id: string, paymentId: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
     const result = await refundPayment(ctx, id, paymentId, { amount: text(form, 'amount'), notes: text(form, 'notes') });
-    return result.throughProcessor ? `Refunded ${formatMoney(result.cents)} to the card through Stripe (test mode).` : `Refund of ${formatMoney(result.cents)} recorded. No money was moved here: refund the customer outside this app.`;
+    return result.throughProcessor ? `Refunded ${formatMoney(result.cents)} to the card through Stripe${ctx.environment === 'live' ? '' : ' (test mode)'}.` : `Refund of ${formatMoney(result.cents)} recorded. No money was moved here: refund the customer outside this app.`;
   });
 }
 
@@ -467,6 +468,13 @@ export async function updateMoveAction(slug: string, mode: string, id: string, _
   return run(slug, mode, async (ctx) => {
     await updateMoveRequest(ctx, id, moveFields(form));
     return 'Move request saved.';
+  });
+}
+
+export async function updateMessageAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    await updateMessage(ctx, id, { status: text(form, 'status'), notes: text(form, 'notes') });
+    return 'Message saved.';
   });
 }
 

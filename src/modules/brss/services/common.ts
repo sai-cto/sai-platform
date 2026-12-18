@@ -11,9 +11,12 @@ export function today(now: Date = new Date()): string {
   return dayInZone(now, TIME_ZONE);
 }
 
-/** A manager (BRSS Admin): holds the manager permissions. Crew (BRSS Staff) do not. */
+/**
+ * A manager (BRSS Admin): holds the manager permissions. Crew (BRSS Staff) do not, and neither does
+ * a customer on the website or a webhook, whose service code holds the same permissions.
+ */
 export function isManager(ctx: BusinessContext): boolean {
-  return can(ctx, P.ordersWrite);
+  return ctx.role !== 'customer_link' && can(ctx, P.ordersWrite);
 }
 
 /** "12.50" → 1250. Empty → null. Throws a message a person can act on. */

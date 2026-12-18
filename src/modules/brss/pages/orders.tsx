@@ -350,6 +350,7 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
             <OrderStatusBadge status={order.status} />
             <OrderTypes types={order.types} />
             {order.isTest ? <TestBadge /> : null}
+            {order.placedOnline ? <Badge tone="blue">Placed online</Badge> : null}
             {order.unpaidItems > 0 ? <Badge tone="amber">{order.unpaidItems} unpaid</Badge> : null}
             {order.sfId ? <span className="text-xs text-zinc-500">from Salesforce {order.sfId}</span> : null}
           </span>
@@ -779,7 +780,7 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
                     {p.kind === 'authorize' ? 'Card authorization ($1 hold)' : p.method ? PAYMENT_METHOD_LABELS[p.method] : '—'}
                     {p.cardLast4 ? ` · ${p.cardBrand ?? 'card'} ••${p.cardLast4}` : ''}
                     {p.reference ? <span className="block text-xs text-zinc-500">{p.reference}</span> : null}
-                    {p.provider ? <span className="block text-xs text-zinc-500">{p.provider === 'stripe' ? 'Charged through Stripe (test mode)' : 'Charged through the simulator (pretend money)'}</span> : null}
+                    {p.provider ? <span className="block text-xs text-zinc-500">{p.provider === 'stripe' ? `Charged through Stripe${mode === 'live' ? '' : ' (test mode)'}` : 'Charged through the simulator (pretend money)'}</span> : null}
                   </Td>
                   <Td className="text-xs text-zinc-600">{p.amountDescription ?? amountDescription({ subtotalCents: p.subtotalCents ?? 0, discountCents: p.discountCents ?? 0, taxCents: p.taxCents ?? 0, tipCents: p.tipCents ?? 0, totalCents: p.amountCents })}</Td>
                   <Td className="text-right tabular-nums">{formatMoney(p.amountCents)}</Td>
@@ -790,7 +791,7 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
                         <div className="space-y-3">
                           {p.provider ? (
                             <Note tone="blue" title={p.provider === 'stripe' ? 'Refunded to the card through Stripe' : 'Refunded to the card through the simulator'}>
-                              Up to {formatMoney(p.amountCents - p.refundedCents)}. The money goes back to the card it was charged on{p.provider === 'stripe' ? ' (Stripe test mode: no real money)' : ' (simulator: pretend money)'}.
+                              Up to {formatMoney(p.amountCents - p.refundedCents)}. The money goes back to the card it was charged on{p.provider === 'stripe' ? (mode === 'live' ? '' : ' (Stripe test mode: no real money)') : ' (simulator: pretend money)'}.
                             </Note>
                           ) : (
                             <Note tone="blue" title="Records a refund made outside this app">

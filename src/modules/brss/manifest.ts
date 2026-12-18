@@ -16,6 +16,7 @@ import { PerformancePage } from './pages/performance';
 import { FindItemPage, ItemPage, ItemsPage } from './pages/items';
 import { OutboxComposePage, OutboxMessagePage, OutboxPage } from './pages/emails';
 import { HousingPage, IssuesPage, MovePage, MovesPage, ReportsPage } from './pages/manager';
+import { MessagePage, MessagesPage } from './pages/messages';
 import { NewOrderPage, OrderPage, OrdersPage } from './pages/orders';
 import { PricesPage, SETTINGS_AREAS, SettingsPage } from './pages/settings';
 import { VisitPage } from './pages/visit';
@@ -31,6 +32,7 @@ import { catchUpCardAttempts, chargeOverdueStorage, handleCardEvent } from './se
 import { queueReminderEmails } from './services/reminders';
 import { readCardEvent } from './payments/stripe';
 import type { CardEvent } from './payments/types';
+import { settleOpenCheckouts } from './site/checkout';
 
 export const brssModule = defineModule({
   key: 'brss',
@@ -39,9 +41,9 @@ export const brssModule = defineModule({
   status: 'in_development',
   description: 'Storage and shipping for Cornell students: orders, appointments, items in the warehouse, and the crew app.',
   plannedScope: [
-    'Card payments with live money (now: Stripe test mode, in Test mode only; live mode records what was paid and how)',
+    'Card payments with live money: built, off until the CTO switches them on (docs/brss/payments.md)',
     'Customer emails to customers themselves (now: sent to the test inbox until the CTO switches customers on), and texts (saved, not sent)',
-    'The customer booking website',
+    'The customer website on its own domain (now: a test address, on test data: docs/brss/customer-site.md)',
     'Google Maps and route planning',
   ],
   permissions,
@@ -60,6 +62,7 @@ export const brssModule = defineModule({
         { label: 'Items', path: 'items' },
         { label: 'Find item', path: 'find-item' },
         { label: 'Campus moves', path: 'moves' },
+        { label: 'Messages', path: 'messages' },
         { label: 'Emails', path: 'outbox' },
         { label: 'Issues', path: 'issues' },
         { label: 'Reports', path: 'reports' },
@@ -89,6 +92,8 @@ export const brssModule = defineModule({
         { path: 'items/:id', title: 'Item', permission: P.ordersRead, component: ItemPage },
         { path: 'moves', title: 'Campus moves', permission: P.ordersRead, component: MovesPage },
         { path: 'moves/:id', title: 'Move request', permission: P.ordersRead, component: MovePage },
+        { path: 'messages', title: 'Messages', permission: P.ordersRead, component: MessagesPage },
+        { path: 'messages/:id', title: 'Message', permission: P.ordersRead, component: MessagePage },
         { path: 'reports', title: 'Reports', permission: P.reportsRead, component: ReportsPage },
         { path: 'outbox', title: 'Emails', permission: P.ordersRead, component: OutboxPage },
         { path: 'outbox/new', title: 'Write an email', permission: P.ordersWrite, component: OutboxComposePage },
@@ -161,6 +166,8 @@ export const brssModule = defineModule({
   // Stripe; the monthly overdue storage charge runs only where its switch is on.
   scheduledTasks: [
     { key: 'brss.card-catch-up', run: (s, now) => catchUpCardAttempts(s.ctx, now) },
+    // Website checkouts whose customer left before the card answered: finished or undone.
+    { key: 'brss.site-checkouts', run: (s, now) => settleOpenCheckouts(s.ctx, now) },
     // Runs only where Settings → "Charge for overdue storage" is on (checked by the service).
     { key: 'brss.overdue-storage', run: (s, now) => chargeOverdueStorage(s.ctx, now) },
     // Emails (docs/brss/emails.md): reminders are queued, then what is due is sent. Where each
@@ -178,7 +185,19 @@ export const brssModule = defineModule({
       webhook: { environment: 'sandbox', read: (payload, headers) => readCardEvent(payload, headers.get('stripe-signature')) },
       run: (ctx, body) => handleCardEvent(ctx, body as CardEvent).then(() => undefined),
     },
+    {
+      // The live Stripe account's webhook: refused until its own secret is set on the server.
+      key: 'brss.card-events-live',
+      permissions: [P.paymentsRead, P.paymentsWrite, P.crewUse, P.ordersRead, P.ordersWrite, P.appointmentsManage],
+      webhook: { environment: 'live', read: (payload, headers) => readCardEvent(payload, headers.get('stripe-signature'), 'live') },
+      run: (ctx, body) => handleCardEvent(ctx, body as CardEvent).then(() => undefined),
+    },
   ],
+  // bigredboxes.com, for customers (docs/brss/customer-site.md). At CUSTOMER_SITE_URL only.
+  customerSite: {
+    permissions: [P.ordersRead, P.ordersWrite, P.appointmentsManage, P.customersManage, P.paymentsRead, P.paymentsWrite, P.movesManage, P.crewUse, 'customers.read', 'customers.write'],
+    load: async () => (await import('./site/handle')).brssSite,
+  },
   seedDemoData,
   // Run from inside the app, as HHMC is: one row of sections for everyone (the CTO included),
   // with Data and Activity log next to Settings, and Business settings and People and access

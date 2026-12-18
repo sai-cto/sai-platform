@@ -247,6 +247,12 @@ export type AccountPortalApp = {
   processorNews: (payload: string, headers: Headers) => Promise<{ status: number; body: string }>;
 };
 
+/**
+ * A business's public website with its customers' accounts (src/core/sites), served at its own
+ * address. `handle` answers every request there; `path` is the address split at the slashes.
+ */
+export type CustomerSiteApp = { handle: (request: Request, path: string[]) => Promise<Response> };
+
 export type ModuleManifest = {
   /** Must equal the slug of the business this module serves (the name used in its URLs). */
   key: string;
@@ -299,6 +305,12 @@ export type ModuleManifest = {
    * purpose's; the module narrows every query to the signed-in account.
    */
   accountPortal?: { permissions: string[]; load: () => Promise<AccountPortalApp> };
+  /**
+   * The business's own website, where customers sign up, order and pay (src/core/sites).
+   * `permissions` is what its service code may use (module permissions, the core ones a customer link
+   * may hold, and customers.write: people sign up there). Every query is narrowed to the customer.
+   */
+  customerSite?: { permissions: string[]; load: () => Promise<CustomerSiteApp> };
   widgets: WidgetDef[];
   /**
    * The console's search box (Ctrl/Cmd-K) on this business's pages: records matching what was
