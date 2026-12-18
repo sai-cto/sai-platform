@@ -30,7 +30,7 @@ export function loginPage(o: { username?: string; startUrl: string; problem?: st
 <p style="margin: 0; font-size: 18px; color: #3F3833; max-width: 30rem">Log in to book a pickup, schedule your delivery, reschedule an appointment or see what you have in storage.</p>
 <div style="display: flex; flex-direction: column; border-top: 3px solid #1A1614">
 ${row('New here?', html`<a href="/BRSS_SelfRegistration" style="font-weight: 800">Create an account</a>`)}
-${row('Need help?', html`<span><a href="tel:+16075243130" style="font-weight: 800">(607) 524-3130</a> or <a href="mailto:brss@studentagencies.com" style="font-weight: 800">brss@studentagencies.com</a></span>`)}
+${row('Need help?', html`<span><a href="tel:+16075243130" style="font-weight: 800">(607) 524-3130</a> or <a href="mailto:brss@studentagencies.com" style="font-weight: 800">brss@<wbr>studentagencies.com</a></span>`)}
 </div>
 </div>
 <div style="${CARD}">

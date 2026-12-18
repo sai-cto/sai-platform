@@ -247,7 +247,7 @@ ${renderSteps(stepsFor(b, data), state, b, errors, 'Complete Order')}</div>
 }
 
 export function bookingPage(): Html {
-  return html`<div class="main order complex-order"><div class="wrapper"><h1>Create Shipping/Storage Order</h1><div data-region="wizard">${chooser(EMPTY)}</div></div></div>`;
+  return html`<div class="main order complex-order"><div class="wrapper"><h1>Create Shipping/<wbr />Storage Order</h1><div data-region="wizard">${chooser(EMPTY)}</div></div></div>`;
 }
 
 // ---- what the buttons do ---------------------------------------------------------------------------

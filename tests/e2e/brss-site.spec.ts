@@ -73,19 +73,26 @@ async function newestOrder(type: string): Promise<{ id: string; number: string }
   });
 }
 
+/** Nothing is wider than the screen on common phones: text is a few pixels wider on some devices than on others. */
+async function expectToFitPhones(page: Page, name: string) {
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${name} is wider than a ${width}px screen`).toBeLessThanOrEqual(1);
+  }
+}
+
 test('every public page opens, its links work and nothing is wider than a phone', async ({ page, request }) => {
   const problems: string[] = [];
   page.on('pageerror', (error) => problems.push(`${page.url()}: ${error.message}`));
   const seen = new Set<string>();
   const queue = ['/BRSS_Home'];
-  await page.setViewportSize({ width: 390, height: 844 });
   while (queue.length > 0) {
     const path = queue.shift()!;
     if (seen.has(path)) continue;
     seen.add(path);
     const response = await page.goto(path);
     expect(response?.status(), path).toBeLessThan(400);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${path} is wider than the screen`).toBeLessThanOrEqual(1);
+    await expectToFitPhones(page, path);
     const { links, images } = await page.evaluate(() => ({
       links: [...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')!).filter((h) => h.startsWith('/')),
       images: [...document.querySelectorAll('img')].map((i) => i.getAttribute('src')!).filter((s) => s.startsWith('/')),
@@ -262,6 +269,23 @@ test('books shipping, supplies and packing with the saved card', async ({ page }
   await expect(page.getByText('Card authorization for the packing order was completed.').first()).toBeVisible();
 });
 
+test('a date clicked before the blocked days have arrived still opens the calendar', async ({ page }) => {
+  const order = await newestOrder('storage');
+  await logIn(page);
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route('**/BRSS_Dates', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/BRSS_OrderDetails?id=${order.id}`);
+  await page.getByRole('link', { name: 'Reschedule or cancel' }).click();
+  await page.locator('[name="visit.date"]').click();
+  await expect(page.locator('#ui-datepicker-div')).toBeHidden();
+  arrive();
+  await expect(page.locator('#ui-datepicker-div .ui-datepicker-title')).toBeVisible();
+});
+
 test('moves a pickup for free, pays the late fee inside 48 hours, and cancels', async ({ page }) => {
   page.on('dialog', (dialog) => dialog.accept());
   const order = await newestOrder('storage');
@@ -318,6 +342,20 @@ test('extends storage, then books the delivery of stored items', async ({ page }
   await page.getByRole('link', { name: 'Complete changes' }).click();
   await expect(page.getByText('"Schedule delivery of stored items" operation completed.').first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Extend Storage' })).toHaveCount(0);
+});
+
+test('the customer’s own pages fit a phone too', async ({ page }) => {
+  const orders = await asOwner((sql) => sql`select o.id, o.types, (select a.id from brss_appointments a where a.order_id = o.id and a.status in ('unconfirmed', 'confirmed') limit 1) as visit from brss_orders o join customers c on c.id = o.customer_id where c.email = ${ME.email}`);
+  expect(orders.length).toBeGreaterThan(3);
+  await logIn(page);
+  await expect(page).toHaveURL(/BRSS_OrdersDashboard/);
+  const visits = orders.filter((o) => o.visit).map((o) => `/BRSS_EditAppointment?id=${o.visit}`);
+  expect(visits.length).toBeGreaterThan(0);
+  const paths = ['/BRSS_OrdersDashboard?all=1', '/BRSS_CreateComplexOrder', '/BRSS_CreateSupplyOrder', '/BRSS_CreatePackingOrder', '/BRSS_UserSettings', ...orders.map((o) => `/BRSS_OrderDetails?id=${o.id}`), ...visits];
+  for (const path of paths) {
+    expect((await page.goto(path))?.status(), path).toBe(200);
+    await expectToFitPhones(page, path);
+  }
 });
 
 test('sees only their own orders', async ({ page }) => {

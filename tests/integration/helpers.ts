@@ -42,6 +42,8 @@ export const USERS = {
   cornAdmin: 'corn.admin@sai.example',
   cornStaff: 'corn.staff@sai.example',
   labsStaff: 'labs.staff@sai.example',
+  cbbAdmin: 'cbb.admin@sai.example',
+  brmAdmin: 'brm.admin@sai.example',
   multi: 'multi@sai.example',
 } as const;
 

@@ -6,6 +6,8 @@ body.s26 { margin: 0; font-family: 'Public Sans', Arial, sans-serif; color: #1A1
 .s26 img, .s26 video { max-width: 100%; }
 .s26 a { color: #1A1614; }
 .s26 a:hover { color: #B31B1B; }
+/* An address or account name is one long word: on a narrow phone it wraps instead of widening the page. */
+.s26 a[href^="mailto:"], .s26 a[href*="instagram.com"] { overflow-wrap: anywhere; }
 .s26 :focus-visible { outline: 3px solid #B31B1B; outline-offset: 3px; }
 .s26 h1, .s26 h2, .s26 h3 { text-wrap: balance; }
 .s26-skip { position: absolute; left: -9999px; top: 0; z-index: 100; background: #1A1614; color: #FBF8F2 !important; padding: 10px 16px; font-weight: 700; }
@@ -154,6 +156,7 @@ body.s26app { font-size: 16px; }
 .s26app .main .wrapper { max-width: 1240px; padding: 0 32px; }
 .s26app .main h1 { font-family: 'Big Shoulders Display', sans-serif; font-weight: 900; font-size: clamp(44px, 5.2vw, 76px); line-height: 0.9; text-transform: uppercase; letter-spacing: 0; color: #1A1614; padding-bottom: 28px; }
 .s26app .main h2 { font-family: 'Big Shoulders Display', sans-serif; font-weight: 900; font-size: clamp(32px, 3.4vw, 44px); line-height: 0.95; text-transform: uppercase; color: #1A1614; padding-bottom: 20px; }
+.s26app .main h1, .s26app .main h2 { overflow-wrap: break-word; }
 .s26app .main h3 { font-family: 'Public Sans', Arial, sans-serif; font-weight: 800; font-size: 20px; color: #1A1614; padding-bottom: 14px; }
 .s26app .main h4 { font-weight: 800; font-size: 17px; }
 .s26app .content { line-height: 1.55; font-size: 16px; }

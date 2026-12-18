@@ -270,7 +270,7 @@ const MEMBERS: Record<string, MemberPage> = {
   brss_completecomplexorder: {
     get: async (v) => {
       const kind = RECEIVED[Number(v.url.searchParams.get('orderType'))] ?? RECEIVED[2];
-      return { title: 'Complete Shipping/Storage Order', content: html`<div class="main about"><div class="wrapper"><h1>Create Shipping/Storage Order</h1>${pageMessages([{ severity: 'confirm', text: `Your ${kind} order was received!` }])}</div></div>` };
+      return { title: 'Complete Shipping/Storage Order', content: html`<div class="main about"><div class="wrapper"><h1>Create Shipping/<wbr />Storage Order</h1>${pageMessages([{ severity: 'confirm', text: `Your ${kind} order was received!` }])}</div></div>` };
     },
   },
   brss_createsupplyorder: small('supplies'),

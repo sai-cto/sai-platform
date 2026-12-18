@@ -189,6 +189,7 @@
         field.datepicker({ minDate: 0, firstDay: 0, dateFormat: 'mm/dd/yy' });
         return;
       }
+      var first = blocked === null;
       loadBlocked(function () {
         times.hide();
         var settings = {
@@ -206,6 +207,8 @@
         if (info.getAttribute('data-max')) { settings.maxDate = toDate(info.getAttribute('data-max')); }
         if (field.val() !== '') { showTimes(usToIso(field.val())); }
         field.datepicker(settings);
+        /* clicked while the blocked days were still on their way: open it now, or the click did nothing */
+        if (first && document.activeElement === field[0]) { field.datepicker('show'); }
       });
     });
   }
