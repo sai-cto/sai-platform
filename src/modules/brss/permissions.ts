@@ -28,6 +28,8 @@ export const P = {
   exports: 'brss.exports',
   catalogManage: 'brss.catalog.manage',
   settingsManage: 'brss.settings.manage',
+  /** The website's order form (a public intake), and managers. Never needed by crew. */
+  websiteOrdersSubmit: 'brss.website_orders.submit',
 } as const;
 
 export const permissions: PermissionDef[] = [
@@ -45,4 +47,5 @@ export const permissions: PermissionDef[] = [
   { key: P.exports, label: 'Download lists and reports as spreadsheets', kind: 'write', defaultForStaff: false },
   { key: P.catalogManage, label: 'Change the price list, shipping zones and rates', kind: 'write', defaultForStaff: false },
   { key: P.settingsManage, label: 'Change BRSS settings: tax, fees, peak dates, switches', kind: 'write', defaultForStaff: false },
+  { key: P.websiteOrdersSubmit, label: 'Send in orders from the website (the website form; managers review them)', kind: 'write', defaultForStaff: false },
 ];

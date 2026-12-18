@@ -680,3 +680,66 @@ export const brssOutbox = tenantTable(
     uniqueIndex('brss_outbox_dedupe').on(t.businessId, t.environment, t.dedupeKey),
   ],
 );
+
+// ---- orders sent from the website, waiting for a manager ---------------------------------------
+
+/** "new": waiting for a manager; "accepted": an order was made from it; "turned_down". */
+export type WebsiteOrderStatus = 'new' | 'accepted' | 'turned_down';
+
+/** The visit the customer asked for on the website (checked again when the order is made). */
+export type WebsiteVisitRequest = {
+  type: string;
+  day: string;
+  timeWindow: string;
+  region?: string;
+  building?: string;
+  room?: string;
+  address1?: string;
+  address2?: string;
+  city?: string;
+  state?: string;
+  zip?: string;
+  estimatedBoxes?: number;
+  estimatedNonBoxed?: number;
+  notes?: string;
+};
+
+/**
+ * An order sent in by the website's order form (docs/brss/website-orders.md). Nothing is booked
+ * or charged: a manager reads it and makes the order from it, or turns it down. Switched off
+ * until the managers approve it.
+ */
+export const brssWebsiteOrders = tenantTable(
+  'brss_website_orders',
+  {
+    /** The website's own id for the request: sending it twice saves it once. */
+    requestKey: text('request_key').notNull(),
+    status: text('status').$type<WebsiteOrderStatus>().notNull().default('new'),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    firstName: text('first_name').notNull(),
+    lastName: text('last_name').notNull(),
+    email: text('email').notNull(),
+    phone: text('phone'),
+    netId: text('net_id'),
+    classYear: text('class_year'),
+    referrer: text('referrer'),
+    types: jsonb('types').$type<OrderType[]>().notNull().default([]),
+    storageTermMonths: integer('storage_term_months'),
+    insuranceExtraCents: integer('insurance_extra_cents'),
+    shipHome: jsonb('ship_home').$type<{ name?: string; address1?: string; address2?: string; city?: string; state?: string; zip?: string; phone?: string } | null>(),
+    visit: jsonb('visit').$type<WebsiteVisitRequest | null>(),
+    supplies: jsonb('supplies').$type<{ name: string; quantity: number }[]>().notNull().default([]),
+    notes: text('notes'),
+    /** The order made from it. */
+    orderId: uuid('order_id'),
+    reviewedBy: text('reviewed_by'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    /** Why it was turned down, or what could not be copied onto the order. */
+    reviewNote: text('review_note'),
+  },
+  (t) => [
+    sameTenant('brss_website_orders_order_fk', t, t.orderId, brssOrders),
+    uniqueIndex('brss_website_orders_request').on(t.businessId, t.environment, t.requestKey),
+    index('brss_website_orders_status_idx').on(t.businessId, t.environment, t.status, t.receivedAt),
+  ],
+);

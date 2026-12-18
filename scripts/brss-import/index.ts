@@ -119,7 +119,7 @@ async function main() {
       if (imported) return 0; // real data is here: nothing is ever cleared again
       let n = 0;
       // Card attempts first: they point at orders, payments and saved cards.
-      const all: PgTable[] = [schema.brssCardEvents, schema.brssCardAttempts, schema.brssSavedCards, schema.brssCardCustomers, schema.brssOutbox, schema.brssMoveRequests, ...tables.map(([, t]) => t).reverse(), schema.brssSettings];
+      const all: PgTable[] = [schema.brssWebsiteOrders, schema.brssCardEvents, schema.brssCardAttempts, schema.brssSavedCards, schema.brssCardCustomers, schema.brssOutbox, schema.brssMoveRequests, ...tables.map(([, t]) => t).reverse(), schema.brssSettings];
       for (const table of all) {
         const name = brssOnly(table); // every DELETE below is on a brss_* table, this business, live mode, rows the demo seed made
         const t = table as unknown as typeof schema.brssOrders;

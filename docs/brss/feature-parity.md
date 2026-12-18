@@ -192,6 +192,7 @@ One row per capability BRSS managers and crews use in Salesforce today, with whe
 | ★ URGENT manager emails for late changes and no-shows | BRSS_LateChangeService | Manager | **Later-phase** | Saved to the outbox; the dashboard and activity log show the event. |
 | ★ Text reminders (Twilio) | BRSS_TextMessages | Customer | **Later-phase** | Switch exists, OFF. |
 | Google Maps / route planning | — | Crew | **Later-phase** | Addresses are plain text today. |
+| ★ Website orders into the console | Booking wizard → Order | Manager | **Built-differently** | The website can send each booking to a review list (Website orders) where a manager makes the order or turns it down. Off until managers approve it; the website is unchanged today. What the website needs: docs/brss/website-orders.md. |
 | ★ Customer booking website (public pages, booking wizard, My Orders, extend, deliver, ship home, Pre-Arrival, Privacy/Terms) | Experience Cloud pages | Customer | **Later-phase** | Stays on Salesforce until rebuilt; staff can enter every booking by hand. |
 | ★ Automated test suite | Apex tests, Playwright | CTO | **Built-differently** | Replaced by this module's unit and end-to-end tests. |
 
@@ -208,9 +209,9 @@ One row per capability BRSS managers and crews use in Salesforce today, with whe
 | Manager tools | 10 | 6 | 1 | 1 |
 | Customers | 8 | 0 | 1 | 0 |
 | Settings | 3 | 3 | 3 | 0 |
-| Payments, email, SMS, Maps, customer website (later phase) | 0 | 2 | 7 | 0 |
-| **Total (136)** | **90** | **23** | **19** | **4** |
+| Payments, email, SMS, Maps, customer website (later phase) | 1 | 3 | 6 | 0 |
+| **Total (137)** | **91** | **24** | **18** | **4** |
 
-61 rows are marked ★ (this semester's work).
+62 rows are marked ★ (this semester's work).
 
 Every daily manager and crew capability is Built or Built-differently. Everything Later-phase is payments, email, SMS, Maps or the customer website (or a scheduled job that sends email).
