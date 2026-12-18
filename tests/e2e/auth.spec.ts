@@ -32,7 +32,7 @@ const EXPECTED: [string, string, string[]][] = [
   ['tech', SEED.tech, ALL_CODES],
   ['executive', SEED.executive, ALL_CODES],
   ['business_admin (BRSS)', SEED.brssAdmin, ['BRSS']],
-  ['business_staff (BRSS)', SEED.brssStaff, ['BRSS']],
+  ['business_staff (CORN)', SEED.cornStaff, ['CORN']],
   ['two businesses', SEED.multi, ['TUT', 'CBB']],
 ];
 
@@ -53,6 +53,12 @@ for (const [label, email, codes] of EXPECTED) {
     }
   });
 }
+
+test('BRSS staff (crew) go straight to their crew app, not the console', async ({ page }) => {
+  await loginAs(page, SEED.brssStaff);
+  await expect(page).toHaveURL(/\/field\/brss$/);
+  await expect(page.getByTestId('field-header')).toContainText('Shay BRSS-Staff');
+});
 
 test('signing out ends the session', async ({ page }) => {
   await loginAs(page, SEED.brssAdmin);

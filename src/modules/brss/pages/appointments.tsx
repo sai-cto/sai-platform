@@ -13,13 +13,14 @@ import { Field, inputClass, PageHeader, Table, Td, Th } from '@/ui/layout';
 import { Pagination } from '@/ui/pagination';
 import { RowLink } from '@/ui/row-link';
 import { cn } from '@/ui/cn';
-import { appointmentStatusAction, cancelAppointmentAction, noShowAction, rescheduleAction, updateAppointmentAction } from '../actions';
+import { appointmentStatusAction, cancelAppointmentAction, noShowAction, rescheduleAction, setCrewAction, updateAppointmentAction } from '../actions';
 import { APPOINTMENT_STATUSES, APPOINTMENT_STATUS_LABELS, APPOINTMENT_TYPES, APPOINTMENT_TYPE_LABELS, REGIONS, TIME_WINDOWS, TYPE_COLORS } from '../constants';
 import { P } from '../permissions';
 import { addDays, isClosedStatus, lateChangeFor } from '../rules';
 import { calendarWeek, getAppointmentDetail, listAppointments } from '../services/appointments';
 import { PAGE_SIZE, pageOf, today } from '../services/common';
 import { mondayOf } from '../services/manager';
+import { crewChoices, crewNames, namesOf } from '../services/crew-assignments';
 import { AppointmentFields } from './appointment-fields';
 import { DialogButton } from './dialog-button';
 import { activeFilters, AppointmentStatusBadge, Check, Empty, ExportButton, Fact, Facts, FilterBar, FilterField, hrefWith, Loadable, Note, OrderTypes, PageLink, Section, Select, TestBadge, TypeDot } from './parts';
@@ -66,8 +67,8 @@ export function AppointmentsPage({ ctx, basePath, searchParams }: PortalPageProp
         </FilterField>
       </FilterBar>
       <Section title="Appointments" flush>
-        <Loadable load={() => listAppointments(ctx, filters)} what="appointments">
-          {({ rows, total }) =>
+        <Loadable load={async () => ({ ...(await listAppointments(ctx, filters)), names: await crewNames(ctx) })} what="appointments">
+          {({ rows, total, names }) =>
             rows.length === 0 ? (
               <Empty title="No appointments match" />
             ) : (
@@ -81,6 +82,7 @@ export function AppointmentsPage({ ctx, basePath, searchParams }: PortalPageProp
                       <Th className="max-md:hidden">Where</Th>
                       <Th className="max-sm:hidden">Customer</Th>
                       <Th className="max-lg:hidden">Order</Th>
+                      <Th className="max-lg:hidden">Crew</Th>
                       <Th>Status</Th>
                     </tr>
                   </thead>
@@ -99,6 +101,7 @@ export function AppointmentsPage({ ctx, basePath, searchParams }: PortalPageProp
                         <Td className="max-md:hidden">{[a.building, a.room].filter(Boolean).join(' ') || a.address1 || '—'}</Td>
                         <Td className="max-sm:hidden">{a.contactName ?? (`${firstName ?? ''} ${lastName ?? ''}`.trim() || '—')}</Td>
                         <Td className="tabular-nums max-lg:hidden">{orderNumber ?? '—'}</Td>
+                        <Td className="max-w-48 truncate max-lg:hidden">{namesOf(a.crewUserIds, names).join(', ') || <span className="text-zinc-400">Nobody yet</span>}</Td>
                         <Td>
                           <AppointmentStatusBadge status={a.status} />
                         </Td>
@@ -123,6 +126,8 @@ export async function AppointmentPage({ ctx, params, basePath }: PortalPageProps
   const canManage = can(ctx, P.appointmentsManage);
   const closed = isClosedStatus(a.status);
   const late = lateChangeFor({ now: new Date(), day: a.day, window: a.timeWindow, lateHours: settings.lateChangeHours, feeCents: 1 }).late;
+  const people = canManage ? await crewChoices(ctx) : [];
+  const crew = namesOf(a.crewUserIds, await crewNames(ctx));
   return (
     <div className="space-y-4" data-testid="appointment-page">
       <PageHeader
@@ -221,6 +226,26 @@ export async function AppointmentPage({ ctx, params, basePath }: PortalPageProps
           {a.notes ? <p className="mt-3 rounded bg-zinc-50 p-2 text-sm whitespace-pre-line">{a.notes}</p> : null}
         </Section>
       </div>
+      <Section title="Crew on this visit" tone="emerald">
+        <p className="mb-3 text-sm text-zinc-600" data-testid="crew-names">
+          {crew.length ? crew.join(', ') : 'Nobody yet.'} Crew see a visit in their app (on the day) only when they are on it.
+        </p>
+        {canManage ? (
+          <ActionForm action={setCrewAction.bind(null, slug, mode, a.id)} submitLabel="Save crew" resetOnSuccess={false}>
+            <fieldset>
+              <legend className="mb-2 text-sm font-medium text-zinc-800">Who goes</legend>
+              <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3" data-testid="crew-choices">
+                {people.map((p) => (
+                  <label key={p.userId} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-8">
+                    <input type="checkbox" name="crew" value={p.userId} defaultChecked={a.crewUserIds.includes(p.userId)} className="size-4" />
+                    {p.name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </ActionForm>
+        ) : null}
+      </Section>
       {canManage && !closed && order ? (
         <Section title="Edit details">
           <ActionForm action={updateAppointmentAction.bind(null, slug, mode, a.id)} submitLabel="Save appointment" resetOnSuccess={false}>

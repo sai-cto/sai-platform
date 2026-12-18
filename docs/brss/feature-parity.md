@@ -56,7 +56,7 @@ One row per capability BRSS managers and crews use in Salesforce today, with whe
 | ★ Contact on the visit: name, email, phone, NetID, class year, notes | Appointment__c fields | Manager, crew | **Built** |  |
 | Item estimates (boxes, non-boxed, bucket) and packing estimate | Appointment__c.Estimated* | Manager | **Built** |  |
 | ★ "Booked online: N boxes, M non-boxed items." note | BRSS_CreateComplexOrderController | Automatic | **Built** | Written from the estimates when a visit is booked; never added twice. |
-| Truck and crew assignment | Truck__c, Appointment__c.Truck__c | Manager | **Built** | Trucks are a settings list; copying five field-rep names onto the visit is not needed. |
+| Truck and crew assignment | Truck__c, Appointment__c.Truck__c, Field_Rep_1..5__c | Manager | **Built-differently** | Trucks are a settings list. Managers put one or more people (console accounts) on each visit, on the appointment page; crew see a visit only when they are on it. |
 | ★ "Stored at" on delivery visits (warehouse + order location) | Appointment__c.StoredAt__c | Manager, crew | **Built** | Shown on the calendar, the delivery report and the crew delivery screen. |
 | ★ Last reminder sent / type | Appointment__c.LastReminderSent__c | Manager | **Built** | Migrated and shown; new values will be written when reminder sending is switched on (later phase). |
 | ★ Cancelled or missed delivery reopens delivery booking | BRSS_StorageEndService | Automatic | **Built** | A delivery counts only while it is not cancelled or no-show. |
@@ -117,7 +117,7 @@ One row per capability BRSS managers and crews use in Salesforce today, with whe
 
 | Capability | Where in Salesforce | Who uses it | Status | Notes |
 |---|---|---|---|---|
-| Today's visits on a phone | Appointment list view + SF1 page | Crew | **Built** | Today screen with big cards; crew see today only. |
+| Today's visits on a phone | Appointment list view + SF1 page | Crew | **Built-differently** | The crew's own app, /field/brss, with its own sign-in: "My visits" shows only today's visits the crew member is on, then the ones coming up. Each person signs in as themselves (no shared truck login). docs/brss/field-crew.md. |
 | Process pickup step by step: items → charges → payment | BRSS_SF1_OrderProcessing | Crew | **Built** | Items, Locations, Charges, Payment, Done. |
 | ★ Mandatory packing question | Crew screen step 2 | Crew | **Built** | Same wording. |
 | Add fees, supplies, free-form lines; remove unpaid lines | Crew screen | Crew | **Built** |  |
@@ -201,16 +201,16 @@ One row per capability BRSS managers and crews use in Salesforce today, with whe
 | Area | Built | Built-differently | Later-phase | Not needed |
 |---|---|---|---|---|
 | Orders | 18 | 2 | 1 | 2 |
-| Appointments | 13 | 4 | 3 | 0 |
+| Appointments | 12 | 5 | 3 | 0 |
 | Items | 10 | 1 | 1 | 1 |
 | Pricing and fees | 13 | 3 | 0 | 0 |
 | Shipping | 5 | 0 | 2 | 0 |
-| Crew flow | 10 | 2 | 0 | 0 |
+| Crew flow | 9 | 3 | 0 | 0 |
 | Manager tools | 10 | 6 | 1 | 1 |
 | Customers | 8 | 0 | 1 | 0 |
 | Settings | 3 | 3 | 3 | 0 |
 | Payments, email, SMS, Maps, customer website (later phase) | 1 | 3 | 6 | 0 |
-| **Total (137)** | **91** | **24** | **18** | **4** |
+| **Total (137)** | **89** | **26** | **18** | **4** |
 
 62 rows are marked ★ (this semester's work).
 

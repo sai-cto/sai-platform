@@ -25,6 +25,7 @@ import { P } from '@/modules/brss/permissions';
 import { addDays } from '@/modules/brss/rules';
 import { brssCardAttempts, brssIssues } from '@/modules/brss/schema';
 import { cancelAppointment, createAppointment } from '@/modules/brss/services/appointments';
+import { setAppointmentCrew } from '@/modules/brss/services/crew-assignments';
 import { getCatalog } from '@/modules/brss/services/catalog';
 import { today } from '@/modules/brss/services/common';
 import { answerPacking, assertCanOpenVisit, payVisitByCard, visitCardOptions } from '@/modules/brss/services/crew';
@@ -544,6 +545,7 @@ describe('BRSS cards: crew access limits', () => {
     const ctx = await admin();
     const d = await orderWithCharge(ctx);
     const visit = await createAppointment(ctx, d.order.id, { type: 'supplies', day: today(), timeWindow: '9 AM - 11 AM', region: 'North Campus', building: 'Risley', room: '1', override: true });
+    await setAppointmentCrew(ctx, visit.id, [(await crew()).actor.id!]);
     return { d, visit };
   }
 
@@ -598,6 +600,7 @@ describe('BRSS cards: crew access limits', () => {
     const t = tag();
     const order = await createOrder(ctx, { firstName: 'Pick', lastName: `Up${t}`, email: `brss.pick.${t}@example.com`, types: ['storage'], storageTermMonths: '4' });
     const pickup = await createAppointment(ctx, order.id, { type: 'pickup', day: today(), timeWindow: '9 AM - 11 AM', region: 'North Campus', building: 'Risley', room: '1', override: true });
+    await setAppointmentCrew(ctx, pickup.id, [(await crew()).actor.id!]);
     const product = manualProducts(await getCatalog(ctx)).find((p) => p.priceCents > 0)!;
     await addOrderLine(ctx, order.id, { productId: product.id, quantity: '1' });
     const staff = await crew();

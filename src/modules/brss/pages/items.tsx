@@ -2,6 +2,7 @@
  * ITEMS AND WAREHOUSE: every item with its location, the "missing a location" list, one
  * location for many items at once, one item, and the crew's "find an item by number".
  */
+import { actionMode } from './action-mode';
 import type { PortalPageProps } from '@/core/modules/contract';
 import { can } from '@/core/rbac/permissions';
 import { ActionForm } from '@/ui/action-form';
@@ -214,7 +215,7 @@ export async function FindItemPage({ ctx, basePath, searchParams }: PortalPagePr
               {ARTICLE_TYPE_LABELS[article.type]}
               {article.description ? ` · ${article.description}` : ''} · now: {hasLocation(article) ? locationText(article) : 'no location'}
             </p>
-            <ActionForm action={updateItemAction.bind(null, ctx.business.slug, ctx.environment, article.id)} submitLabel="Save location" resetOnSuccess={false}>
+            <ActionForm action={updateItemAction.bind(null, ctx.business.slug, actionMode(ctx, basePath), article.id)} submitLabel="Save location" resetOnSuccess={false}>
               <LocationFields value={article} idPrefix={`f-${article.id.slice(0, 6)}`} />
             </ActionForm>
           </li>

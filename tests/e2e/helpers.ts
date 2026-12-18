@@ -26,7 +26,8 @@ export async function loginAs(page: Page, email: string): Promise<void> {
   await page.goto('/login');
   await page.getByRole('button', { name: new RegExp(email.replace(/\./g, '\\.')) }).click();
   // Generous: the very first page after the test server starts can take a while to build.
-  await expect(page).toHaveURL(/\/console/, { timeout: 30_000 });
+  // Crew whose app is a field portal (BRSS) land there instead of the console.
+  await expect(page).toHaveURL(/\/(console|field)(\/|$)/, { timeout: 30_000 });
 }
 
 /** The tabs shown in a business's header, in order. */

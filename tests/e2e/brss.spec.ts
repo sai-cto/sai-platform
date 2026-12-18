@@ -1,12 +1,31 @@
 /**
- * BRSS end to end (live mode, seeded demo data): a manager creates and books orders, the crew
- * works the visit on a phone, fees and shipping rules apply, and crew cannot reach manager
- * pages or exports. Screenshots of every main screen go to docs/screenshots/brss/.
+ * BRSS end to end (live mode, seeded demo data): a manager creates and books orders and puts the
+ * crew on the visit, the crew works it on a phone in their own app (/field/brss), fees and
+ * shipping rules apply, and crew see only the visits they are on and cannot reach manager pages
+ * or exports. Screenshots of every main screen go to docs/screenshots/brss/.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { SEED, loginAs, tabLabels } from './helpers';
+import { SEED, asOwner, loginAs, tabLabels } from './helpers';
 
 const APP = '/console/brss/live/app';
+const FIELD = '/field/brss';
+
+/** Crew sign in on their own app's sign-in page and land in it (not the console). */
+async function loginAsCrew(page: Page, email: string): Promise<void> {
+  await page.context().clearCookies();
+  await page.goto(`${FIELD}/sign-in`);
+  await expect(page.getByRole('heading', { name: 'Crew sign-in' })).toBeVisible();
+  await page.getByRole('button', { name: new RegExp(email.replace(/\./g, '\\.')) }).click();
+  await expect(page).toHaveURL(new RegExp(`${FIELD}$`), { timeout: 30_000 });
+}
+
+/** A manager puts these people on the appointment open on the page. */
+async function putOnCrew(page: Page, names: string[]) {
+  const choices = page.getByTestId('crew-choices');
+  for (const name of names) await choices.getByLabel(name).check();
+  await page.getByRole('button', { name: 'Save crew' }).click();
+  await expect(page.getByTestId('crew-names')).toContainText(names[0]!);
+}
 const SHOTS = 'docs/screenshots/brss';
 
 function nyDay(offset = 0): string {
@@ -90,12 +109,16 @@ test('manager creates a storage order, books a pickup; crew process it; delivery
   await expect(page.locator('dialog[open]').getByRole('alert')).toContainText(/pickup/i);
   await page.reload();
 
-  // ---- the crew, on a phone ----
+  // The manager puts the crew member on the pickup.
+  await page.getByTestId('order-timeline').locator('li').filter({ hasText: 'Pickup' }).getByRole('link', { name: 'Open' }).click();
+  await putOnCrew(page, ['Shay BRSS-Staff']);
+
+  // ---- the crew, on a phone, in their own app ----
   await page.setViewportSize({ width: 390, height: 844 });
-  await loginAs(page, SEED.brssStaff);
-  await page.goto(APP);
+  await loginAsCrew(page, SEED.brssStaff);
   await expect(page.getByTestId('visit-list')).toBeVisible();
   await page.getByTestId('visit-card').filter({ hasText: 'Risley' }).filter({ hasText: 'Pickup' }).last().click();
+  await expect(page).toHaveURL(new RegExp(`${FIELD}/visits/`));
   await expect(page.getByTestId('crew-visit')).toBeVisible();
 
   // Add two identical boxes.
@@ -228,19 +251,37 @@ test('a supplies order must reach the $20 minimum (with the $15 delivery fee)', 
   await expect(lines).toContainText('$15.00');
 });
 
-test('crew see only Today and Find item; manager pages and exports are refused', async ({ page, request }) => {
-  await loginAs(page, SEED.brssStaff);
-  await page.goto(APP);
-  const nav = page.locator('nav').filter({ hasText: 'Home' }).first();
+test('crew see only the visits they are on, in their own app; the console sends them there; manager pages and exports are refused', async ({ page }) => {
+  // A visit today that nobody is on (the demo data leaves two).
+  const nobodys = await asOwner(async (sql) => (await sql`select a.id from brss_appointments a join businesses b on b.id = a.business_id where b.slug = 'brss' and a.environment = 'live' and a.day = ${nyDay()} and a.crew_user_ids = '{}' and a.status <> 'cancelled' limit 1`)[0]?.id as string);
+  expect(nobodys).toBeTruthy();
+
+  await loginAsCrew(page, SEED.brssStaff);
+  const nav = page.locator('nav').filter({ hasText: 'My visits' }).first();
+  await expect(nav).toContainText('Find item');
   await expect(nav).not.toContainText('Orders');
-  await expect(nav).not.toContainText('Settings');
-  for (const path of ['orders', 'orders/new', 'settings', 'prices', 'reports', 'performance', 'customers', 'calendar', 'housing', 'outbox', 'outbox/new', 'website-orders']) {
+  await expect(page.getByTestId('visit-card').first()).toBeVisible();
+  for (const crew of await page.getByTestId('visit-crew').allInnerTexts()) expect(crew).toContain('Shay BRSS-Staff');
+  expect((await page.goto(`${FIELD}/visits/${nobodys}`))?.status()).toBe(404);
+
+  // The console: its home sends crew to their app; every staff-app page is refused.
+  await page.goto('/console/brss');
+  await expect(page).toHaveURL(new RegExp(`${FIELD}$`));
+  await page.goto(APP);
+  await expect(page).toHaveURL(new RegExp(`${FIELD}$`));
+  for (const path of ['today', `visits/${nobodys}`, 'find-item', 'items', 'orders', 'orders/new', 'settings', 'prices', 'reports', 'performance', 'customers', 'calendar', 'housing', 'outbox', 'outbox/new', 'website-orders']) {
     const res = await page.goto(`${APP}/${path}`);
     expect(res?.status(), path).toBe(404);
   }
   const csv = await page.goto('/console/brss/live/app-export/orders');
   expect(csv?.status()).toBeGreaterThanOrEqual(400);
-  void request;
+
+  // Sign out goes back to the crew sign-in page.
+  await page.goto(FIELD);
+  await page.getByTestId('field-sign-out').click();
+  await expect(page).toHaveURL(new RegExp(`${FIELD}/sign-in$`));
+  await page.goto(FIELD);
+  await expect(page).toHaveURL(new RegExp(`${FIELD}/sign-in$`));
 });
 
 test('Emails: an automatic email waits; a manager changes it and sends it, to the test inbox only', async ({ page }) => {
@@ -364,15 +405,17 @@ test('screenshots of the main screens (1440 and 390)', async ({ page }) => {
     await page.getByTestId('appointment-row').first().click();
     await page.screenshot({ path: `${SHOTS}/manager-appointment-${width}.png`, fullPage: true });
   }
-  await loginAs(page, SEED.brssStaff);
+  await loginAsCrew(page, SEED.brssStaff);
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-    await page.goto(APP);
+    await page.goto(FIELD);
+    await expect(page.getByTestId('visit-card').first()).toBeVisible();
+    await expect(page.getByTestId('coming-visit').first()).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/crew-today-${width}.png`, fullPage: true });
     await page.getByTestId('visit-card').first().click();
     await expect(page.getByTestId('crew-visit')).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/crew-visit-${width}.png`, fullPage: true });
-    await page.goto(`${APP}/find-item?q=A-9`);
+    await page.goto(`${FIELD}/find-item?q=A-9`);
     await page.screenshot({ path: `${SHOTS}/crew-find-item-${width}.png`, fullPage: true });
   }
 });

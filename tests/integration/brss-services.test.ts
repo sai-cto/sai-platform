@@ -59,6 +59,7 @@ import {
   type OrderInput,
 } from '@/modules/brss/services/orders';
 import { listOutbox } from '@/modules/brss/services/outbox';
+import { setAppointmentCrew } from '@/modules/brss/services/crew-assignments';
 import { paidByYear, runReport, unpaidOrders } from '@/modules/brss/services/reports';
 import { searchBrss } from '@/modules/brss/services/search';
 import { getSettings, saveSettings } from '@/modules/brss/services/settings';
@@ -102,6 +103,13 @@ async function storageOrder(ctx: BusinessContext, extra: Partial<OrderInput> = {
 /** A visit booked by a manager, minimum notice and blocked dates overridden. */
 async function visit(ctx: BusinessContext, orderId: string, type: string, day: string, window: string = W9) {
   return createAppointment(ctx, orderId, { type, day, timeWindow: window, region: 'North Campus', building: 'Risley', room: '101', override: true });
+}
+
+/** The same, with the BRSS Staff test user on its crew (crew see only visits they are on). */
+async function crewVisit(ctx: BusinessContext, orderId: string, type: string, day: string, window: string = W9) {
+  const booked = await visit(ctx, orderId, type, day, window);
+  await setAppointmentCrew(ctx, booked.id, [(await staff()).actor.id!]);
+  return booked;
 }
 
 const detail = async (orderId: string) => getOrderDetail(await admin(), orderId);
@@ -485,8 +493,8 @@ describe('BRSS Staff (crew): today only, and nothing a manager does', () => {
     const manager = await admin();
     const crew = await staff();
     const order = await storageOrder(manager);
-    const pickup = await visit(manager, order.id, 'pickup', today(), W1);
-    const tomorrow = await visit(manager, (await storageOrder(manager)).id, 'pickup', addDays(today(), 1));
+    const pickup = await crewVisit(manager, order.id, 'pickup', today(), W1);
+    const tomorrow = await crewVisit(manager, (await storageOrder(manager)).id, 'pickup', addDays(today(), 1));
 
     // Today's list; another day's visit cannot be opened, whatever day is asked for.
     const list = await visitsOn(crew, addDays(today(), 1));
@@ -596,7 +604,7 @@ describe('BRSS Staff (crew): today only, and nothing a manager does', () => {
     await addVisitItems(manager, pickup.id, { type: 'standard_box', weight: '25', quantity: '2' });
     await answerPacking(manager, pickup.id, { answer: 'no' });
     await recordVisitPayment(manager, pickup.id, { method: 'card', cardLast4: '1111', key: key() });
-    const delivery = await visit(manager, order.id, 'delivery', today(), W1);
+    const delivery = await crewVisit(manager, order.id, 'delivery', today(), W1);
 
     const v = await getVisit(crew, delivery.id);
     expect(v.missingLocations).toBe(2);
@@ -613,7 +621,7 @@ describe('BRSS Staff (crew): today only, and nothing a manager does', () => {
 
     // No-show on another order: the $65 fee, once, unpaid.
     const other = await storageOrder(manager);
-    const missed = await visit(manager, other.id, 'pickup', today());
+    const missed = await crewVisit(manager, other.id, 'pickup', today());
     expect(await crewNoShow(crew, missed.id)).toMatchObject({ feeCents: 6500, feeLineId: expect.any(String) });
     expect(await crewNoShow(crew, missed.id)).toMatchObject({ feeCents: 0, feeLineId: null }); // a repeat tap
     const o = await detail(other.id);
@@ -634,6 +642,7 @@ describe('BRSS Staff (crew): today only, and nothing a manager does', () => {
 
     const refused: [string, () => Promise<unknown>][] = [
       ['list orders', () => listOrders(crew, {})],
+      ['put people on a visit', () => setAppointmentCrew(crew, appointment.id, [crew.actor.id!])],
       ['open an order', () => getOrderDetail(crew, order.id)],
       ['create an order', () => createOrder(crew, { ...person(), types: ['storage'], storageTermMonths: '4' })],
       ['edit an order', () => updateOrder(crew, order.id, { types: ['storage'], storageTermMonths: '8' })],

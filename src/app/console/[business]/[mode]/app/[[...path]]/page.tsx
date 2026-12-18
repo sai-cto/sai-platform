@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { isPortalAvailable } from '@/core/modules/config';
 import { matchRoute } from '@/core/modules/portal';
 import { getModule } from '@/core/modules/registry';
 import { Card } from '@/ui/layout';
+import { fieldHomeFor } from '@/server/field-home';
 import { PortalHost } from '@/server/portal-host';
 import { parseMode, requireBusinessContext } from '@/server/session';
 
@@ -42,6 +43,11 @@ export default async function StaffPortalPage({
         </p>
       </Card>
     );
+  }
+  // The App's home, for someone whose app is the field (crew) portal: send them there.
+  if ((path ?? []).length === 0) {
+    const field = await fieldHomeFor(ctx);
+    if (field) redirect(field);
   }
   if (!(await isPortalAvailable(ctx.business.id, 'staff'))) {
     return (

@@ -2,7 +2,7 @@
 import { eq } from 'drizzle-orm';
 import { asLive, logActivity } from '../audit/log';
 import { getDb } from '../db/client';
-import { businessModules } from '../db/schema';
+import { businessModules, businesses } from '../db/schema';
 import { NotFoundError, ValidationError } from '../errors';
 import { authorize } from '../rbac/permissions';
 import type { BusinessContext } from '../tenancy/context';
@@ -129,4 +129,18 @@ export async function isPortalAvailable(businessId: string, portal: PortalKind):
     .limit(1);
   if (!row || !row.enabled) return false;
   return Boolean(getModule(row.moduleKey)?.portals[portal]) && row[PORTAL_COLUMN[portal]];
+}
+
+/**
+ * The business behind a field portal's sign-in page, by its slug: its name, when it has a field
+ * portal that is switched on; otherwise null (the page is then "not found").
+ */
+export async function fieldPortalBusiness(slug: string): Promise<{ slug: string; name: string } | null> {
+  const [row] = await getDb()
+    .select({ id: businesses.id, slug: businesses.slug, name: businesses.name })
+    .from(businesses)
+    .where(eq(businesses.slug, slug))
+    .limit(1);
+  if (!row || !(await isPortalAvailable(row.id, 'field'))) return null;
+  return { slug: row.slug, name: row.name };
 }

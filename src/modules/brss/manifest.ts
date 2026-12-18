@@ -11,7 +11,7 @@ import { ENTITIES, orderEntity } from './entities';
 import { CardReturnPage } from './pages/card-return';
 import { AppointmentPage, AppointmentsPage, CalendarPage } from './pages/appointments';
 import { CustomerPage, CustomersPage } from './pages/customers';
-import { HomePage, TodayVisits } from './pages/home';
+import { HomePage, TodayVisits, CrewHome } from './pages/home';
 import { PerformancePage } from './pages/performance';
 import { FindItemPage, ItemPage, ItemsPage } from './pages/items';
 import { OutboxComposePage, OutboxMessagePage, OutboxPage } from './pages/emails';
@@ -51,8 +51,9 @@ export const brssModule = defineModule({
 
   portals: {
     staff: {
-      // Crew see Home (today's visits) and Find item; managers see everything. Ordered by how
-      // often a manager opens them: the day's work first, then lists, then the office pages.
+      // The managers' app: every page needs a manager permission. Crew have their own app, the
+      // field portal below (docs/brss/field-crew.md). Ordered by how often a manager opens them:
+      // the day's work first, then lists, then the office pages.
       nav: [
         { label: 'Home', path: '' },
         { label: 'Calendar', path: 'calendar' },
@@ -73,13 +74,13 @@ export const brssModule = defineModule({
       ],
       // prettier-ignore
       routes: [
-        { path: '', title: 'Home', permission: P.crewUse, component: HomePage },
+        { path: '', title: 'Home', permission: P.ordersRead, component: HomePage },
         { path: 'performance', title: 'Performance', permission: P.reportsRead, component: PerformancePage },
-        { path: 'today', title: 'Today', permission: P.crewUse, component: TodayVisits },
-        { path: 'visits/:id', title: 'Visit', permission: P.crewUse, component: VisitPage },
-        // Back from Stripe's card page (crew for their visit, managers for any order).
-        { path: 'card-return/:id', title: 'Card payment', permission: P.crewUse, component: CardReturnPage },
-        { path: 'find-item', title: 'Find item', permission: P.itemsWrite, component: FindItemPage },
+        { path: 'today', title: 'Today', permission: P.ordersRead, component: TodayVisits },
+        { path: 'visits/:id', title: 'Visit', permission: P.ordersRead, component: VisitPage },
+        // Back from Stripe's card page (managers; crew come back to their own app).
+        { path: 'card-return/:id', title: 'Card payment', permission: P.ordersRead, component: CardReturnPage },
+        { path: 'find-item', title: 'Find item', permission: P.ordersRead, component: FindItemPage },
         { path: 'calendar', title: 'Calendar', permission: P.ordersRead, component: CalendarPage },
         { path: 'orders', title: 'Orders', permission: P.ordersRead, component: OrdersPage },
         { path: 'orders/new', title: 'New order', permission: P.ordersWrite, component: NewOrderPage },
@@ -102,6 +103,21 @@ export const brssModule = defineModule({
         { path: 'housing', title: 'Housing import', permission: P.ordersWrite, component: HousingPage },
         { path: 'prices', title: 'Price list', permission: P.catalogManage, component: PricesPage },
         { path: 'settings', title: 'Settings', permission: P.settingsManage, component: SettingsPage },
+      ],
+    },
+    // The crew app: /field/brss (test mode: /field/brss/test), its own sign-in, phone first.
+    // Crew see only the visits a manager put them on, on the day (services/crew.ts).
+    field: {
+      nav: [
+        { label: 'My visits', path: '' },
+        { label: 'Find item', path: 'find-item' },
+      ],
+      // prettier-ignore
+      routes: [
+        { path: '', title: 'My visits', permission: P.crewUse, component: CrewHome },
+        { path: 'visits/:id', title: 'Visit', permission: P.crewUse, component: VisitPage },
+        { path: 'card-return/:id', title: 'Card payment', permission: P.crewUse, component: CardReturnPage },
+        { path: 'find-item', title: 'Find item', permission: P.itemsWrite, component: FindItemPage },
       ],
     },
   },
