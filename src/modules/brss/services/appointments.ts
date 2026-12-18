@@ -265,13 +265,17 @@ export function setAppointmentStatus(ctx: BusinessContext, id: string, rawStatus
   });
 }
 
-/** The fee line a late change adds (unpaid: there is no card processing in this phase). */
-async function addLateFee(s: Scope, order: Order, appointment: Appointment, kind: 'late_reschedule' | 'late_cancel' | 'no_show', fee: number): Promise<void> {
-  if (fee <= 0) return;
+/**
+ * The fee line a late change adds, unpaid. Where "Charge late fees to the saved card" is on, the
+ * action charges it afterwards (services/payments.ts chargeLinesToSavedCard), as Salesforce did.
+ */
+async function addLateFee(s: Scope, order: Order, appointment: Appointment, kind: 'late_reschedule' | 'late_cancel' | 'no_show', fee: number): Promise<string | null> {
+  if (fee <= 0) return null;
   const catalog = await loadCatalog(s);
   const product = catalog.byRole[kind];
-  await addLine(s, order.id, { productId: product?.id ?? null, description: `${product?.name ?? 'Fee'}: ${appointment.appointmentNumber} on ${appointment.day ?? 'no date'}`, unitPriceCents: fee, kind, automatic: true, appointmentId: appointment.id, serviceDate: today() });
+  const line = await addLine(s, order.id, { productId: product?.id ?? null, description: `${product?.name ?? 'Fee'}: ${appointment.appointmentNumber} on ${appointment.day ?? 'no date'}`, unitPriceCents: fee, kind, automatic: true, appointmentId: appointment.id, serviceDate: today() });
   await recalcOrder(s, order.id);
+  return line.id;
 }
 
 /**
@@ -293,11 +297,12 @@ export function rescheduleAppointment(ctx: BusinessContext, id: string, raw: { d
     const late = lateChangeFor({ now, day: before.day, window: before.timeWindow, lateHours: settings.lateChangeHours, feeCents: feeCents(catalog, 'late_reschedule') });
     const fee = raw.waiveFee ? 0 : late.feeCents;
     const after = await updateRecord(s, appointmentEntity, id, { day, timeWindow, status: 'unconfirmed' });
+    let feeLineId: string | null = null;
     if (order) {
-      await addLateFee(s, order, before, 'late_reschedule', fee);
+      feeLineId = await addLateFee(s, order, before, 'late_reschedule', fee);
       await deliver(s, { channel: 'email', to: after.contactEmail, orderId: order.id, appointmentId: id, ...templates.appointmentMoved(after, order.orderNumber, fee) });
     }
-    return { appointment: after, late: late.late, feeCents: fee };
+    return { appointment: after, late: late.late, feeCents: fee, feeLineId, orderId: order?.id ?? null };
   });
 }
 
@@ -315,9 +320,10 @@ export function cancelAppointment(ctx: BusinessContext, id: string, raw: { waive
     const fee = raw.waiveFee ? 0 : late.feeCents;
     const after = await updateRecord(s, appointmentEntity, id, { status: 'cancelled', lockedAt: new Date() });
     let orderCancelled = false;
+    let feeLineId: string | null = null;
     if (before.orderId) {
       const order = await findOrder(s, before.orderId);
-      await addLateFee(s, order, before, 'late_cancel', fee);
+      feeLineId = await addLateFee(s, order, before, 'late_cancel', fee);
       const others = await s.db.select({ status: brssAppointments.status }).from(brssAppointments).where(and(s.where(brssAppointments), eq(brssAppointments.orderId, order.id), ne(brssAppointments.id, id)));
       const anyLive = others.some((o) => !isClosedStatus(o.status));
       const anyCompleted = others.some((o) => o.status === 'completed');
@@ -327,23 +333,24 @@ export function cancelAppointment(ctx: BusinessContext, id: string, raw: { waive
       }
       await deliver(s, { channel: 'email', to: after.contactEmail, orderId: order.id, appointmentId: id, ...templates.appointmentCancelled(after, order.orderNumber, fee) });
     }
-    return { appointment: after, late: late.late, feeCents: fee, orderCancelled };
+    return { appointment: after, late: late.late, feeCents: fee, orderCancelled, feeLineId, orderId: before.orderId };
   });
 }
 
 /** No-show (crew or manager): the visit is closed and the $65 fee (plus tax) goes on the order, unpaid. */
-export async function markNoShowInScope(s: Scope, appointment: Appointment, waiveFee = false): Promise<{ feeCents: number }> {
+export async function markNoShowInScope(s: Scope, appointment: Appointment, waiveFee = false): Promise<{ feeCents: number; feeLineId: string | null; orderId: string | null }> {
   if (isClosedStatus(appointment.status)) throw new ValidationError(`This visit is closed (${appointment.status.replace('_', ' ')}). To change anything on it, contact a manager.`);
   if (appointment.type === 'supplies') throw new ValidationError('A supplies drop-off cannot be a no-show.');
   const catalog = await loadCatalog(s);
   const fee = waiveFee && isManager(s.ctx) ? 0 : feeCents(catalog, 'no_show');
   const after = await updateRecord(s, appointmentEntity, appointment.id, { status: 'no_show', lockedAt: new Date() });
+  let feeLineId: string | null = null;
   if (appointment.orderId) {
     const order = await findOrder(s, appointment.orderId);
-    await addLateFee(s, order, appointment, 'no_show', fee);
+    feeLineId = await addLateFee(s, order, appointment, 'no_show', fee);
     await deliver(s, { channel: 'email', to: after.contactEmail, orderId: order.id, appointmentId: appointment.id, ...templates.noShow(after, order.orderNumber, fee) });
   }
-  return { feeCents: fee };
+  return { feeCents: fee, feeLineId, orderId: appointment.orderId };
 }
 
 export function markNoShow(ctx: BusinessContext, id: string, waiveFee: boolean) {

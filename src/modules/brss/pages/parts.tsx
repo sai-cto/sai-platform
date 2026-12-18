@@ -214,15 +214,6 @@ export function Note({ tone = 'amber', title, children, testId }: { tone?: 'ambe
   );
 }
 
-/** The marker on every screen where money would move: in this phase, nothing does. */
-export function LaterPhase({ children }: { children?: ReactNode }) {
-  return (
-    <Note tone="blue" title="Payment processing comes in a later phase" testId="later-phase-payments">
-      {children ?? 'This records what was paid and how. No card is charged and no money moves.'}
-    </Note>
-  );
-}
-
 /** The query string of a list page with one value changed (for filters and paging links). */
 export function hrefWith(basePath: string, params: Record<string, string | undefined>, change: Record<string, string | undefined>) {
   const query = new URLSearchParams();

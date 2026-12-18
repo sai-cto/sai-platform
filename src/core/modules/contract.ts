@@ -12,7 +12,7 @@ import type { z } from 'zod';
 import type { Scope } from '../db/scope';
 import type { ProviderEvent } from '../payments/authorizenet-gateway';
 import type { TenantTable } from '../records/types';
-import type { BusinessContext } from '../tenancy/context';
+import type { BusinessContext, Environment } from '../tenancy/context';
 
 /** A permission the module defines, e.g. { key: '<module>.orders.read', kind: 'read' }. */
 export type PermissionDef = {
@@ -215,6 +215,14 @@ export type PublicIntakeDef = {
   permissions: string[];
   /** Turns what the website sent into a record. Throws ValidationError for bad input. */
   run: (ctx: BusinessContext, body: unknown) => Promise<void>;
+  /**
+   * Set only for a provider's webhook (a card processor telling the business something), served
+   * at /api/public/hooks/<business slug>/<key without "<module key>.">. `read` checks the raw
+   * request itself, its signature above all, and returns the body to run with, or null to refuse
+   * it. The environment is fixed here, never taken from the request. An intake without this is
+   * never reachable at that address.
+   */
+  webhook?: { environment: Environment; read: (payload: string, headers: Headers) => unknown };
 };
 
 /**

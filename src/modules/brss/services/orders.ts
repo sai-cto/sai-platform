@@ -30,6 +30,7 @@ import {
 import {
   brssAppointments,
   brssArticles,
+  brssCardAttempts,
   brssCustomerProfiles,
   brssOrderArticles,
   brssOrderItems,
@@ -237,6 +238,7 @@ export async function findLine(s: Scope, orderId: string, lineId: string): Promi
 export async function removeLine(s: Scope, order: Order, lineId: string): Promise<void> {
   assertOrderOpen(order);
   const line = await findLine(s, order.id, lineId);
+  await assertNoOpenCardAttempt(s, order.id);
   if (line.status === 'paid') throw new ValidationError('This charge is paid: it stays on the order. Record a refund on the payment instead.');
   if (line.kind === 'peak_fee') {
     if (!isManager(s.ctx)) throw new ValidationError('Only a manager can remove this fee.');
@@ -247,7 +249,7 @@ export async function removeLine(s: Scope, order: Order, lineId: string): Promis
   await recalcOrder(s, order.id);
 }
 
-// ---- payments (records only) -----------------------------------------------------------------
+// ---- payments -----------------------------------------------------------------
 
 /** The payment already recorded with this one-time key, if any. */
 export async function findPaymentByKey(s: Scope, rawKey: string | null | undefined): Promise<Payment | null> {
@@ -268,9 +270,76 @@ export type PaymentInput = {
   appointmentId?: string | null;
 };
 
+/** A card charge for this order is under way: nothing else may be paid or removed until it ends. */
+export async function assertNoOpenCardAttempt(s: Scope, orderId: string): Promise<void> {
+  const [open] = await s.db
+    .select({ status: brssCardAttempts.status })
+    .from(brssCardAttempts)
+    .where(and(s.where(brssCardAttempts, 'include'), eq(brssCardAttempts.orderId, orderId), inArray(brssCardAttempts.status, ['created', 'waiting'])))
+    .limit(1);
+  if (open)
+    throw new ValidationError(
+      open.status === 'waiting'
+        ? 'A card payment for this order is open on Stripe’s page. Finish it there, or cancel it on the order page, before taking another payment.'
+        : 'A card charge for this order is still waiting for Stripe’s answer. Nothing is marked paid until it comes; check again in a few minutes.',
+    );
+}
+
+export type DueInput = { discount?: string; tip?: string };
+
+/** The unpaid lines and what they come to with the discount, tax and tip asked for. */
+export async function amountsDue(s: Scope, order: Order, input: DueInput): Promise<{ unpaid: OrderLine[]; amounts: Amounts }> {
+  const settings = await loadSettings(s);
+  const unpaid = (await activeLines(s, order.id)).filter((line) => line.status !== 'paid');
+  if (unpaid.length === 0) throw new ValidationError('Nothing is due on this order.');
+  const requestedDiscount = dollarsToCents(input.discount, 'The discount') ?? 0;
+  const amounts = computeAmounts({
+    subtotalCents: unpaid.reduce((sum, line) => sum + line.totalCents, 0),
+    discountCents: requestedDiscount,
+    maxDiscountPercent: isManager(s.ctx) ? 100 : settings.maxDiscountPercentStaff,
+    taxPercent: settings.taxPercent,
+    tipCents: dollarsToCents(input.tip, 'The tip') ?? 0,
+  });
+  if (requestedDiscount > amounts.discountCents)
+    throw new ValidationError(isManager(s.ctx) ? 'The discount cannot be more than the charges.' : `The largest discount you can give is ${settings.maxDiscountPercentStaff}% ($${(amounts.discountCents / 100).toFixed(2)} on this visit). Ask a manager for more.`);
+  return { unpaid, amounts };
+}
+
+export type PaymentDetails = Pick<Payment, 'method' | 'reference' | 'cardLast4' | 'cardBrand' | 'stripeChargeRef' | 'stripeCardRef' | 'provider' | 'idempotencyKey'> & { appointmentId: string | null };
+
 /**
- * RECORDS a payment: marks the unpaid lines paid and saves how much was paid and how.
- * No card is charged and no payment gateway is called; card processing comes in a later phase.
+ * Money was received for these lines: they are marked paid, the payment is written, the order's
+ * totals are worked out again and the receipt goes to the outbox. Only called once the money is
+ * really in: recorded by hand, or confirmed by the card processor (services/payments.ts).
+ */
+export async function applyPayment(s: Scope, order: Order, lines: OrderLine[], amounts: Amounts, details: PaymentDetails): Promise<Payment> {
+  const settings = await loadSettings(s);
+  for (const line of lines) await updateRecord(s, orderItemEntity, line.id, { status: 'paid' });
+  await updateRecord(s, orderEntity, order.id, { discountCents: order.discountCents + amounts.discountCents, tipCents: order.tipCents + amounts.tipCents });
+  const payment = await createRecord(s, paymentEntity, {
+    orderId: order.id,
+    customerId: order.customerId,
+    amountCents: amounts.totalCents,
+    kind: amounts.totalCents === 0 ? 'zero' : 'charge',
+    amountDescription: amountDescription(amounts),
+    subtotalCents: amounts.subtotalCents,
+    discountCents: amounts.discountCents,
+    taxCents: amounts.taxCents,
+    tipCents: amounts.tipCents,
+    ...details,
+  });
+  await recalcOrder(s, order.id);
+  if (settings.sendItemisedReceipts) {
+    const [customer] = order.customerId ? await s.db.select({ email: customers.email }).from(customers).where(and(s.where(customers, 'include'), eq(customers.id, order.customerId))).limit(1) : [];
+    await deliver(s, { channel: 'email', to: customer?.email ?? null, orderId: order.id, appointmentId: details.appointmentId, ...templates.receipt(order.orderNumber, lines, amountDescription(amounts), details.method) });
+  }
+  return payment;
+}
+
+/**
+ * RECORDS a payment taken another way (cash, check, a card terminal, or anything in live mode):
+ * marks the unpaid lines paid and saves how much was paid and how. No card is charged here; card
+ * payments through the processor are in services/payments.ts.
  */
 export async function recordPaymentInScope(s: Scope, order: Order, input: PaymentInput): Promise<{ payment: Payment; amounts: Amounts; repeated: boolean }> {
   const key = blankToNull(input.key, 100);
@@ -278,47 +347,14 @@ export async function recordPaymentInScope(s: Scope, order: Order, input: Paymen
   if (existing) return { payment: existing, amounts: computeAmounts({ subtotalCents: existing.subtotalCents ?? 0, taxPercent: 0 }), repeated: true };
   await takeLock(s, `brss-order:${order.id}`);
   assertOrderOpen(order);
-  const settings = await loadSettings(s);
+  await assertNoOpenCardAttempt(s, order.id);
   const method = oneOf(input.method, PAYMENT_METHODS, 'how it was paid');
   const cardLast4 = blankToNull(input.cardLast4, 4);
   if (cardLast4 && !/^\d{4}$/.test(cardLast4)) throw new ValidationError('Enter only the last four digits of the card. Never the full card number.');
   const reference = blankToNull(input.reference, 120);
   if (reference && /\d{12,}/.test(reference.replace(/[\s-]/g, ''))) throw new ValidationError('That looks like a full card number. Never save a card number: enter only the last four digits.');
-  const unpaid = (await activeLines(s, order.id)).filter((line) => line.status !== 'paid');
-  if (unpaid.length === 0) throw new ValidationError('Nothing is due on this order.');
-  const amounts = computeAmounts({
-    subtotalCents: unpaid.reduce((sum, line) => sum + line.totalCents, 0),
-    discountCents: dollarsToCents(input.discount, 'The discount') ?? 0,
-    maxDiscountPercent: isManager(s.ctx) ? 100 : settings.maxDiscountPercentStaff,
-    taxPercent: settings.taxPercent,
-    tipCents: dollarsToCents(input.tip, 'The tip') ?? 0,
-  });
-  const requestedDiscount = dollarsToCents(input.discount, 'The discount') ?? 0;
-  if (requestedDiscount > amounts.discountCents)
-    throw new ValidationError(isManager(s.ctx) ? 'The discount cannot be more than the charges.' : `The largest discount you can give is ${settings.maxDiscountPercentStaff}% ($${(amounts.discountCents / 100).toFixed(2)} on this visit). Ask a manager for more.`);
-  for (const line of unpaid) await updateRecord(s, orderItemEntity, line.id, { status: 'paid' });
-  await updateRecord(s, orderEntity, order.id, { discountCents: order.discountCents + amounts.discountCents, tipCents: order.tipCents + amounts.tipCents });
-  const payment = await createRecord(s, paymentEntity, {
-    orderId: order.id,
-    customerId: order.customerId,
-    appointmentId: input.appointmentId ?? null,
-    amountCents: amounts.totalCents,
-    kind: amounts.totalCents === 0 ? 'zero' : 'charge',
-    method,
-    reference,
-    cardLast4,
-    amountDescription: amountDescription(amounts),
-    subtotalCents: amounts.subtotalCents,
-    discountCents: amounts.discountCents,
-    taxCents: amounts.taxCents,
-    tipCents: amounts.tipCents,
-    idempotencyKey: key,
-  });
-  await recalcOrder(s, order.id);
-  if (settings.sendItemisedReceipts) {
-    const [customer] = order.customerId ? await s.db.select({ email: customers.email }).from(customers).where(and(s.where(customers, 'include'), eq(customers.id, order.customerId))).limit(1) : [];
-    await deliver(s, { channel: 'email', to: customer?.email ?? null, orderId: order.id, appointmentId: input.appointmentId ?? null, ...templates.receipt(order.orderNumber, unpaid, amountDescription(amounts), method) });
-  }
+  const { unpaid, amounts } = await amountsDue(s, order, input);
+  const payment = await applyPayment(s, order, unpaid, amounts, { method, reference, cardLast4, cardBrand: null, stripeChargeRef: null, stripeCardRef: null, provider: null, idempotencyKey: key, appointmentId: input.appointmentId ?? null });
   return { payment, amounts, repeated: false };
 }
 

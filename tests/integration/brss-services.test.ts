@@ -375,7 +375,7 @@ describe('BRSS: late reschedule, late cancel and no-show fees', () => {
     const ctx = await admin();
     const order = await storageOrder(ctx);
     const a = await visit(ctx, order.id, 'pickup', farDay(30));
-    expect(await markNoShow(ctx, a.id, false)).toEqual({ feeCents: 6500 });
+    expect(await markNoShow(ctx, a.id, false)).toMatchObject({ feeCents: 6500, feeLineId: expect.any(String) });
     const d = await detail(order.id);
     expect(d.appointments[0]).toMatchObject({ status: 'no_show' });
     expect(d.appointments[0].lockedAt).not.toBeNull();
@@ -384,7 +384,7 @@ describe('BRSS: late reschedule, late cancel and no-show fees', () => {
     await expect(markNoShow(ctx, a.id, false)).rejects.toThrow(/This visit is closed \(no show\)/);
 
     const b = await visit(ctx, order.id, 'pickup', farDay(31));
-    expect(await markNoShow(ctx, b.id, true)).toEqual({ feeCents: 0 });
+    expect(await markNoShow(ctx, b.id, true)).toMatchObject({ feeCents: 0 });
     expect((await detail(order.id)).lines).toHaveLength(1);
 
     // The office records the fee as paid by check.
@@ -614,8 +614,8 @@ describe('BRSS Staff (crew): today only, and nothing a manager does', () => {
     // No-show on another order: the $65 fee, once, unpaid.
     const other = await storageOrder(manager);
     const missed = await visit(manager, other.id, 'pickup', today());
-    expect(await crewNoShow(crew, missed.id)).toEqual({ feeCents: 6500 });
-    expect(await crewNoShow(crew, missed.id)).toEqual({ feeCents: 0 }); // a repeat tap
+    expect(await crewNoShow(crew, missed.id)).toMatchObject({ feeCents: 6500, feeLineId: expect.any(String) });
+    expect(await crewNoShow(crew, missed.id)).toMatchObject({ feeCents: 0, feeLineId: null }); // a repeat tap
     const o = await detail(other.id);
     expect(o.lines.map((l) => [l.kind, l.totalCents, l.status])).toEqual([['no_show', 6500, 'new']]);
     expect(o.appointments[0].status).toBe('no_show');

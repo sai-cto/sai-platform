@@ -24,13 +24,15 @@ import {
   reportIssueAction,
   visitLineAction,
   visitLocationsAction,
+  visitCardPaymentAction,
   visitPaymentAction,
 } from '../actions';
 import { APPOINTMENT_TYPE_LABELS, ARTICLE_TYPE_LABELS, ORDER_TYPE_LABELS, ORDER_WAREHOUSES, PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from '../constants';
 import { formatLongDay, hasLocation, locationText } from '../rules';
-import { getVisit } from '../services/crew';
+import { getVisit, visitCardOptions } from '../services/crew';
+import { CardAttemptNotes, CardPayForm, CardsOff, TipDiscountFields } from './card-pay';
 import { AttemptKey } from './attempt-key';
-import { AppointmentStatusBadge, Check, ItemStatusBadge, LaterPhase, LocationFields, Note, Select, TestBadge, TypeDot } from './parts';
+import { AppointmentStatusBadge, Check, ItemStatusBadge, LocationFields, Note, Select, TestBadge, TypeDot } from './parts';
 
 const big = 'h-12 text-base sm:h-10 sm:text-sm';
 
@@ -58,6 +60,7 @@ export async function VisitPage({ ctx, params, basePath }: PortalPageProps) {
   const cornell = v.order.types.includes('ship_to_cornell');
   const stillHere = v.items.filter(({ article }) => article.status !== 'delivered' && article.status !== 'shipped');
   const dueCents = v.due.totalCents;
+  const cards = !v.locked && v.unpaid.length > 0 ? await visitCardOptions(ctx, id) : null;
 
   return (
     <div className="mx-auto max-w-2xl space-y-4" data-testid="crew-visit">
@@ -345,11 +348,27 @@ export async function VisitPage({ ctx, params, basePath }: PortalPageProps) {
         <Step n={isPickup ? 5 : 4} title={isDelivery ? 'Finish the delivery' : 'Record payment and finish'} testId="step-finish">
           {v.unpaid.length > 0 ? (
             <>
-              <LaterPhase>Take the payment on the card terminal (or cash/check) as you do today, then record it here. This app does not charge cards yet: payment processing comes in a later phase.</LaterPhase>
+              {cards ? <CardAttemptNotes options={cards} /> : null}
+              {cards?.available && !cards.open ? (
+                <div className="space-y-2 rounded-md border border-zinc-200 p-3" data-testid="visit-card">
+                  <p className="text-sm font-medium">Pay by card</p>
+                  <CardPayForm
+                    action={visitCardPaymentAction.bind(null, slug, mode, id)}
+                    options={cards}
+                    dueCents={dueCents}
+                    submitLabel="Charge card and complete"
+                    big
+                    extra={<TipDiscountFields idPrefix="card" big tipHelp={`Suggested ${formatMoney(v.suggestedTipCents)} (${v.settings.minTipPercent}%). Not taxed.`} discountHelp={v.isManager ? undefined : `Up to ${v.settings.maxDiscountPercent}%.`} />}
+                  />
+                </div>
+              ) : cards && !cards.available ? (
+                <CardsOff reason={cards.reason} />
+              ) : null}
+              <p className="pt-1 text-sm font-medium text-zinc-800">{cards?.available ? 'Or record a payment taken another way (cash, check)' : 'Record the payment (card terminal, cash or check)'}</p>
               <ActionForm action={visitPaymentAction.bind(null, slug, mode, id)} submitLabel={`Record payment and complete`}>
                 <AttemptKey />
                 <Field label="How did they pay?" htmlFor="pay-method">
-                  <Select id="pay-method" name="method" defaultValue="card" className={big} data-testid="pay-method">
+                  <Select id="pay-method" name="method" defaultValue={cards?.available ? 'cash' : 'card'} className={big} data-testid="pay-method">
                     {PAYMENT_METHODS.map((m) => (
                       <option key={m} value={m}>
                         {PAYMENT_METHOD_LABELS[m]}

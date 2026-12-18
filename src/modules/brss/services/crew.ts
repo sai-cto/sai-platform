@@ -37,6 +37,7 @@ import { afterCompleted, findAppointment, markNoShowInScope, type Appointment } 
 import { loadCatalog } from './catalog';
 import { blankToNull, dollarsToCents, isManager, isUuid, oneOf, optionalNumber, optionalOneOf, today } from './common';
 import { activeLines, addManualLine, findOrder, findPaymentByKey, manualProducts, recordPaymentInScope, removeLine, setOrderLocation, type Order, type PaymentInput } from './orders';
+import { cardOptionsInScope, payByCard, type CardOptions, type CardPayInput, type PayAccess } from './payments';
 import { syncAutomaticLines } from './pricing';
 import { loadSettings } from './settings';
 
@@ -311,8 +312,8 @@ async function finishVisit(s: Scope, appointment: Appointment): Promise<void> {
 }
 
 /**
- * Record payment for the visit, then complete it. RECORD ONLY: this saves what was paid and
- * how; it does not charge a card. A repeat with the same key (double tap, retry) records once.
+ * Record a payment taken another way (cash, check, a card terminal; or anything in live mode),
+ * then complete the visit. No card is charged here. A repeat with the same key records once.
  */
 export function recordVisitPayment(ctx: BusinessContext, appointmentId: string, input: PaymentInput) {
   return withScope(ctx, P.crewUse, async (s) => {
@@ -326,6 +327,41 @@ export function recordVisitPayment(ctx: BusinessContext, appointmentId: string, 
     const result = await recordPaymentInScope(s, await findOrder(s, order.id), { ...input, appointmentId });
     if (!result.repeated) await finishVisit(s, appointment);
     return { repeated: result.repeated, totalCents: result.payment.amountCents };
+  });
+}
+
+/** Crew may charge a card only for the visit in front of them (managers: any visit). */
+export function visitAccess(appointmentId: string): PayAccess {
+  return {
+    permission: P.crewUse,
+    open: async (s) => {
+      await takeLock(s, `brss-visit:${appointmentId}`);
+      const { appointment, order } = await openVisit(s, appointmentId);
+      assertUnlocked(s, appointment);
+      await assertReadyToFinish(s, appointment, order);
+      return { order: await findOrder(s, order.id), appointmentId: appointment.id };
+    },
+  };
+}
+
+/** For the card page's return: crew see the outcome only for a visit they can open. */
+export async function assertCanOpenVisit(s: Scope, appointmentId: string): Promise<void> {
+  await openVisit(s, appointmentId);
+}
+
+/**
+ * Charge a card for the visit (a saved card, or a new card the customer types on Stripe's page),
+ * then complete it once Stripe says it was paid (services/payments.ts). Test mode only, for now.
+ */
+export function payVisitByCard(ctx: BusinessContext, appointmentId: string, input: CardPayInput) {
+  return payByCard(ctx, visitAccess(appointmentId), input);
+}
+
+/** What the visit screen offers for a card: the customer's saved cards, or why not. */
+export function visitCardOptions(ctx: BusinessContext, appointmentId: string): Promise<CardOptions> {
+  return withScope(ctx, P.crewUse, async (s) => {
+    const { order } = await openVisit(s, appointmentId);
+    return cardOptionsInScope(s, order);
   });
 }
 
@@ -360,7 +396,7 @@ export function crewNoShow(ctx: BusinessContext, appointmentId: string) {
   return withScope(ctx, P.crewUse, async (s) => {
     await takeLock(s, `brss-visit:${appointmentId}`);
     const { appointment } = await openVisit(s, appointmentId);
-    if (appointment.status === 'no_show') return { feeCents: 0 }; // a repeat tap
+    if (appointment.status === 'no_show') return { feeCents: 0, feeLineId: null, orderId: appointment.orderId }; // a repeat tap
     return markNoShowInScope(s, appointment);
   });
 }

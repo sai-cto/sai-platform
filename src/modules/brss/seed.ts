@@ -11,6 +11,10 @@ import { BUILDINGS, TIME_WINDOWS } from './constants';
 import {
   appointmentEntity,
   articleEntity,
+  cardAttemptEntity,
+  cardCustomerEntity,
+  cardEventEntity,
+  savedCardEntity,
   blockedDateEntity,
   contentEntity,
   customerProfileEntity,
@@ -222,6 +226,18 @@ export async function seedDemoData(s: Scope): Promise<void> {
       // A $1 card check from booking in the old system: never money.
       await seedRecords(s, paymentEntity, [{ orderId: order.id, customerId: person.id, amountCents: 100, kind: 'authorize', method: 'card', cardBrand: 'Visa', cardLast4: '1111' }]);
     await seedRecords(s, outboxEntity, [{ channel: 'email', template: 'Appointment booked', toAddress: person.email ?? '', subject: `We received your ${plan.visits[0].type} request`, body: `Hi ${person.firstName},\n\nWe have your ${plan.visits[0].type} request for order ${order.orderNumber}.\n\nBig Red Shipping & Storage`, orderId: order.id, appointmentId: visits[0]?.id ?? null, status: 'logged' }]);
+  }
+
+  // Two customers with a card saved through the simulator (pretend cards: card payments run in
+  // Test mode only, and the simulator charges nothing real).
+  for (const [i, person] of people.slice(0, 2).entries()) {
+    const ref = `sim_${s.ctx.environment}_demo_${i + 1}`;
+    await seedRecords(s, cardCustomerEntity, [{ customerId: person.id, provider: 'simulator', customerRef: `sim_cus_${ref}` }]);
+    const [card] = await seedRecords(s, savedCardEntity, [{ customerId: person.id, provider: 'simulator', methodRef: `sim_pm_${ref}`, brand: i === 0 ? 'Visa' : 'Mastercard', last4: i === 0 ? '4242' : '4444', expMonth: 12, expYear: 2030 }]);
+    await seedRecords(s, cardAttemptEntity, [{ purpose: 'save_card', status: 'succeeded', provider: 'simulator', customerId: person.id, savedCardId: card.id, saveCard: true, checkoutRef: `sim_cs_setup_${ref}`, idempotencyKey: `save:demo-${i + 1}`, submittedAt: new Date(), settledAt: new Date() }]);
+    await seedRecords(s, cardEventEntity, [{ eventId: `evt_${ref}`, type: 'checkout.session.completed', result: 'succeeded', processedAt: new Date() }]);
+    // A card page the customer closed without paying.
+    await seedRecords(s, cardAttemptEntity, [{ purpose: 'save_card', status: 'cancelled', provider: 'simulator', customerId: person.id, idempotencyKey: `save:demo-closed-${i + 1}`, failureReason: 'The customer closed Stripe’s page.', submittedAt: new Date(), settledAt: new Date() }]);
   }
 
   await seedRecords(s, moveRequestEntity, [

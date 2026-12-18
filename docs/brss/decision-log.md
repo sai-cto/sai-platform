@@ -95,3 +95,16 @@ used it). It is still in git history on `main` (commit `eacd4e2`).
 | 49 | Performance is its own section in the top row (after Home), not a tab inside Home; Home is the original dashboard again. | The owner asked for it to be "its own thing", as in HHMC, with one row of sections. |
 | 50 | Performance draws every chart from the same totals (service donut, year-over-year columns, order types, referral sources, visits, card brands), and a test checks that each chart adds up to its headline. | "100% accurate": a chart that does not add up to the number above it would be wrong. |
 | 51 | "All time" spans the first order or visit to today or the last booked visit, so visits booked ahead are in the chart as well as the total. | Found by the add-up test: the columns stopped at today while the total included future bookings. |
+
+## Card payments (Stripe, test mode)
+
+| # | Decision | Reason |
+|---|---|---|
+| 52 | Stripe, not Authorize.net, for BRSS cards; the adapter follows SARE's (`src/modules/sare/portal/providers/stripe.ts`). | BRSS's customers and saved cards are already at Stripe (imported Stripe ids); HHMC moved to Authorize.net, so SARE's Stripe code is the model. |
+| 53 | Card payments run on Test mode data only, with a Stripe test key only; a live key is refused in code and by `set-secret.sh`. | "No live keys, no live charges." A pretend payment on live data would mark a real order paid. |
+| 54 | New cards are typed on Stripe Checkout's page; saved cards are charged off-session by reference. | Card details never reach our server (fixes KI-4). |
+| 55 | Every charge is an attempt in three steps (begin, ask Stripe outside any database transaction, settle); lines are marked paid only after Stripe confirms, and the attempt's id is Stripe's idempotency key. | Fixes KI-3 (records saved before the charge) and makes a retry or lost answer safe. |
+| 56 | Webhook events are stored once by id and only trigger a fresh read from Stripe; a scheduled catch-up asks Stripe about anything unsettled after 10 minutes. | Events arrive twice or not at all; Stripe's own record is the truth. |
+| 57 | Late-change fees and the overdue storage charge go to the saved card behind switches, both off by default. | Salesforce did both; managers decide when to turn them on here. |
+| 58 | Salesforce-era payments (imported) are refunded by record only. | They were taken with BRSS's live Stripe key, which this app does not hold. |
+| 59 | The processor's customer reference has its own table (`brss_card_customers`) rather than a column on the customer profile. | Crew may charge a card at the visit but may not edit customer profiles. |

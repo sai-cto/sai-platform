@@ -162,7 +162,8 @@ test('test mode: a persistent indicator, and sandbox data that is separate from 
   await page.getByRole('alertdialog').getByRole('button', { name: 'Reset sandbox' }).click();
   await expect(page.getByText(/Last reset .* by Blake BRSS-Admin/)).toBeVisible();
   // The fresh sandbox has the full set of fake customers again (as many as live started with).
-  expect(await sandboxCustomers()).toBe(before);
+  // Polled: "Last reset" may already be on the page from an earlier reset, before this one ends.
+  await expect.poll(sandboxCustomers).toBe(before);
   await page.goto('/console/brss/sandbox/data/core.customer');
   await expect(page.getByText(`1–${before} of ${before}`)).toBeVisible();
 

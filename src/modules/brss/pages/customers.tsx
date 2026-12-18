@@ -7,12 +7,17 @@ import { formatDateTime, formatDay, formatMoney, formatPhone } from '@/ui/format
 import { Field, inputClass, PageHeader, Table, Td, Th } from '@/ui/layout';
 import { Pagination } from '@/ui/pagination';
 import { RowLink } from '@/ui/row-link';
-import { createCustomerAction, updateCustomerAction } from '../actions';
+import { createCustomerAction, removeCardAction, saveCardAction, updateCustomerAction } from '../actions';
 import { AFFILIATIONS, ARTICLE_TYPE_LABELS, COLLEGES, REFERRERS } from '../constants';
 import { P } from '../permissions';
 import { locationText } from '../rules';
 import { PAGE_SIZE, pageOf } from '../services/common';
 import { getCustomer, listCustomers } from '../services/customers';
+import { customerCards } from '../services/payments';
+import type { BusinessContext } from '@/core/tenancy/context';
+import { ConfirmButton } from '@/ui/confirm-button';
+import { AttemptKey } from './attempt-key';
+import { CardsOff, cardLabel } from './card-pay';
 import { DialogButton } from './dialog-button';
 import { Check, Empty, ExportButton, Fact, Facts, hrefWith, ItemStatusBadge, Loadable, OrderStatusBadge, OrderTypes, PageLink, Section, Select, TestBadge, FilterBar } from './parts';
 
@@ -182,6 +187,7 @@ export async function CustomerPage({ ctx, params, basePath }: PortalPageProps) {
         </Facts>
         {customer.notes ? <p className="mt-3 rounded bg-zinc-50 p-2 text-sm whitespace-pre-line">{customer.notes}</p> : null}
       </Section>
+      {can(ctx, P.paymentsRead) ? <SavedCardsSection ctx={ctx} customerId={customer.id} canManage={can(ctx, P.paymentsWrite)} /> : null}
       <Section title={`Orders (${orders.length})`} flush>
         {orders.length === 0 ? (
           <Empty compact title="No orders yet" />
@@ -249,5 +255,46 @@ export async function CustomerPage({ ctx, params, basePath }: PortalPageProps) {
         )}
       </Section>
     </div>
+  );
+}
+
+/** The customer's saved cards (Stripe test mode): add one on Stripe's page, or remove one. */
+async function SavedCardsSection({ ctx, customerId, canManage }: { ctx: BusinessContext; customerId: string; canManage: boolean }) {
+  const data = await customerCards(ctx, customerId);
+  const slug = ctx.business.slug;
+  const mode = ctx.environment;
+  return (
+    <Section
+      title="Saved cards"
+      actions={
+        canManage && data.available ? (
+          <ActionForm action={saveCardAction.bind(null, slug, mode, customerId)} submitLabel="Save a card" submitVariant="secondary">
+            <AttemptKey />
+          </ActionForm>
+        ) : null
+      }
+    >
+      {!data.available ? (
+        <CardsOff reason={data.reason ?? ''} />
+      ) : data.cards.length === 0 ? (
+        <Empty compact title="No saved card" />
+      ) : (
+        <ul className="divide-y divide-zinc-100" data-testid="saved-cards">
+          {data.cards.map((card) => (
+            <li key={card.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+              <span>
+                {cardLabel(card)} <span className="text-xs text-zinc-500">· saved {formatDateTime(card.createdAt)}</span>
+              </span>
+              {canManage ? (
+                <ConfirmButton action={removeCardAction.bind(null, slug, mode, card.id)} variant="ghost" size="sm" confirmTitle="Remove this card?" confirmBody="It is removed at Stripe too and can no longer be charged, for fees or anything else." confirmLabel="Remove">
+                  Remove
+                </ConfirmButton>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-xs text-zinc-500">Cards are typed by the customer on Stripe’s page; only the brand, last four digits and expiry are kept here.</p>
+    </Section>
   );
 }
