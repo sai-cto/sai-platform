@@ -6,7 +6,7 @@
 set -eu
 . "$(dirname "$0")/lib.sh"
 # (No braces in the usage text: a "}" inside ${1:?…} ends the expansion and corrupts the name.)
-USAGE='usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret|brss-mail-client-secret|sare-mail-client-secret|rent-stripe-(secret-key|webhook-secret|live-secret-key|live-webhook-secret)|cornellian-shopify-(client-id|client-secret|admin-token)|brss-stripe-test-(secret-key|webhook-secret)'
+USAGE='usage: set-secret.sh (cbb|brm)-shopify-(client-id|client-secret)|microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret|brss-mail-client-secret|sare-mail-client-secret|rent-stripe-(secret-key|webhook-secret|live-secret-key|live-webhook-secret)|cornellian-shopify-(client-id|client-secret|admin-token)|brss-stripe-test-(secret-key|webhook-secret)'
 NAME="${1:?$USAGE}"
 case "$NAME" in
   microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key) ;;
@@ -21,6 +21,8 @@ case "$NAME" in
   rent-stripe-secret-key|rent-stripe-webhook-secret|rent-stripe-live-secret-key|rent-stripe-live-webhook-secret) ;;
   # The Cornellian's Shopify app (read only): client ID and secret, or an older custom app's token.
   cornellian-shopify-client-id|cornellian-shopify-client-secret|cornellian-shopify-admin-token) ;;
+  # The read-only Shopify apps of Cornell Bigger Beds and Big Red Mailroom (docs/shopify-stores.md).
+  cbb-shopify-client-id|cbb-shopify-client-secret|brm-shopify-client-id|brm-shopify-client-secret) ;;
   # Authorize.net keys. Sandbox and live are kept apart; the console uses the live ones only with
   # AUTHORIZENET_LIVE=true in .env.aws (scripts/aws/console-service.sh), which needs the CTO's approval.
   authorizenet-sandbox-api-login-id|authorizenet-sandbox-transaction-key|authorizenet-sandbox-signature-key) ;;

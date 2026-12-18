@@ -53,6 +53,9 @@ BRSS_MAIL_SECRET=$(secret_arn brss-mail-client-secret)
 SARE_MAIL_SECRET=$(secret_arn sare-mail-client-secret)
 # The Cornellian's read-only Shopify connection (docs/cornellian.md): on once its secrets exist.
 SHOPIFY_ID=$(secret_arn cornellian-shopify-client-id); SHOPIFY_SECRET=$(secret_arn cornellian-shopify-client-secret); SHOPIFY_TOKEN=$(secret_arn cornellian-shopify-admin-token)
+# Cornell Bigger Beds' and Big Red Mailroom's read-only Shopify connections (docs/shopify-stores.md), each on once its two secrets exist.
+CBB_SHOPIFY_ID=$(secret_arn cbb-shopify-client-id); CBB_SHOPIFY_SECRET=$(secret_arn cbb-shopify-client-secret)
+BRM_SHOPIFY_ID=$(secret_arn brm-shopify-client-id); BRM_SHOPIFY_SECRET=$(secret_arn brm-shopify-client-secret)
 # BRSS card payments (docs/brss/payments.md): Stripe TEST mode, on test data only, once the key exists.
 BRSS_STRIPE_KEY=$(secret_arn brss-stripe-test-secret-key); BRSS_STRIPE_WH=$(secret_arn brss-stripe-test-webhook-secret)
 # Rent payments through Stripe (docs/real-estate/TENANT_PORTAL.md): test mode uses Stripe once its two
@@ -63,7 +66,7 @@ RENT_LV_SK=$(secret_arn rent-stripe-live-secret-key); RENT_LV_WH=$(secret_arn re
 ANET_SB_LOGIN=$(secret_arn authorizenet-sandbox-api-login-id); ANET_SB_KEY=$(secret_arn authorizenet-sandbox-transaction-key); ANET_SB_SIG=$(secret_arn authorizenet-sandbox-signature-key)
 ANET_LV_LOGIN=$(secret_arn authorizenet-live-api-login-id); ANET_LV_KEY=$(secret_arn authorizenet-live-transaction-key); ANET_LV_SIG=$(secret_arn authorizenet-live-signature-key)
 
-CONTAINER=$(BRSS_MAIL_SECRET="$BRSS_MAIL_SECRET" BRSS_STRIPE_KEY="$BRSS_STRIPE_KEY" BRSS_STRIPE_WH="$BRSS_STRIPE_WH" SARE_MAIL_SECRET="$SARE_MAIL_SECRET" RENT_SK="$RENT_SK" RENT_WH="$RENT_WH" RENT_LV_SK="$RENT_LV_SK" RENT_LV_WH="$RENT_LV_WH" RENT_PAYMENTS_LIVE="${RENT_PAYMENTS_LIVE:-}" RESIDENT_PORTAL_URL="$RESIDENT_PORTAL_URL" SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
+CONTAINER=$(CBB_SHOPIFY_ID="$CBB_SHOPIFY_ID" CBB_SHOPIFY_SECRET="$CBB_SHOPIFY_SECRET" BRM_SHOPIFY_ID="$BRM_SHOPIFY_ID" BRM_SHOPIFY_SECRET="$BRM_SHOPIFY_SECRET" BRSS_MAIL_SECRET="$BRSS_MAIL_SECRET" BRSS_STRIPE_KEY="$BRSS_STRIPE_KEY" BRSS_STRIPE_WH="$BRSS_STRIPE_WH" SARE_MAIL_SECRET="$SARE_MAIL_SECRET" RENT_SK="$RENT_SK" RENT_WH="$RENT_WH" RENT_LV_SK="$RENT_LV_SK" RENT_LV_WH="$RENT_LV_WH" RENT_PAYMENTS_LIVE="${RENT_PAYMENTS_LIVE:-}" RESIDENT_PORTAL_URL="$RESIDENT_PORTAL_URL" SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
   DB_SECRET="$(out DatabaseOwnerSecretArn)" LINK_SECRET="$(out LinkSigningSecretArn)" CRON_SECRET_ARN="$(out CronSecretArn)" \
   MS_SECRET="$(out MicrosoftClientSecretArn)" LOG_GROUP="$(out LogGroupName)" node -e '
 const e = process.env;
@@ -118,6 +121,7 @@ const secrets = [
   ...(e.MAPS_BROWSER ? [["GOOGLE_MAPS_EMBED_KEY", e.MAPS_BROWSER]] : []),
   ...(hhmcMail ? [["HHMC_MAIL_CLIENT_SECRET", e.HHMC_MAIL_SECRET]] : []),
   ...(brssMail ? [["BRSS_MAIL_CLIENT_SECRET", e.BRSS_MAIL_SECRET]] : []),
+  ...["CBB", "BRM"].flatMap((m) => { const id = e[m + "_SHOPIFY_ID"], secret = e[m + "_SHOPIFY_SECRET"]; return id && secret ? [[m + "_SHOPIFY_CLIENT_ID", id], [m + "_SHOPIFY_CLIENT_SECRET", secret]] : []; }),
   ...(e.SHOPIFY_ID && e.SHOPIFY_SECRET ? [["CORNELLIAN_SHOPIFY_CLIENT_ID", e.SHOPIFY_ID], ["CORNELLIAN_SHOPIFY_CLIENT_SECRET", e.SHOPIFY_SECRET]] : []),
   ...(e.SHOPIFY_TOKEN ? [["CORNELLIAN_SHOPIFY_ADMIN_TOKEN", e.SHOPIFY_TOKEN]] : []),
   ...(sareMail ? [["SARE_MAIL_CLIENT_SECRET", e.SARE_MAIL_SECRET]] : []),
