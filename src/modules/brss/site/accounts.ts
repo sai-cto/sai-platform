@@ -186,7 +186,16 @@ export function classYears(now = new Date()): string[] {
   return [...Array.from({ length: 7 }, (_, i) => String(year + i)), 'N/A'];
 }
 
+const DETAILS = [['firstName', 'First Name'], ['lastName', 'Last Name'], ['gender', 'Gender'], ['phone', 'Phone'], ['college', 'College'], ['affiliation', 'Cornell Affiliation'], ['classYear', 'Class Year']] as const;
+
+/** Everything that is missing is said at once, one line each. */
+function needAll(missing: string[]): void {
+  if (missing.length > 0) throw new ValidationError(missing.map(REQUIRED).join('\n'));
+}
+const missingDetails = (form: PersonalDetails): string[] => DETAILS.filter(([name]) => !form[name].trim()).map(([, label]) => label);
+
 function checkedDetails(form: PersonalDetails, keepClassYear: string | null = null) {
+  needAll(missingDetails(form));
   const need = (value: string, label: string, max: number) => {
     const text = blankToNull(value, max);
     if (!text) throw new ValidationError(REQUIRED(label));
@@ -216,6 +225,7 @@ export async function signUp(ctx: BusinessContext, form: SignUpForm, now = new D
   const email = checkedEmail(form.email);
   const right = await withScope(ctx, P.customersManage, async (s) => {
     // Everything else is checked first, so a typing mistake does not use the code up.
+    needAll([...(form.code.trim() ? [] : ['Confirmation Code']), ...(form.password.trim() ? [] : ['Password']), ...missingDetails(form)]);
     const { person, profile } = checkedDetails(form);
     checkNewPassword(form.password.trim(), form.confirmPassword.trim(), email);
     const major = blankToNull(form.major, 80);

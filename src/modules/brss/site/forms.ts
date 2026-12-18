@@ -229,7 +229,7 @@ table.supplies-table .description { font-size: 13px; }
 </style>
 <table class="data-table supplies-table"><colgroup><col width="55%" /><col width="25%" /><col width="20%" /></colgroup>
 <thead><tr><th scope="col">Product Name</th><th scope="col" class="price">List Price</th><th scope="col">Quantity</th></tr></thead>
-<tbody>${delivery ? row(delivery, delivery.description?.replace(/\s+/g, ' ').trim() || DELIVERY_TEXT, null) : null}
+<tbody>${delivery ? row(delivery, delivery.description?.replace(/\s+/g, ' ').trim() || DELIVERY_TEXT, Object.values(quantities).some((q) => Number(q) > 0) ? html`1` : null) : null}
 ${items.map((p) => row(p, p.description, input(`supplies.${p.id}`, quantities[p.id], errors, { inputmode: 'numeric', maxlength: 3, label: `How many: ${p.name}` })))}</tbody></table>`;
 }
 

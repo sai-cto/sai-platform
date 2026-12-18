@@ -46,9 +46,12 @@ ${trap('s26-trap')}
 
 const THANKS: Message[] = [{ severity: 'confirm', text: 'Thank you, we will be in touch soon' }];
 
-export async function sendContact(ctx: BusinessContext, form: FormData): Promise<Html> {
+/** Someone logged in does not have to type who they are. */
+export const emptyContact = (me: SiteCustomer | null): Contact => ({ ...NO_CONTACT, email: me?.customer.email ?? '', name: me?.name ?? '' });
+
+export async function sendContact(ctx: BusinessContext, me: SiteCustomer | null, form: FormData): Promise<Html> {
   const v: Contact = { email: text(form, 'email', 80), name: text(form, 'name', 80), subject: text(form, 'subject', 255), message: text(form, 'message', 5000) };
-  if (caughtRobot(form)) return contactForm(NO_CONTACT, THANKS);
+  if (caughtRobot(form)) return contactForm(emptyContact(me), THANKS);
   const problems = [
     !v.email ? 'Email: You must enter a value' : !cleanEmail(v.email) ? 'Email: Invalid Email Address' : null,
     v.name ? null : 'Your name: You must enter a value',
@@ -58,7 +61,7 @@ export async function sendContact(ctx: BusinessContext, form: FormData): Promise
   if (problems.length > 0) return contactForm(v, problems.map((p) => ({ severity: 'error', text: p })));
   const saved = await saveMessage(ctx, { email: v.email, name: v.name, subject: v.subject, body: v.message });
   if (saved.status === 'too-many') return contactForm(v, [{ severity: 'error', text: 'We already have several messages from this email in the last hour. Please call us at (607) 524-3130.' }]);
-  return contactForm(NO_CONTACT, THANKS);
+  return contactForm(emptyContact(me), THANKS);
 }
 
 // ---- campus move ----------------------------------------------------------------------------------------

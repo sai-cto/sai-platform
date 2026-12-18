@@ -32,7 +32,7 @@ const EMPTY = {
   term: '',
   prearrival: false,
   supplies: {} as Record<string, string>,
-  supply: { ...EMPTY_VISIT, time: DEFAULT_TIME },
+  supply: EMPTY_VISIT,
   packing: false,
   insurance: '0',
   payment: EMPTY_PAYMENT,
@@ -40,7 +40,6 @@ const EMPTY = {
 export type Booking = typeof EMPTY;
 
 const isStorage = (b: Booking) => b.action === 'store';
-export const SHIP_FAILED = 'Payment for the shipping/storage order failed ({0})';
 const CARD_FAILED = 'Card authorization for the shipping/storage order failed ({0})';
 
 // ---- money shown on the page -------------------------------------------------------------------
@@ -51,6 +50,13 @@ export function supplyAmounts(quantities: Record<string, string>, data: OrderDat
   const deliveryFeeCents = feeCents(data.catalog, 'supplies_delivery');
   const check = suppliesOrder({ lines: lines.map((l) => ({ priceCents: l.product.priceCents, quantity: l.quantity })), deliveryFeeCents, minimumCents: data.settings.suppliesMinimumCents });
   return { lines, error: lines.length > 0 ? check.error : null, amounts: computeAmounts({ subtotalCents: check.subtotalCents, taxPercent: data.settings.taxPercent }) };
+}
+
+/** The folded step: what was chosen, with the delivery that goes with it. */
+export function suppliesSummary(quantities: Record<string, string>, data: OrderData): Html {
+  const { lines } = supplyAmounts(quantities, data);
+  const { delivery } = supplyProducts(data.catalog.products);
+  return html`${lines.length > 0 && delivery ? html`${delivery.name}: 1<br />` : null}${lines.map((l) => html`${l.product.name}: ${l.quantity}<br />`)}`;
 }
 
 function insurance(b: Booking, data: OrderData) {
@@ -126,7 +132,7 @@ ${appointmentForm('pick', pick, errors, { dateLabel: 'Pick Up Date', showItems: 
       key: 'SupplyOptions',
       name: 'Supply',
       optional: true,
-      summary: (b) => html`${supplyAmounts(b.supplies, data).lines.map((l) => line(`${l.product.name}: ${l.quantity}`))}`,
+      summary: (b) => suppliesSummary(b.supplies, data),
       body: (b, errors) => html`<p style="font-weight: bold; font-size: larger">Place order for supplies</p><br />
 ${suppliesForm(data.catalog.products, b.supplies, errors)}<br />
 ${appointmentForm('supply', b.supply, errors, { showAddress: false, dateRequired: false, supplyInfo: 'These items will be paid for when order is submitted', minDay: min, maxDay: parseUsDay(b.pick.date) })}<br />`,
@@ -159,7 +165,7 @@ ${appointmentForm('supply', b.supply, errors, { showAddress: false, dateRequired
 <div id="insuranceCost" style="margin-bottom: 14px">${insuranceCost(b, data)}</div>
 </div>
 <p class="payment_info">Storage is paid at pickup with this card. Supplies and any extra insurance are paid now. Delivery of your items is a complimentary service.</p>
-${paymentForm(b.payment, errors, { cards: data.cards, fields: data.fields, fillAddress: { label: 'Use Pick Up Address', address: { address1: b.pick.address1, address2: b.pick.address2, city: b.pick.city, zip: b.pick.zip, country: 'United States' } } })}
+${paymentForm(b.payment, errors, { cards: data.cards, fields: data.fields, fillAddress: { label: 'Use Pick Up Address', address: { address1: b.pick.address1, address2: b.pick.address2, city: b.pick.city, zip: b.pick.zip, state: 'New York', country: 'United States' } } })}
 <p class="policy-note">${LATE_CHANGE_POLICY}</p>`,
       check: (b) => ({ messages: paymentProblems(b.payment, data.cards, data.fields, true).errors }),
     },
@@ -291,13 +297,12 @@ export async function bookingAction(me: SiteCustomer, form: FormData, action: st
     return { html: wizard(b, ready.state, data, ready.errors, ready.messages, key).text };
   }
   const { payment } = paymentProblems(b.payment, data.cards, data.fields, true);
-  const failed = supplyAmounts(b.supplies, data).lines.length > 0 || insurance(b, data).price > 0 ? SHIP_FAILED : CARD_FAILED;
   return payAndPlace({
     me,
     form,
     action,
     payment,
-    failed,
+    failed: CARD_FAILED,
     place: (cardId) => runCheckout(me, { key, kind: 'order', cardId, prepare: (s) => prepareBooking(s, me, b, data) }),
     done: () => ({ redirect: `/BRSS_CompleteComplexOrder?orderType=${isStorage(b) ? 1 : 0}` }),
   });

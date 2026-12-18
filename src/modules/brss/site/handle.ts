@@ -27,7 +27,7 @@ import { conversion, customerPage, publicPage, type Viewer } from './layout';
 import { PAGE_TITLE, dashboardPage } from './my-orders';
 import { loadDetails, orderDetailsAction, orderDetailsPage } from './order-details';
 import { errorAnswer, loadOrderData, placesScript, type Answer } from './ordering';
-import { contactForm, moveForm, sendContact, sendMove } from './public-forms';
+import { contactForm, emptyContact, moveForm, sendContact, sendMove } from './public-forms';
 import { smallOrderAction, smallOrderPage, smallTitle, type SmallKind } from './small-orders';
 import { loadUpcomingBlocked } from './visit-rules';
 
@@ -161,7 +161,7 @@ async function slots(v: Visit, content: ContentName): Promise<{ slots: Record<st
     const prices = await withScope(v.ctx, P.ordersRead, async (s) => calculatorData({ catalog: await loadCatalog(s), settings: await loadSettings(s) }));
     return { slots: { calculator: raw(filled('calculator', { prices: jsonForScript(prices) })) } };
   }
-  if (content === 'contact') return { slots: { form: v.form ? await sendContact(v.ctx, v.form) : contactForm() }, scripts: true };
+  if (content === 'contact') return { slots: { form: v.form ? await sendContact(v.ctx, v.me, v.form) : contactForm(emptyContact(v.me)) }, scripts: true };
   if (content === 'services') {
     const settings = await settingsOf(v.ctx);
     return { slots: { 'campus-move': v.form ? await sendMove(v.ctx, settings, v.me, v.form) : moveForm(settings, v.me) }, head: raw('<link rel="stylesheet" href="/brss/site/app.css" />'), scripts: true };
@@ -207,7 +207,7 @@ async function forgot(v: Visit): Promise<Response> {
   const draw = (o: Parameters<typeof forgotPasswordPage>[0]) => open(v, 'Reset your password', forgotPasswordPage(o));
   if (!v.form) return draw({ sent: false });
   const username = String(v.form.get('username') ?? '').trim().slice(0, 200);
-  if (!username) return draw({ sent: false, problem: 'Username: You must enter a value' });
+  if (!username) return draw({ sent: false, problem: 'Please enter your username.' });
   if (tooManyEmails(v.request)) return draw({ username, sent: false, problem: 'Too many requests from your network. Please try again in an hour, or call us.' });
   await later(() => requestPasswordReset(v.ctx, username));
   return draw({ username, sent: true });
@@ -373,7 +373,7 @@ export async function handleSite(request: Request, path: string[]): Promise<Resp
     const viewer: Viewer = me ? { firstName: me.customer.firstName ?? '' } : null;
     return await route({ request, url: new URL(request.url), path: where, ctx, me, viewer, form });
   } catch (error) {
-    if (error instanceof ValidationError) return fromScript ? json(errorAnswer([error.message])) : page(publicPage({ title: 'Please try again', viewer: visitor, path: where, content: problem(error.message) }), 400);
+    if (error instanceof ValidationError) return fromScript ? json(errorAnswer(error.message.split('\n'))) : page(publicPage({ title: 'Please try again', viewer: visitor, path: where, content: problem(error.message) }), 400);
     if (error instanceof NotFoundError) return fromScript ? json(errorAnswer(['That could not be found. Please reload the page.'])) : notFound({ viewer: visitor });
     console.error('[brss-site]', error);
     await logServerError(error, { source: 'brss-site', path: where });

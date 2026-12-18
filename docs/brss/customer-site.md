@@ -77,6 +77,7 @@ switch, every email goes to the test inbox.
   the storage estimate at checkout, and the campus move form (Services).
 - Two guards Salesforce did not have: an extension is refused while the first storage term is still
   unpaid, and a price that changed after the page was opened is never charged without being shown.
+- A ship-home zip code must look like one (5 digits, or ZIP+4): the price depends on it.
 - Texts (Twilio) are not sent from the console yet.
 
 ## How it works

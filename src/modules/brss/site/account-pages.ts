@@ -95,7 +95,7 @@ const text = (name: string, title: string, value: string, options: Parameters<ty
 /** A value from long ago that is no longer offered stays in the list, so saving does not need a change. */
 const withCurrent = (list: readonly string[], value: string) => (value && !list.includes(value) ? [value, ...list] : list);
 
-function personFields(v: PersonalDetails, yearLabel: string): Html {
+function personFields(v: PersonalDetails, yearLabel: string, years: string[]): Html {
   return html`<div class="form-heading">Personal Information</div>
 <div class="form-group colpane two-cols">${text('firstName', 'First Name', v.firstName, { maxlength: 40, autocomplete: 'given-name' })}${text('lastName', 'Last Name', v.lastName, { maxlength: 80, autocomplete: 'family-name' })}</div>
 <div class="form-group colpane two-cols"><div class="col12">${label('Gender')}<div class="form-stretchmax">${select('gender', v.gender, GENDERS, {}, { label: 'Gender' })}</div></div>${text('phone', 'Phone', v.phone, { type: 'tel', maxlength: 40, autocomplete: 'tel' })}</div>
@@ -103,7 +103,7 @@ function personFields(v: PersonalDetails, yearLabel: string): Html {
 <div class="form-heading">Education</div>
 <div class="form-group colpane two-cols"><div class="col12">${label('College')}<div class="form-stretch">${select('college', v.college, withCurrent(COLLEGES, v.college), {}, { label: 'College' })}</div></div>
 <div class="col12 colpane two-cols"><div class="col12">${label('Cornell Affiliation')}<div class="form-stretch">${select('affiliation', v.affiliation, withCurrent(AFFILIATIONS, v.affiliation), {}, { label: 'Cornell Affiliation' })}</div></div>
-<div class="col12">${label(yearLabel)}<div class="form-stretch">${select('classYear', v.classYear, withCurrent(classYears(), v.classYear), {}, { label: yearLabel })}</div></div></div></div>`;
+<div class="col12">${label(yearLabel)}<div class="form-stretch">${select('classYear', v.classYear, withCurrent(years, v.classYear), {}, { label: yearLabel })}</div></div></div></div>`;
 }
 
 const marketing = (checked: boolean): Html => html`<label for="smsMarketing" class="form-label chbx"><input${attrs({ type: 'checkbox', id: 'smsMarketing', name: 'smsMarketing', value: '1', checked })} /><span class="overflow">Yes, send me marketing texts from Student Agencies, Inc. about BRSS products, services and discounts. Message frequency varies. Msg &amp; data rates may apply. Reply STOP to cancel, HELP for help. Consent is not a condition of purchase.</span></label>
@@ -138,7 +138,7 @@ const detailsStep = (email: string, testCode: string | null): Html => html`<form
 <div class="form-group colpane two-cols"><div class="col12">${label('Email/Username')}<div class="form-stretch"><input type="text" name="email" value="${email}" readonly aria-label="Email/Username" /></div></div>${text('code', 'Confirmation Code', '', { maxlength: 20, autocomplete: 'one-time-code', inputmode: 'numeric' })}</div>
 <div class="form-group colpane two-cols"><div class="col12">${label('Password')}<div class="form-stretch">${input('password', '', {}, { type: 'password', maxlength: 200, autocomplete: 'new-password', label: 'Password' })}</div></div>
 <div class="col12">${label(html`&nbsp;`)}<div class="form-stretch">${input('confirmPassword', '', {}, { type: 'password', maxlength: 200, autocomplete: 'new-password', label: 'Confirm Password' })}<div class="form-helper">Confirm Password</div></div></div></div>
-<br /><br />${personFields(NOBODY, 'Class Year')}
+<br /><br />${personFields(NOBODY, 'Class Year', classYears())}
 <div class="form-group colpane two-cols">${text('major', 'Major', '', { maxlength: 80, placeholder: 'e.g. Biology, or Undecided' })}</div>
 <br /><br />
 <div class="form-heading">Marketing</div>
@@ -171,7 +171,9 @@ export async function registrationAction(ctx: BusinessContext, form: FormData, a
 
 // ---- User Settings -------------------------------------------------------------------------------------------
 
-type View = 'details' | 'email' | 'confirm';
+type View = 'details' | 'email' | 'confirm' | 'changed';
+/** Alumni too: every year of the old list. */
+const ALL_YEARS = [...Array.from({ length: 36 }, (_, i) => String(2015 + i)), 'N/A'];
 
 const current = ({ customer, profile }: SiteCustomer): PersonalDetails => ({
   firstName: customer.firstName ?? '',
@@ -189,9 +191,10 @@ function settingsForm(me: SiteCustomer, view: View, messages: Message[], newEmai
   const row = (title: string, content: Html) => html`<div class="form-group">${label(title)}<div class="form-stretch">${content}</div></div>`;
   const narrow = (content: Html, action: string, button: string) => html`<div class="colpane responsive"><div class="col12">${content}</div></div><br /><br /><a href="#" class="btn btn-primary" data-action="${action}" data-main>${button}</a>`;
   const body = {
-    details: () => html`${personFields(current(me), 'Graduation Year')}<br /><br /><div class="form-heading">Marketing</div><div class="form-group">${marketing(current(me).smsMarketing)}</div><br /><br /><a href="#" class="btn btn-primary" data-action="save" data-main>Save</a>`,
+    details: () => html`${personFields(current(me), 'Graduation Year', ALL_YEARS)}<br /><br /><div class="form-heading">Marketing</div><div class="form-group">${marketing(current(me).smsMarketing)}</div><br /><br /><a href="#" class="btn btn-primary" data-action="save" data-main>Save</a>`,
     email: () => narrow(html`${row('Current Email', html`${me.customer.email}`)}${row('New Email', input('email', newEmail, {}, { type: 'email', maxlength: 80, label: 'New Email' }))}`, 'code', 'Request Confirmation Code'),
     confirm: () => narrow(html`${row('New Email', html`<input type="text" name="email" value="${newEmail}" readonly aria-label="New Email" />`)}${row('Confirmation Code', input('code', '', {}, { maxlength: 20, inputmode: 'numeric', autocomplete: 'one-time-code', label: 'Confirmation Code' }))}`, 'changeEmail', 'Change Email'),
+    changed: () => html``,
   }[view]();
   return html`<form method="post" action="/BRSS_UserSettings"><div class="clearfix">
 <div class="sidebar"><div class="sidebar-nav">${link('details', 'User Details', view === 'details')}${link('email', 'Change Email', view !== 'details')}</div></div>
@@ -215,7 +218,7 @@ export async function settingsAction(me: SiteCustomer, form: FormData, action: s
   }
   if (action === 'changeEmail') {
     if (!(await changeEmail(me, value(form, 'email'), value(form, 'code')))) return errorAnswer([BAD_CODE]);
-    return drawn((await fresh()) ?? me, 'email', confirm('Your email has been successfully updated.'));
+    return drawn((await fresh()) ?? me, 'changed', confirm('Your email has been successfully updated.'));
   }
   return drawn(me, form.get('arg') === 'email' ? 'email' : 'details', []);
 }

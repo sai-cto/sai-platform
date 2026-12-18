@@ -178,6 +178,7 @@ test('books storage with supplies, insurance and the pretend card', async ({ pag
   await step(page, 'Supply');
   await page.getByLabel('How many: Large Box (Supplies)').fill('2');
   await typeDate(page, 'supply.date', 8);
+  await page.locator('[name="supply.time"]').selectOption('9 AM - 11 AM');
   await next(page);
   await step(page, 'Packing');
   await next(page);
@@ -253,7 +254,7 @@ test('books shipping, supplies and packing with the saved card', async ({ page }
   await page.goto('/BRSS_CreatePackingOrder');
   await fillPlace(page, 'visit', 11);
   await next(page);
-  await page.getByLabel('Estimated Number of Hours').fill('2');
+  await page.getByLabel('Estimated Number of Hours').fill('3');
   await next(page);
   await page.getByLabel('Pay with').selectOption({ index: 1 });
   await page.locator('[name="payment.terms"]').check();

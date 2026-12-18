@@ -15,7 +15,7 @@ import { runCheckout } from './checkout';
 import { EMPTY_SHIP, EMPTY_VISIT, REQUIRED, STORAGE_TERMS, appointmentForm, pageMessages, shipHomeForm, storageOptionsForm, type Errors, type Message } from './forms';
 import { html, longDay, mediumDay, usd, type Html } from './html';
 import { loadOwnOrder, type OwnOrder } from './my-orders';
-import { DISCARDED, allowedChanges, cancelOrder, discardItems, extensionPrice, prepareExtension, prepareShipping, scheduleDelivery, shippingPrice, type Allowed, type Priced } from './order-changes';
+import { DISCARDED, allowedChanges, cancelOrder, discardItems, extensionMustWait, extensionPrice, prepareExtension, prepareShipping, scheduleDelivery, shippingPrice, type Allowed, type Priced } from './order-changes';
 import { errorAnswer, formKey, messagesPart, newKey, payAndPlace, type Answer, type OrderData } from './ordering';
 import { EMPTY_PAYMENT, paymentForm, paymentProblems } from './payment-form';
 import { cardTransactions, receipts } from './receipts';
@@ -203,6 +203,8 @@ export async function orderDetailsAction(me: SiteCustomer, post: FormData, actio
   if (action === 'open') {
     const view = String(post.get('arg') ?? '');
     if (!isView(view) || !allowedChanges(data)[VIEWS[view].allowed]) return done([]);
+    const wait = view === 'extend' ? extensionMustWait(data) : null;
+    if (wait) return { html: detailsForm(data, [{ severity: 'error', text: wait }]).text };
     const d: Draft = { ...EMPTY, view, prearrival: data.order.prearrival, ship: { ...EMPTY_SHIP, name: me.name } };
     return { html: form(d, { active: view === 'extend' ? 'StorageOptions' : view === 'ship' ? 'ShipHomeInfo' : 'Delivery', done: [] }, data, { price: null, error: null }, {}, [], newKey()).text };
   }

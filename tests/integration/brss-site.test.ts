@@ -246,7 +246,8 @@ describe('BRSS website: accounts', () => {
     const form = { ...person, email, code, password: PASSWORD, confirmPassword: PASSWORD };
     expect((await v.press('register', { ...form, password: 'short1', confirmPassword: 'short1' })).text).toContain('at least 8 characters');
     expect((await v.press('register', { ...form, confirmPassword: 'different-1' })).text).toContain('do not match');
-    expect((await v.press('register', { ...form, firstName: ' ' })).text).toContain('First Name: You must enter a value');
+    const missing = (await v.press('register', { ...form, firstName: ' ', college: '' })).text;
+    for (const field of ['First Name', 'College']) expect(missing).toContain(`${field}: You must enter a value`); // all at once
     // Five wrong codes and the right one no longer works.
     for (let i = 0; i < 5; i += 1) expect((await v.press('register', { ...form, code: '11111111' })).text).toContain('Confirmation code is incorrect.');
     expect((await v.press('register', form)).text).toContain('Confirmation code is incorrect.');
@@ -432,13 +433,27 @@ describe('BRSS website: booking', () => {
     expect(JSON.stringify(dates)).not.toContain('Private reason');
   });
 
+  it('holds Ithaca College pickups to their own days, but not the supplies before them', async () => {
+    const { v, email } = await signedUp();
+    const boxId = await largeBoxId();
+    await v.get('/BRSS_CreateComplexOrder');
+    await v.press('start', { choice: 'store' });
+    const ithaca = (day: string) => v.press('next', { 'person.name': 'Web Sample', 'person.cornell': 'No', ...place('pick', day), 'pick.region': 'Ithaca College', 'pick.building': '', 'pick.address1': '1 Sample Circle', 'pick.city': 'Ithaca', 'pick.zip': '14850', 'pick.email': email });
+    expect((await ithaca(addDays(today(), 9))).text).toContain('Ithaca College pickups are on May 9, 10 and 11, 2027 only.');
+    expect((await ithaca('2027-05-10')).text).toContain('Storage Term In Months');
+    await v.press('next', { term: '4' });
+    const supplies = await v.press('next', { [`supplies.${boxId}`]: '2', 'supply.date': usDay(addDays(today(), 9)), 'supply.time': '9 AM - 11 AM' });
+    expect(supplies.text).toContain('* Supplies Delivery: 1');
+    expect(supplies.text).toContain('Packing Service');
+  });
+
   it('a refused card leaves nothing behind, and the next card books it', async () => {
     const boxId = await largeBoxId();
     const { v, email, customerId } = await signedUp();
     const bad = await saveCard(customerId, 'sim_pm_decline');
     await toPayment(v, { email, boxes: 2, boxId });
     const refused = await v.press('complete', payWith(bad.id));
-    expect(refused.text).toContain('Payment for the shipping/storage order failed (Your card was declined.)');
+    expect(refused.text).toContain('Card authorization for the shipping/storage order failed (Your card was declined.)');
     let orders = await ordersOf(customerId);
     expect(orders.every((o) => o.archivedAt !== null && o.status === 'cancelled')).toBe(true);
     for (const o of orders) expect(await visitsOf(o.id)).toHaveLength(0);
@@ -666,11 +681,8 @@ describe('BRSS website: stored items', () => {
   it('does not extend an order whose first term is still to be paid', async () => {
     const { v, customerId } = await signedUp();
     const order = await storedOrder(customerId, { unpaid: true });
-    const card = await saveCard(customerId, 'sim_pm_good');
     await v.get(`/BRSS_OrderDetails?id=${order.id}`);
-    await v.press('open', { arg: 'extend' });
-    await v.press('next', { term: '4' });
-    expect((await v.press('complete', payWith(card.id))).text).toContain('The first storage term of this order has not been paid yet.');
+    expect((await v.press('open', { arg: 'extend' })).text).toContain('The first storage term of this order has not been paid yet.');
     expect(await paymentsOf(order.id)).toHaveLength(0);
   });
 

@@ -116,12 +116,20 @@ async function addLines(s: Scope, orderId: string, { lines }: Priced): Promise<{
 
 export const PRICE_CHANGED = 'The price has changed since this page was opened. Please reload the page to see it. Nothing was charged.';
 
+/**
+ * The added months would be charged twice if the first term is still to be charged (the pricing rules
+ * then price the whole, longer term). Items that came with an imported order are never priced again.
+ */
+export function extensionMustWait({ lines, newArticleIds }: OwnOrder): string | null {
+  const storage = lines.filter((l) => l.kind === 'storage');
+  const open = storage.some((l) => l.status !== 'paid') || newArticleIds.some((id) => !storage.some((l) => l.articleId === id));
+  return open ? 'The first storage term of this order has not been paid yet. Please call us at (607) 524-3130 to extend it.' : null;
+}
+
 export async function prepareExtension(s: Scope, me: SiteCustomer, orderId: string, { months, prearrival }: { months: number; prearrival: boolean }, shownCents: number) {
   const data = await lockFor(s, me, orderId, 'extend');
-  // The added months would be priced again with the first term if that is still to be paid.
-  // Items that came with an imported order are never priced again (services/pricing.ts).
-  const uncharged = data.newArticleIds.some((id) => !data.lines.some((l) => l.kind === 'storage' && l.articleId === id));
-  if (uncharged || data.lines.some((l) => l.kind === 'storage' && l.status !== 'paid')) throw new ValidationError('The first storage term of this order has not been paid yet. Please call us at (607) 524-3130 to extend it.');
+  const wait = extensionMustWait(data);
+  if (wait) throw new ValidationError(wait);
   const price = extensionPrice(data, months);
   if (price.lines.length === 0 || price.totalCents <= 0) throw new ValidationError('We can’t price this extension online. Please call us at (607) 524-3130.');
   if (price.totalCents !== shownCents) throw new ValidationError(PRICE_CHANGED);

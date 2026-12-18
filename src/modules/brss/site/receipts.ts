@@ -41,7 +41,7 @@ function shownLine(line: OrderLine, label: string, data: Pick<OwnOrder, 'article
 export function receiptGroups(payment: Pick<Payment, 'lineIds'>, data: Pick<OwnOrder, 'lines' | 'articles' | 'catalog'>): ReceiptGroup[] {
   const groups = new Map<string, ReceiptGroup>();
   for (const line of data.lines.filter((l) => payment.lineIds?.includes(l.id))) {
-    const label = (line.productId ? data.catalog.byId.get(line.productId)?.name : null)?.replace(/^\*\s*/, '') || line.description || 'Other';
+    const label = (line.productId ? data.catalog.byId.get(line.productId)?.name : null) || line.description || 'Other';
     const shown = shownLine(line, label, data);
     const group = groups.get(label) ?? { label, amountCents: 0, count: 0, lines: [] };
     groups.set(label, { label, amountCents: group.amountCents + shown.amountCents, count: group.count + shown.count, lines: [...group.lines, shown] });

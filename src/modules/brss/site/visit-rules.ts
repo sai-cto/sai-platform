@@ -63,8 +63,8 @@ function checkDate(group: string, v: VisitDraft, ctx: VisitContext, o: VisitChec
   if (day < o.minDay) return { [date]: `Please pick ${mediumDay(o.minDay)} or a later date.` };
   if (o.maxDay && day > o.maxDay) return { [date]: `Please pick ${mediumDay(o.maxDay)} or an earlier date.` };
   if (!(TIME_WINDOWS as readonly string[]).includes(v.time)) return { [time]: REQUIRED };
-  const region = o.place?.region ?? v.region;
-  if (region === 'Ithaca College' && !ITHACA_COLLEGE_DAYS.includes(day)) return { [date]: 'Ithaca College pickups are on May 9, 10 and 11, 2027 only.' };
+  // Only where the place is chosen: supplies before it, and moving a visit, are not held to these days.
+  if (o.address && v.region === 'Ithaca College' && !ITHACA_COLLEGE_DAYS.includes(day)) return { [date]: 'Ithaca College pickups are on May 9, 10 and 11, 2027 only.' };
   const blocked = ctx.settings.enforceBlockedDates ? blockedDateError({ day, window: v.time, building: (o.place?.building ?? v.building) || null, blocked: ctx.blocked.map((b) => ({ ...b, reason: null })) }) : null;
   return blocked ? { [date]: 'That date or time is not available. Please pick another one.' } : {};
 }

@@ -52,7 +52,7 @@ export function billingDetails(v: PaymentDraft, email: string | null) {
 const options = (values: string[]) => values.map((value) => html`<option value="${value}"></option>`);
 const label = (text: string | Html) => html`<div class="form-label">${text}</div>`;
 
-export type PaymentFormOptions = { cards: SavedCard[]; fields: CardFields; showTerms?: boolean; fillAddress?: { label: string; address: { address1: string; address2: string; city: string; zip: string; country: string } } };
+export type PaymentFormOptions = { cards: SavedCard[]; fields: CardFields; showTerms?: boolean; fillAddress?: { label: string; address: { address1: string; address2: string; city: string; zip: string; state: string; country: string } } };
 
 export function paymentForm(v: PaymentDraft, errors: Errors, o: PaymentFormOptions): Html {
   const saved = o.cards.find((card) => card.id === v.card) ?? null;
