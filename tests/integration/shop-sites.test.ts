@@ -72,6 +72,30 @@ describe('ordering a bed', () => {
     expect((await v.post('/checkout', fields)).headers.get('location')).toBe(thanks);
   });
 
+  test('the product page works without scripts, and an old page changes nothing', async () => {
+    const v = visitor('cbb', '203.0.113.13');
+    const added = await v.post('/cart/add', { id: '42768534929498', option0: "Fall Term '26", option1: 'Mid Size (46" X 80" X 10")', option2: 'Sheets ($0.00)', quantity: '1' });
+    expect(added.headers.get('location')).toBe('/cart');
+    const page = await v.text('/cart');
+    expect(page).toContain('$245.00');
+    const old = /name="cart" value="([^"]+)"/.exec(page)![1];
+    await v.add({ items: [{ id: 42768534929498 }] });
+    await v.post('/cart/change', { cart: old, line: '0', quantity: '0' });
+    expect(await v.text('/cart')).toContain('$640.00');
+    expect((await v.post('/cart/add', { id: '1' })).status).toBe(422);
+  });
+
+  test('a checkout page opened earlier, with another bed added since, is another order', async () => {
+    const v = visitor('cbb', '203.0.113.14');
+    await v.add({ items: [{ id: 42768534929498 }] });
+    const fields = { ...BUYER, ...HOME, checkoutId: checkoutId(await v.text('/checkout')) };
+    const first = (await v.post('/checkout', fields)).headers.get('location');
+    await v.add({ items: [{ id: 42975662047322 }] });
+    const second = (await v.post('/checkout', fields)).headers.get('location');
+    expect(second).toMatch(/^\/orders\//);
+    expect(second).not.toBe(first);
+  });
+
   test('a returning customer is recognised, and nothing is ever saved in Live', async () => {
     const live = await ctxFor(USERS.cbbAdmin, 'cbb');
     const count = () => withScope(live, CP.rentalsRead, (s) => s.db.$count(cbbRentals, s.where(cbbRentals)));
@@ -82,7 +106,7 @@ describe('ordering a bed', () => {
     expect(placed.status).toBe(303);
     const people = await withScope(ryan.cbb, 'customers.read', (s) => s.db.select().from(customers).where(and(s.where(customers), eq(customers.email, 'new.student@example.com'))));
     expect(people).toHaveLength(1);
-    expect(await withScope(ryan.cbb, CP.rentalsRead, (s) => bedsOfCustomer(s, people[0].id))).toHaveLength(3);
+    expect(await withScope(ryan.cbb, CP.rentalsRead, (s) => bedsOfCustomer(s, people[0].id))).toHaveLength(5);
     expect(await count()).toBe(before);
   });
 
@@ -129,6 +153,16 @@ describe('ordering a delivery', () => {
     expect(refused.status).toBe(422);
     expect(await refused.json()).toMatchObject({ description: expect.stringContaining('Tracking Number') });
   });
+});
+
+test('guessing order numbers with somebody’s email stops after a few tries, from any address', async () => {
+  const answers = [];
+  for (let i = 0; i < 7; i++) answers.push((await visitor('brm', `198.51.100.${i}`).post('/account', { email: 'guessed@example.com', number: `W100${i}` })).status);
+  expect(answers).toEqual([404, 404, 404, 404, 404, 429, 429]);
+});
+
+test('a body far too long is refused', async () => {
+  expect((await visitor('cbb', '203.0.113.50').post('/contact', { form_type: 'contact', 'contact[email]': 'q@example.com', 'contact[body]': 'x'.repeat(60_000) })).status).toBe(400);
 });
 
 describe('writing to the business', () => {

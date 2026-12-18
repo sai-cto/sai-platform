@@ -6,6 +6,7 @@ import type { EntityDef } from '@/core/modules/contract';
 import { createRecord, getRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { requireId } from '../kit/services';
+import { MAX_MESSAGES_A_DAY, requireRoomToday } from './limits';
 import type { MessageKind, WebsiteMessage, WebsiteMessagesTable } from './tables';
 
 export type MessageEntity = EntityDef<WebsiteMessagesTable>;
@@ -35,6 +36,7 @@ export type NewMessage = { kind: MessageKind; name: string | null; email: string
 export async function saveMessage(ctx: BusinessContext, entity: MessageEntity, message: NewMessage): Promise<void> {
   const t = entity.table;
   await withScope(ctx, 'customers.write', async (s) => {
+    await requireRoomToday(s, t, MAX_MESSAGES_A_DAY);
     if (message.kind === 'subscriber') {
       await takeLock(s, `${entity.key}.subscribe`);
       const [known] = await s.db.select({ id: t.id }).from(t).where(and(s.where(t, 'include'), eq(t.kind, 'subscriber'), eq(t.email, message.email))).limit(1);

@@ -8,11 +8,12 @@ import type { ShopSiteApp } from '@/core/modules/contract';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { check, emailField, textField } from '../kit/services';
 import { z } from 'zod';
-import { CART_COOKIE, addToCart, cartCount, changeLine, priceCart, readCart, writeCart, type CartLine } from './cart';
+import { CART_COOKIE, addToCart, cartCount, changeLine, chosenVariant, priceCart, readCart, writeCart, type CartLine } from './cart';
 import type { Html } from './html';
+import { triesPerKey } from './limits';
 import { saveMessage } from './messages';
 import { findWebsiteOrder, placeOrder, readBuyer, websiteOrder } from './orders';
-import { accountPage, cartPage, checkoutPage, newCheckout, searchPage, thanksPage } from './pages';
+import { accountPage, cartPage, checkoutPage, newCheckout, problemPage, searchPage, thanksForSigningUp, thanksPage } from './pages';
 import type { Store } from './types';
 
 const MAX_BODY = 32_000;
@@ -35,11 +36,21 @@ const document = (page: Html, status = 200): Response => new Response(page.text,
 const json = (value: unknown, status = 200, cookie?: string): Response => new Response(JSON.stringify(value), { status, headers: { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8', ...(cookie ? { 'Set-Cookie': cookie } : {}) } });
 const go = (location: string, cookie?: string): Response => new Response(null, { status: 303, headers: { ...HEADERS, Location: location, ...(cookie ? { 'Set-Cookie': cookie } : {}) } });
 
+/** The request's text, given up on as soon as it is too long. */
 async function bodyText(request: Request): Promise<string> {
-  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY) throw new ValidationError('That is too long.');
-  const text = await request.text();
-  if (text.length > MAX_BODY) throw new ValidationError('That is too long.');
-  return text;
+  const reader = request.body?.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = (await reader?.read()) ?? { done: true, value: undefined };
+    if (done || !value) return Buffer.concat(parts).toString('utf8');
+    size += value.byteLength;
+    if (size > MAX_BODY) {
+      await reader?.cancel();
+      throw new ValidationError('That is too long.');
+    }
+    parts.push(value);
+  }
 }
 const formOf = async (request: Request): Promise<Record<string, string>> => Object.fromEntries(new URLSearchParams(await bodyText(request)));
 
@@ -60,6 +71,8 @@ export function storefront(store: Store): ShopSiteApp {
   const tooManyOrders = rateLimiter(20, TEN_MINUTES);
   const tooManyMessages = rateLimiter(6, TEN_MINUTES);
   const tooManyLookups = rateLimiter(15, TEN_MINUTES);
+  // Order numbers are easy to guess, so nobody gets to try many of them with one person's email.
+  const tooManyForEmail = triesPerKey(5, 6 * TEN_MINUTES);
   const page = (call: Call, title: string, body: Html, status = 200) => document(store.page({ title, body, cartCount: cartCount(call.cart), path: new URL(call.request.url).pathname }), status);
   const missing = (call: Call) => page(call, `404 Not Found – ${store.name}`, store.notFound(), 404);
   const titled = (title: string) => `${title} – ${store.name}`;
@@ -78,9 +91,9 @@ export function storefront(store: Store): ShopSiteApp {
     if (area === 'orders' && name) return page(call, titled('Order'), thanksPage(await websiteOrder(call.ctx, store.shop, name)));
     switch (path.join('/')) {
       case 'collections/all': return page(call, titled('Products'), store.collection(store.products, 'Products'));
-      case 'pages/contact': return contact(call, query.get('sent') === '1', null);
+      case 'pages/contact': return query.get('sent') === 'emails' ? page(call, titled('Subscribe'), thanksForSigningUp()) : contact(call, query.get('sent') === '1', null);
       case 'policies/privacy-policy': return page(call, titled('Privacy policy'), store.privacy());
-      case 'cart': return page(call, titled('Your Shopping Cart'), call.cart.length ? cartPage(priceCart(call.cart, store.products)) : store.emptyCart());
+      case 'cart': return page(call, titled('Your Shopping Cart'), call.cart.length ? cartPage(priceCart(call.cart, store.products), writeCart(call.cart)) : store.emptyCart());
       case 'checkout': return call.cart.length ? document(checkoutPage(store, priceCart(call.cart, store.products), newCheckout(), null)) : go('/cart');
       case 'account': return page(call, titled('Find your order'), accountPage({}, null));
       case 'search': return page(call, titled('Search'), searchPage(store, (query.get('q') ?? '').slice(0, 100)));
@@ -105,11 +118,10 @@ export function storefront(store: Store): ShopSiteApp {
   async function addFromForm(call: Call): Promise<Response> {
     const fields = await formOf(call.request);
     try {
-      const cart = addToCart(call.cart, store.products, fields.id, fields.quantity, inside(fields, 'properties'));
+      const cart = addToCart(call.cart, store.products, chosenVariant(store.products, fields), fields.quantity, inside(fields, 'properties'));
       return go(fields.checkout ? '/checkout' : '/cart', cartCookie(cart, call.origin));
     } catch (error) {
-      words(error);
-      return go('/collections/all');
+      return page(call, titled('Cart'), problemPage('That could not be added', words(error)), 422);
     }
   }
 
@@ -134,7 +146,7 @@ export function storefront(store: Store): ShopSiteApp {
       const message = check(messageSchema, { name: '', phone: '', body: '', ...inside(fields, 'contact') });
       if (kind === 'question' && !message.body) throw new ValidationError('Write your question first.');
       await saveMessage(call.ctx, store.messages, kind === 'subscriber' ? { kind, email: message.email.toLowerCase(), name: null, phone: null, body: null } : { kind, ...message });
-      return go('/pages/contact?sent=1');
+      return go(`/pages/contact?sent=${kind === 'subscriber' ? 'emails' : '1'}`);
     } catch (error) {
       return contact(call, false, words(error), 422);
     }
@@ -142,8 +154,9 @@ export function storefront(store: Store): ShopSiteApp {
 
   async function lookUp(call: Call): Promise<Response> {
     const fields = await formOf(call.request);
-    const id = tooManyLookups(call.request) ? null : await findWebsiteOrder(call.ctx, store.shop, fields.number ?? '', fields.email ?? '');
-    return id ? go(`/orders/${id}`) : page(call, titled('Find your order'), accountPage(fields, 'We could not find that order. Check the email and the order number.'), 404);
+    const refused = tooManyLookups(call.request) || tooManyForEmail((fields.email ?? '').trim().toLowerCase());
+    const id = refused ? null : await findWebsiteOrder(call.ctx, store.shop, fields.number ?? '', fields.email ?? '');
+    return id ? go(`/orders/${id}`) : page(call, titled('Find your order'), accountPage(fields, refused ? 'Too many tries. Please wait an hour and try again.' : 'We could not find that order. Check the email and the order number.'), refused ? 429 : 404);
   }
 
   async function act(call: Call, path: string): Promise<Response> {
@@ -155,7 +168,9 @@ export function storefront(store: Store): ShopSiteApp {
       case 'cart/add': return addFromForm(call);
       case 'cart/change': {
         const fields = await formOf(call.request);
-        return go('/cart', cartCookie(changeLine(call.cart, Number(fields.line), Number(fields.quantity) || 0), call.origin));
+        // From a page opened before the cart changed: show the cart as it is now, change nothing.
+        const cart = fields.cart === writeCart(call.cart) ? changeLine(call.cart, Number(fields.line), Number(fields.quantity) || 0) : call.cart;
+        return go('/cart', cartCookie(cart, call.origin));
       }
       case 'checkout': return checkOut(call);
       case 'contact': return write(call);

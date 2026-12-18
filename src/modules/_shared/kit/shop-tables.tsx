@@ -16,7 +16,8 @@ export function OrderSource({ orderNumber, href, children, button }: { orderNumb
   return isWebsiteOrder(orderNumber) ? <Badge tone="violet">Placed on the website</Badge> : <OutsideLink href={href} button={button}>{children}</OutsideLink>;
 }
 
-export function PaymentBadge({ order }: { order: Pick<ShopOrder, 'financialStatus' | 'canceledAt' | 'totalCents' | 'refundedCents'> }) {
+export function PaymentBadge({ order }: { order: Pick<ShopOrder, 'readFrom' | 'financialStatus' | 'canceledAt' | 'totalCents' | 'refundedCents'> }) {
+  if (order.readFrom === 'website') return <Badge tone="violet">Test payment</Badge>;
   if (order.canceledAt) return <Badge tone="red">Cancelled</Badge>;
   if (order.refundedCents > 0) return <Badge tone={order.refundedCents >= order.totalCents ? 'red' : 'amber'}>{order.refundedCents >= order.totalCents ? 'Refunded' : `${formatMoney(order.refundedCents)} refunded`}</Badge>;
   return <Badge tone={order.financialStatus === 'paid' ? 'green' : 'amber'}>{words(order.financialStatus)}</Badge>;

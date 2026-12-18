@@ -4,6 +4,7 @@ import { PRODUCTS as PACKAGES } from '../../brm/site/products';
 import { PRODUCTS as BEDS } from '../../cbb/site/products';
 import { addToCart, cartCount, cartTotal, changeLine, priceCart, readCart, writeCart } from './cart';
 import { html, raw } from './html';
+import { triesPerKey } from './limits';
 
 const small = PACKAGES[0].variants[0].id;
 const form = { 'Package size': 'Small — 12″', Carrier: 'UPS', 'Tracking number': '1Z999AA10123456784', 'Dorm / building': 'Balch Hall', 'Room number': '212', 'Waiver agreed': 'Yes' };
@@ -51,4 +52,9 @@ describe('the home pages sell what the checkout charges', () => {
     expect(listed).toEqual(PACKAGES[0].variants.map((v) => [v.id, v.title, v.priceCents]));
     for (const name of ['Package size', 'Carrier', 'Tracking number', 'Dorm / building', 'Room number', 'Waiver agreed']) expect(fs.readFileSync('public/shop/brm/home.js', 'utf8')).toContain(`'${name}'`);
   });
+});
+
+test('tries are counted per key and forgotten after a while', () => {
+  const refuse = triesPerKey(2, 1000);
+  expect([refuse('a', 0), refuse('a', 1), refuse('a', 2), refuse('b', 2), refuse('a', 1500)]).toEqual([false, false, true, false, false]);
 });

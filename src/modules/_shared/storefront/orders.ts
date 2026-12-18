@@ -3,8 +3,10 @@
  * row in the module's orders, its customer, and the work that follows (beds to deliver, packages to
  * expect), through the module's own applyOrder.
  *
- * Test mode only. The checkout takes no money, so an order made here must never look like a sale.
+ * Test mode only. The checkout takes no money; the order still counts as paid, because only paid orders
+ * become work. The console shows it as a test payment.
  */
+import { createHash } from 'node:crypto';
 import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { withScope, type Scope } from '@/core/db/scope';
@@ -20,6 +22,7 @@ import type { ShopOrder } from '../shop/tables';
 import { likeJsonb } from '../shop/text';
 import type { ShopAddress } from '../shop/types';
 import { cartTotal, type PricedLine } from './cart';
+import { MAX_ORDERS_A_DAY, requireRoomToday } from './limits';
 
 const FIRST_NUMBER = 1001;
 
@@ -65,9 +68,12 @@ export async function placeOrder(ctx: BusinessContext, shop: Shop, buyer: Buyer,
   if (ctx.environment !== 'sandbox') throw new ValidationError('This website only takes test orders for now.');
   if (!lines.length) throw new ValidationError('Your cart is empty.');
   return withScope(ctx, shop.permission, async (s) => {
-    await lockImports(s, shop);
     const t = shop.orders.table;
-    const mark = `checkout:${buyer.checkoutId}`;
+    await requireRoomToday(s, t, MAX_ORDERS_A_DAY);
+    await lockImports(s, shop);
+    // One checkout page and one cart: pressing the button again is the same order, a new cart is a new one.
+    const contents = createHash('sha256').update(JSON.stringify(lines.map((l) => [l.variant.id, l.quantity, l.answers]))).digest('hex').slice(0, 16);
+    const mark = `checkout:${buyer.checkoutId}:${contents}`;
     const [again] = await s.db.select({ id: t.id }).from(t).where(and(s.where(t, 'include'), sql`${t.tags} @> ${JSON.stringify([mark])}::jsonb`)).limit(1);
     if (again) return again.id;
     const order = await createRecord(s, shop.orders, {
@@ -100,7 +106,7 @@ export async function websiteOrder(ctx: BusinessContext, shop: Shop, id: string)
 /** "Log in": a visitor's own order, by its number and the email it was placed with. */
 export async function findWebsiteOrder(ctx: BusinessContext, shop: Shop, number: string, email: string): Promise<string | null> {
   const t = shop.orders.table;
-  const asked = number.trim().replace(/^#/, '').toUpperCase();
+  const asked = `W${number.replace(/\D/g, '').slice(0, 8)}`;
   const [row] = await withScope(ctx, shop.orders.readPermission, (s) => s.db.select({ id: t.id }).from(t).where(and(s.where(t), eq(t.readFrom, 'website'), eq(t.orderNumber, asked), isNotNull(t.buyerEmail), eq(t.buyerEmail, email.trim().toLowerCase()))).orderBy(desc(t.placedAt)).limit(1));
   return row?.id ?? null;
 }

@@ -12,13 +12,14 @@ const picture = (image: string | null): Html => (image ? html`<img class="sf-pic
 
 const alert = (problem: string | null): Html => (problem ? html`<p class="sf-alert" role="alert">${problem}</p>` : html``);
 
-export function cartPage(lines: PricedLine[]): Html {
+/** `cart`: the cart these buttons belong to, so an old page cannot change the wrong line. */
+export function cartPage(lines: PricedLine[], cart: string): Html {
   return html`<section class="sf-wrap sf-cart">
   <div class="sf-carthead"><h1 class="sf-h1">Your cart</h1><a class="sf-link" href="/collections/all">Continue shopping</a></div>
   <ul class="sf-lines">${lines.map((l, at) => html`<li class="sf-line">
     ${picture(l.product.image)}
     <div class="sf-what"><a class="sf-name" href="/products/${l.product.handle}">${l.product.title}</a><span class="sf-answer">${usd(l.variant.priceCents)}</span><span class="sf-answer">${l.variant.title}</span>${answersOf(l.answers)}</div>
-    <form class="sf-qty" method="post" action="/cart/change"><input type="hidden" name="line" value="${at}">
+    <form class="sf-qty" method="post" action="/cart/change"><input type="hidden" name="cart" value="${cart}"><input type="hidden" name="line" value="${at}">
       <button name="quantity" value="${l.quantity - 1}" aria-label="One less of ${l.product.title}">−</button><span aria-label="Quantity">${l.quantity}</span><button name="quantity" value="${l.quantity + 1}" aria-label="One more of ${l.product.title}"${l.quantity >= MAX_QUANTITY ? raw(' disabled') : ''}>+</button>
       <button class="sf-remove" name="quantity" value="0">Remove</button></form>
     <span class="sf-price">${usd(l.totalCents)}</span></li>`)}</ul>
@@ -69,6 +70,10 @@ export function thanksPage(order: ShopOrder): Html {
   <dl class="sf-facts"><div><dt>Contact</dt><dd>${order.buyerName}<br>${order.buyerEmail}<br>${order.buyerPhone ? formatPhone(order.buyerPhone) : ''}</dd></div>${to ? html`<div><dt>Delivery address</dt><dd>${to.address1}${to.address2 ? html`<br>${to.address2}` : null}<br>${to.city}, ${to.province} ${to.zip}</dd></div>` : null}</dl>
   <a class="sf-btn" href="/">Continue shopping</a></section>`;
 }
+
+export const problemPage = (title: string, problem: string): Html => html`<section class="sf-wrap sf-narrow"><h1 class="sf-h1">${title}</h1>${alert(problem)}<a class="sf-btn" href="/cart">Go to your cart</a></section>`;
+
+export const thanksForSigningUp = (): Html => html`<section class="sf-wrap sf-narrow"><h1 class="sf-h1">Thanks for subscribing</h1><a class="sf-btn" href="/">Continue shopping</a></section>`;
 
 export const accountPage = (fields: Fields, problem: string | null): Html => html`<section class="sf-wrap sf-narrow"><h1 class="sf-h1">Find your order</h1><p>Enter the email you ordered with and your order number.</p>${alert(problem)}
   <form method="post" action="/account" class="sf-form"><label>Email<input type="email" name="email" autocomplete="email" maxlength="200" required value="${fields.email ?? ''}"></label><label>Order number<input name="number" maxlength="20" required placeholder="W1001" value="${fields.number ?? ''}"></label><button class="sf-btn">Find my order</button></form></section>`;

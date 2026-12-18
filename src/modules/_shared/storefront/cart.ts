@@ -22,6 +22,13 @@ export const findVariant = (products: Product[], id: number): { product: Product
   return null;
 };
 
+/** Which variant a product page's form means: the choices themselves, since only a script keeps its hidden id up to date. */
+export function chosenVariant(products: Product[], fields: Record<string, string>): number {
+  const id = Number(fields.id);
+  const product = findVariant(products, id)?.product;
+  return product?.variants.find((v) => v.options.every((option, at) => fields[`option${at}`] === option))?.id ?? id;
+}
+
 export function readCart(cookie: string | undefined, products: Product[]): CartLine[] {
   if (!cookie) return [];
   try {

@@ -35,7 +35,7 @@ a.sf-name:hover { text-decoration: underline }
 .sf-total { text-align: right; padding-top: 28px }
 .sf-total p { margin: 0 0 8px }
 .sf-total strong { font-size: 18px; font-weight: 400; color: var(--ink); margin-left: 12px }
-.sf-total .sf-btn { margin-top: 14px; min-width: 300px }
+.sf-total .sf-btn { margin-top: 14px; min-width: min(300px, 100%) }
 .sf-small { font-size: 13px; margin: 0 0 6px }
 .sf-note, .sf-alert { border: 1px solid #b7dfc3; background: #f1faf4; color: #14532d; padding: 12px 16px; font-size: 15px; line-height: 1.5; margin: 0 0 20px; border-radius: 4px }
 .sf-alert { border-color: #f1b8b8; background: #fdf3f3; color: #8f1d1d }
