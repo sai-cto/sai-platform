@@ -21,6 +21,7 @@ import { DoorPage, RoutePage, RunPage } from './pages/route';
 import { OrderPage, SalesPage } from './pages/sales';
 import { SETTINGS_AREAS, SettingsPage } from './pages/settings-page';
 import { TodayPage } from './pages/today';
+import { MessagesPage } from './pages/messages';
 import { P, permissions } from './permissions';
 import { brmOrders } from './schema';
 import { seedDemoData } from './seed';
@@ -43,6 +44,9 @@ export const brmModule = defineModule({
   permissions,
   entities: [...ENTITIES],
 
+  // The business's website (site/), at its own address. What a visitor does becomes orders and messages, in test mode.
+  shopSite: { permissions: [P.importsWrite, ...shop.writes, P.moneyRead], load: async () => (await import('./site')).app },
+
   portals: {
     staff: {
       nav: [
@@ -64,6 +68,7 @@ export const brmModule = defineModule({
         { path: 'packages', title: 'Packages', permission: P.packagesRead, component: PackagesPage },
         { path: 'packages/:id', title: 'Package', permission: P.packagesRead, component: PackagePage },
         { path: 'customers', title: 'Customers', permission: 'customers.read', component: CustomersPage },
+        { path: 'messages', title: 'Website messages', permission: 'customers.read', component: MessagesPage },
         { path: 'customers/:id', title: 'Customer', permission: 'customers.read', component: CustomerPage },
         { path: 'sales', title: 'Sales', permission: P.moneyRead, component: SalesPage },
         { path: 'sales/orders/:id', title: 'Order', permission: P.moneyRead, component: OrderPage },

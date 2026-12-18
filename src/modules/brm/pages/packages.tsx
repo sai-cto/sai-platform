@@ -11,13 +11,14 @@ import { ActionForm } from '@/ui/action-form';
 import { Card, EmptyState, Field, PageHeader, inputClass } from '@/ui/layout';
 import { Pagination } from '@/ui/pagination';
 import { DORM_NAMES } from '../../_shared/campus/dorms';
-import { BackLink, Chips, ContactButtons, EmailLink, Fact, Facts, Notes, Notice, OutsideLink, PageLink, PhoneLink, SearchBar, SeenAt, Select, StepTrack, hrefWith } from '../../_shared/kit/kit';
+import { BackLink, Chips, ContactButtons, EmailLink, Fact, Facts, Notes, Notice, PageLink, PhoneLink, SearchBar, SeenAt, Select, StepTrack, hrefWith } from '../../_shared/kit/kit';
 import { photosOf } from '../../_shared/kit/photos';
 import { SelectBox, SelectionForm, type SelectionAction } from '../../_shared/kit/selection-form';
 import { PAGE_SIZE, pageOf } from '../../_shared/kit/services';
 import { localDay } from '../../_shared/shop/days';
 import { addNoteAction, checkInAction, correctPackageAction, deliverAction, deliveredEarlierAction, matchHeldAction, neverCameAction, settleExtraAction, updateDetailsAction } from '../actions';
 import { fillMessage, placeOf, type Read } from '../board';
+import { OrderSource } from '../../_shared/kit/shop-tables';
 import { P } from '../permissions';
 import { CARRIERS, SIZES, STEPS, sizeLabel, statusLabel } from '../rules';
 import { FILTERS, activePackages, attemptsOf, countFilters, filterKey, getPackage, listPackages, notesFor, packagesOfOrder, riskOf, todayIn } from '../services/packages';
@@ -192,7 +193,7 @@ export async function PackagePage({ ctx, params, basePath }: PortalPageProps) {
         </Card>
         <Notes action={addNoteAction.bind(null, ...bind, { packageId: p.id })} notes={d.notes} canWrite={canWork} />
       </div>
-      {p.orderId && can(ctx, P.moneyRead) ? <OutsideLink href={admin.orders + `?query=${encodeURIComponent(p.orderNumber ?? '')}`}>Find the order in Shopify</OutsideLink> : null}
+      {p.orderId && can(ctx, P.moneyRead) ? <OrderSource orderNumber={p.orderNumber} href={admin.orders + `?query=${encodeURIComponent(p.orderNumber ?? '')}`}>Find the order in Shopify</OrderSource> : null}
     </div>
   );
 }

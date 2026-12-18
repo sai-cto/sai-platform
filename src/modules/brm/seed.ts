@@ -9,7 +9,8 @@ import type { Scope } from '@/core/db/scope';
 import { fakePerson, seedRecords, seededRandom } from '@/core/sandbox/seeding';
 import { addDays, localDay } from '../_shared/shop/days';
 import type { ShopLine } from '../_shared/shop/types';
-import { attemptEntity, noteEntity, orderEntity, packageEntity, runEntity, syncEntity } from './entities';
+import { seedMessages } from '../_shared/storefront/messages';
+import { attemptEntity, messageEntity, noteEntity, orderEntity, packageEntity, runEntity, syncEntity } from './entities';
 import { SIZES, carrierOf, trackingKey, type PackageSize, type PackageStatus } from './rules';
 
 type Seed = { ordered: number; size: PackageSize; place: [building: string, room: string | null]; status: PackageStatus; due?: number; shelf?: string; actual?: PackageSize; noNumber?: boolean; risk?: 'high'; refunded?: boolean; person?: number };
@@ -80,6 +81,7 @@ export async function seedDemoData(s: Scope): Promise<void> {
     { packageId: packages[4].id, body: 'Asked for the room number.', authorName: 'Example Manager' },
     { customerId: people[0].id, body: 'Roommate can take packages.', authorName: 'Example Manager' },
   ]);
+  await seedRecords(s, messageEntity, seedMessages);
   await seedRecords(s, syncEntity, [
     { kind: 'customers_file' as const, byName: 'Example Manager', rowsRead: people.length, created: people.length },
     { kind: 'orders_file' as const, byName: 'Example Manager', rowsRead: orders.length, created: orders.length },

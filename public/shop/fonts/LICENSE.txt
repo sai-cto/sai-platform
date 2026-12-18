@@ -1,0 +1,4 @@
+The fonts in this folder are used under the SIL Open Font License, Version 1.1
+(https://openfontlicense.org): Assistant, DM Sans, Instrument Serif, Inter, JetBrains Mono, Lexend.
+Copyright belongs to each font's project authors; see https://fonts.google.com for each family.
+They are unchanged copies of the files the two websites already used.

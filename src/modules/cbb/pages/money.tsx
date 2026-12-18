@@ -10,9 +10,9 @@ import { ConfirmButton } from '@/ui/confirm-button';
 import { formatDay, formatMoney, formatMonth, formatNumber } from '@/ui/format';
 import { Card, EmptyState, PageHeader, Table, Td, Th } from '@/ui/layout';
 import { Pagination } from '@/ui/pagination';
-import { BackLink, Chips, EmailLink, Fact, Facts, NumberCard, OutsideLink, PageLink, PhoneLink, SearchBar, hrefWith } from '../../_shared/kit/kit';
+import { BackLink, Chips, EmailLink, Fact, Facts, NumberCard, PageLink, PhoneLink, SearchBar, hrefWith } from '../../_shared/kit/kit';
 import { PAGE_SIZE, pageOf } from '../../_shared/kit/services';
-import { OrdersTable, PaymentBadge } from '../../_shared/kit/shop-tables';
+import { OrdersTable, PaymentBadge, OrderSource } from '../../_shared/kit/shop-tables';
 import { localDay } from '../../_shared/shop/days';
 import { PERIODS, addUpMoney, inPeriod, isPaid, keptCents, periodKey, periodOf } from '../../_shared/shop/money';
 import { ORDER_FILTERS, getOrder, listOrders, orderFilter, orderMoney } from '../../_shared/shop/read';
@@ -151,7 +151,7 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
   return (
     <div className="space-y-4">
       <BackLink href={`${basePath}/money?view=orders`}>Orders</BackLink>
-      <PageHeader title={`Order #${o.orderNumber}`} description={`${o.buyerName ?? 'No name'}, ${formatDay(localDay(o.placedAt, ctx.business.timeZone))}`} actions={<OutsideLink button href={admin.order(o.shopifyId, o.orderNumber)}>Open in Shopify</OutsideLink>} />
+      <PageHeader title={`Order #${o.orderNumber}`} description={`${o.buyerName ?? 'No name'}, ${formatDay(localDay(o.placedAt, ctx.business.timeZone))}`} actions={<OrderSource button orderNumber={o.orderNumber} href={admin.order(o.shopifyId, o.orderNumber)}>Open in Shopify</OrderSource>} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Card title="What was bought" tone="sky" flush>
           <Table>

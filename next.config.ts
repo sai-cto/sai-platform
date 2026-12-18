@@ -42,6 +42,14 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The shops' pictures, styles and scripts (src/core/sites/shop-host.ts).
+        source: '/shop/:file*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=3600' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+        ],
+      },
+      {
         source: '/pwa/:file*',
         headers: [
           { key: 'Cache-Control', value: 'public, max-age=86400' },

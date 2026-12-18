@@ -9,7 +9,8 @@ import type { Scope } from '@/core/db/scope';
 import { fakePerson, seedRecords, seededRandom } from '@/core/sandbox/seeding';
 import { addDays, localDay } from '../_shared/shop/days';
 import type { ShopAddress, ShopLine } from '../_shared/shop/types';
-import { chargeEntity, noteEntity, orderEntity, rentalEntity, stockChangeEntity, stockEntity, syncEntity, termEntity, visitEntity } from './entities';
+import { seedMessages } from '../_shared/storefront/messages';
+import { chargeEntity, messageEntity, noteEntity, orderEntity, rentalEntity, stockChangeEntity, stockEntity, syncEntity, termEntity, visitEntity } from './entities';
 import { termKeyOf, type BedSize, type ReturnCondition } from './rules';
 
 type Seed = { ordered: number; size: BedSize; place: [building: string, room: string] | null; state: 'new' | 'planned' | 'late' | 'out' | 'back' | 'unrecorded' | 'refunded'; visitIn?: number; crew?: string; condition?: ReturnCondition; last?: boolean; beds?: number; risk?: 'high' };
@@ -103,6 +104,7 @@ export async function seedDemoData(s: Scope): Promise<void> {
     { rentalId: rentalOf(BEDS[0]), body: 'Asked for a delivery after 3 PM.', authorName: 'Example Manager' },
     { customerId: people[0].id, body: 'Prefers a text over a call.', authorName: 'Example Manager' },
   ]);
+  await seedRecords(s, messageEntity, seedMessages);
   await seedRecords(s, syncEntity, [
     { kind: 'customers_file' as const, byName: 'Example Manager', rowsRead: people.length, created: people.length },
     { kind: 'orders_file' as const, byName: 'Example Manager', rowsRead: orders.length, created: orders.length },

@@ -1,0 +1,94 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  The addresses of the two shops, Cornell Bigger Beds and Big Red Mailroom (docs/shop-sites.md):
+  CloudFront in front of the running console. No server or database of their own. Made by
+  scripts/aws/shop-sites.sh.
+
+Parameters:
+  ConsoleHost: { Type: String, Description: "The console's ECS endpoint (host only)" }
+
+Resources:
+  # The console sees which address the visitor used in X-Forwarded-Host, and serves only that shop
+  # there (src/core/sites/shop-host.ts). Set here, so a visitor cannot choose it.
+  ShopHostFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: sai-shop-site-host
+      AutoPublish: true
+      FunctionConfig: { Comment: Tells the console which shop was opened, Runtime: cloudfront-js-2.0 }
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          request.headers['x-forwarded-host'] = { value: request.headers.host.value };
+          return request;
+        }
+
+  BedsDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Cornell Bigger Beds' website in front of the SAI Console
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        ViewerCertificate: { CloudFrontDefaultCertificate: true }
+        Origins:
+          - Id: console
+            DomainName: !Ref ConsoleHost
+            CustomOriginConfig: { OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2], OriginReadTimeout: 60 }
+        # Pages: never cached (a cart belongs to one visitor).
+        DefaultCacheBehavior:
+          TargetOriginId: console
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # Managed-AllViewerExceptHostHeader
+          FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt ShopHostFunction.FunctionMetadata.FunctionARN }]
+        # The shops' own pictures, styles and scripts: kept for as long as the app says (an hour).
+        CacheBehaviors:
+          - PathPattern: shop/*
+            TargetOriginId: console
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+            FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt ShopHostFunction.FunctionMetadata.FunctionARN }]
+
+  MailroomDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Big Red Mailroom's website in front of the SAI Console
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        ViewerCertificate: { CloudFrontDefaultCertificate: true }
+        Origins:
+          - Id: console
+            DomainName: !Ref ConsoleHost
+            CustomOriginConfig: { OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2], OriginReadTimeout: 60 }
+        DefaultCacheBehavior:
+          TargetOriginId: console
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # Managed-AllViewerExceptHostHeader
+          FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt ShopHostFunction.FunctionMetadata.FunctionARN }]
+        CacheBehaviors:
+          - PathPattern: shop/*
+            TargetOriginId: console
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+            FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt ShopHostFunction.FunctionMetadata.FunctionARN }]
+
+Outputs:
+  BedsHost: { Value: !GetAtt BedsDistribution.DomainName }
+  MailroomHost: { Value: !GetAtt MailroomDistribution.DomainName }

@@ -12,6 +12,8 @@ import { parseMode, requireStaffPortalContext } from '@/server/session';
 import type { ActionResult } from '@/ui/action-form';
 import { photoFrom } from '../_shared/kit/photos';
 import { checkTotals, importFile, importMessage, syncNow, uploadedText, type FileKind } from '../_shared/shop/sync';
+import { answerMessage } from '../_shared/storefront/messages';
+import { messageEntity } from './entities';
 import { addCharge, settleCharge } from './services/charges';
 import { addNote, correctRental, setTermDates, updatePlace, type NoteSubject } from './services/rentals';
 import { shop } from './services/shopify';
@@ -142,4 +144,12 @@ export async function checkTotalsAction(slug: string, mode: string): Promise<Act
 
 export async function importFileAction(slug: string, mode: string, kind: FileKind, _prev: Form, form: FormData): Promise<ActionResult> {
   return run(slug, mode, async (ctx) => importMessage(await importFile(ctx, shop, kind === 'customers_file' ? 'customers_file' : 'orders_file', await uploadedText(form))));
+}
+
+/** A question from the website has been answered. */
+export async function answerMessageAction(slug: string, mode: string, id: string): Promise<ActionResult> {
+  return run(slug, mode, async (ctx) => {
+    await answerMessage(ctx, messageEntity, id);
+    return 'Marked as answered.';
+  });
 }

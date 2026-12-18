@@ -95,6 +95,7 @@ secret value in a file in this repository.
 | `STRIPE_RENT_LIVE_SECRET_KEY`, `STRIPE_RENT_LIVE_WEBHOOK_SECRET`; `RENT_PAYMENTS_LIVE` | secrets `sai/console/rent-stripe-live-…`; they charge nothing until `.env.aws` has `RENT_PAYMENTS_LIVE=true` (CTO approval) |
 | `GOOGLE_MAPS_API_KEY` (server), `GOOGLE_MAPS_EMBED_KEY` (browser) | secrets `sai/console/google-maps-server-key`, `sai/console/google-maps-browser-key` (optional) |
 | `CORNELLIAN_SHOPIFY_CLIENT_ID`, `CORNELLIAN_SHOPIFY_CLIENT_SECRET` (or `CORNELLIAN_SHOPIFY_ADMIN_TOKEN` for an older custom app) | secrets `sai/console/cornellian-shopify-{client-id,client-secret,admin-token}` (optional, read only: `scripts/aws/cornellian-shopify-setup.sh`, docs/cornellian.md) |
+| `SHOP_SITES` | service setting, made by `scripts/aws/shop-sites.sh`: the addresses of the two shops (docs/shop-sites.md) |
 | `CBB_SHOPIFY_CLIENT_ID`, `CBB_SHOPIFY_CLIENT_SECRET`, `BRM_SHOPIFY_CLIENT_ID`, `BRM_SHOPIFY_CLIENT_SECRET` | secrets `sai/console/{cbb,brm}-shopify-{client-id,client-secret}` (optional, read only: `scripts/aws/shopify-setup.sh cbb` and `brm`, docs/shopify-stores.md) |
 | `AUTHORIZENET_SANDBOX_API_LOGIN_ID`, `AUTHORIZENET_SANDBOX_TRANSACTION_KEY`, `AUTHORIZENET_SANDBOX_SIGNATURE_KEY` | secrets `sai/console/authorizenet-sandbox-{api-login-id,transaction-key,signature-key}` (docs/hhmc-payments.md) |
 | `AUTHORIZENET_LIVE_*` and `AUTHORIZENET_LIVE_ENABLED` | secrets `sai/console/authorizenet-live-…`; passed only when `.env.aws` has `AUTHORIZENET_LIVE=true` (CTO approval) |

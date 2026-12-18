@@ -29,7 +29,8 @@ export async function CustomersPage({ ctx, basePath, searchParams }: PortalPageP
   const path = `${basePath}/customers`;
   return (
     <div className="space-y-4">
-      <PageHeader title="Customers" actions={money ? <a href={hrefWith(`/console/${ctx.business.slug}/${ctx.environment}/app-export/customers`, { q: query, show: filter })} className={buttonClass({ variant: 'secondary' })}>Download as spreadsheet</a> : null} />
+      {/* The website works in test mode for now, so only test mode has its messages. */}
+      <PageHeader title="Customers" actions={<>{ctx.environment === 'sandbox' ? <Link href={`${basePath}/messages`} className={buttonClass({ variant: 'secondary' })}>Website messages</Link> : null}{money ? <a href={hrefWith(`/console/${ctx.business.slug}/${ctx.environment}/app-export/customers`, { q: query, show: filter })} className={buttonClass({ variant: 'secondary' })}>Download as spreadsheet</a> : null}</>} />
       <SearchBar action={path} keep={{ show: searchParams.show }} query={query} placeholder="Name, email or phone" />
       {query ? <p className="text-sm text-zinc-600">{total} found for “{query}”. <Link href={path} className="font-medium text-sky-800 hover:underline">Clear the search</Link></p> : <Chips current={filter} label="Show customers" items={CUSTOMER_FILTERS.map((f) => ({ key: f.key, label: f.label, href: hrefWith(path, { show: f.key }) }))} />}
       <Card flush>

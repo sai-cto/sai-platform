@@ -1,13 +1,16 @@
 /** One EntityDef per table, parents before children: the Data tab, test-mode resets, and the activity log. */
 import type { EntityDef } from '@/core/modules/contract';
 import { shopOrderEntity, shopSyncEntity } from '../_shared/shop/entities';
+import { websiteMessageEntity } from '../_shared/storefront/messages';
 import { P } from './permissions';
-import { cbbCharges, cbbNotes, cbbOrders, cbbRentals, cbbStock, cbbStockChanges, cbbSyncs, cbbTerms, cbbVisits } from './schema';
+import { cbbCharges, cbbMessages, cbbNotes, cbbOrders, cbbRentals, cbbStock, cbbStockChanges, cbbSyncs, cbbTerms, cbbVisits } from './schema';
 
 const text = (value: unknown, fallback: string) => (value == null || value === '' ? fallback : String(value));
 
 export const orderEntity = shopOrderEntity('cbb', cbbOrders, { read: P.moneyRead, write: P.importsWrite });
 export const syncEntity = shopSyncEntity('cbb', cbbSyncs, P.importsWrite);
+
+export const messageEntity = websiteMessageEntity('cbb', cbbMessages);
 
 export const termEntity: EntityDef<typeof cbbTerms> = {
   key: 'cbb.term',
@@ -143,4 +146,4 @@ export const noteEntity: EntityDef<typeof cbbNotes> = {
 };
 
 /** Every table, parents before children. */
-export const ENTITIES = [orderEntity, termEntity, rentalEntity, visitEntity, stockEntity, stockChangeEntity, chargeEntity, noteEntity, syncEntity] as const;
+export const ENTITIES = [orderEntity, termEntity, rentalEntity, visitEntity, stockEntity, stockChangeEntity, chargeEntity, noteEntity, messageEntity, syncEntity] as const;

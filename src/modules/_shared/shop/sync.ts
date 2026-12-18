@@ -52,8 +52,8 @@ const didChange = (before: { updatedAt: Date }, after: { updatedAt: Date }): boo
 /** Bringing data in is one right, so it must not stop halfway because the person may not, say, add customers by hand. */
 const asImporter = (ctx: BusinessContext, shop: Shop): BusinessContext => (ctx.permissions.has(shop.permission) ? { ...ctx, permissions: new Set([...ctx.permissions, ...shop.writes]) } : ctx);
 
-/** One import at a time, so two people pressing the button cannot both create the same order. */
-const lockImports = (s: Scope, shop: Shop) => takeLock(s, `${shop.slug}.shopify`);
+/** One import (or website order) at a time, so two people pressing the button cannot both create the same order. */
+export const lockImports = (s: Scope, shop: Shop) => takeLock(s, `${shop.slug}.shopify`);
 
 // ---- customers -------------------------------------------------------------------------------------
 
