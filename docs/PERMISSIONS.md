@@ -148,6 +148,7 @@ tech, executive and business admin and 🔑 for staff; a `write` permission is t
 | Download lists and reports as spreadsheets | `brss.exports` | write | ✅ | ✅ | — | ✅ | 🔑 |
 | Change the price list, shipping zones and rates | `brss.catalog.manage` | write | ✅ | ✅ | — | ✅ | 🔑 |
 | Change BRSS settings: tax, fees, peak dates, switches | `brss.settings.manage` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Send in orders from the website (the website form; managers review them) | `brss.website_orders.submit` | write | ✅ | ✅ | — | ✅ | 🔑 |
 
 ### The Cornellian (`corn`)
 
