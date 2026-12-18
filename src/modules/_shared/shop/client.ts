@@ -54,6 +54,8 @@ async function accessToken({ host, credentials }: Connection, fetcher: Fetch): P
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'client_credentials', client_id: credentials.clientId, client_secret: credentials.clientSecret }),
+    // The secret goes to Shopify's own address and never follows a redirect elsewhere.
+    redirect: 'error',
     signal: AbortSignal.timeout(TIMEOUT_MS),
   }).catch(() => null);
   if (!response) throw new ShopifyError('Shopify did not answer. It will be tried again.');
@@ -168,6 +170,7 @@ async function ask<T>({ host, token, fetcher }: Session, query: string, variable
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': token },
     body: JSON.stringify({ query, variables }),
+    redirect: 'error',
     signal: AbortSignal.timeout(TIMEOUT_MS),
   }).catch(() => null);
   if (!response) throw new ShopifyError('Shopify did not answer. It will be tried again.');

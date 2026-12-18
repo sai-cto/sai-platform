@@ -1,5 +1,5 @@
 /** Planning deliveries and pickups, and recording how they went. */
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { takeLock } from '@/core/db/lock';
 import { withScope, type Scope } from '@/core/db/scope';
@@ -132,5 +132,6 @@ export async function getVisit(s: Scope, id: string): Promise<{ visit: Visit; be
 }
 
 export const visitsOf = (s: Scope, rentalId: string): Promise<Visit[]> => s.db.select().from(cbbVisits).where(and(s.where(cbbVisits), eq(cbbVisits.rentalId, rentalId))).orderBy(desc(cbbVisits.day), desc(cbbVisits.createdAt));
-export const finishedOn = (s: Scope, day: string): Promise<Visit[]> => s.db.select().from(cbbVisits).where(and(s.where(cbbVisits), eq(cbbVisits.day, day)));
+/** Every stop of a stretch of days, finished ones included; not the ones taken off the schedule. */
+export const stopsBetween = (s: Scope, from: string, to: string): Promise<Visit[]> => s.db.select().from(cbbVisits).where(and(s.where(cbbVisits), gte(cbbVisits.day, from), lte(cbbVisits.day, to), ne(cbbVisits.status, 'canceled')));
 export const visitTitle = (visit: Visit, bed: Bed): string => `${visitNoun(visit.kind)} · ${bed.rental.studentName ?? `#${bed.rental.orderNumber}`}`;

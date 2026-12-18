@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { ShopLine } from '../_shared/shop/types';
-import { carrierOf, dueDay, extraOwed, isPackage, minutesToCutoff, packagesIn, sameTracking, spell, trackingKey } from './rules';
+import { carrierOf, isTrackingNumber, readCarrier, dueDay, extraOwed, isPackage, minutesToCutoff, packagesIn, sameTracking, spell, trackingKey } from './rules';
 
 const ZONE = 'America/New_York';
 const CUTOFFS = { weekday: '19:00', weekend: '16:00' };
@@ -59,4 +59,14 @@ describe('the same-day promise', () => {
 test('a bigger package than paid for owes the difference; a smaller one owes nothing', () => {
   const prices = { small: 800, medium: 1000, large: 1400, oversized: 2000 };
   expect([extraOwed('small', 'large', prices), extraOwed('large', 'small', prices), extraOwed('small', null, prices), extraOwed(null, 'large', prices)]).toEqual([600, 0, 0, 0]);
+});
+
+test('names, rooms and order numbers are never taken for a tracking number', () => {
+  const key = (text: string) => isTrackingNumber(trackingKey(text));
+  expect(['jameson 7102', 'mews 3120', 'keeton 410', '#1005', '123456', 'Ana Example', ''].map(key)).toEqual([false, false, false, false, false, false, false]);
+  expect(['1Z 999 AA1 01 2345 6784', '1ZABCDEF0123456784', 'TBA333000000000', '9400 1112 0255 5555 5555 55', '334010442113', 'C12345678901234'].map(key)).toEqual([true, true, true, true, true, true]);
+});
+
+test('the carrier in the customer’s own words', () => {
+  expect(['Fedex Ground', 'amazon logistics', 'U.S.P.S.', 'Post Office', 'ups', 'Lasership', '', null].map(readCarrier)).toEqual(['FedEx', 'Amazon', 'USPS', 'USPS', 'UPS', null, null, null]);
 });

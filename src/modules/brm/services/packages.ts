@@ -9,14 +9,15 @@ import { createRecord, getRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { readDorm, readRoom } from '../../_shared/campus/dorms';
 import type { NoteRow } from '../../_shared/kit/kit';
-import { PAGE_SIZE, check, noteField, requireId, requireIds, requireUnchanged, requiredDay, dayField, textField } from '../../_shared/kit/services';
+import { PAGE_SIZE, check, emailField, noteField, requireId, requireIds, requireUnchanged, requiredDay, dayField, textField } from '../../_shared/kit/services';
 import { addDays, localDay } from '../../_shared/shop/days';
 import { containsPattern, plural } from '../../_shared/shop/text';
 import { readPackage, type Package, type Read } from '../board';
 import { noteEntity, packageEntity } from '../entities';
 import { P } from '../permissions';
-import { CARRIERS, SIZES, STALE_DAYS, trackingKey, type PackageSize } from '../rules';
+import { CARRIERS, SIZES, STALE_DAYS, extraOwed, trackingKey, type PackageSize } from '../rules';
 import { brmAttempts, brmNotes, brmOrders, brmPackages } from '../schema';
+import { loadSettings, pricesOf } from '../settings';
 
 const t = brmPackages;
 export const todayIn = (s: Scope, now: Date = new Date()): string => localDay(now, s.ctx.business.timeZone);
@@ -110,7 +111,7 @@ export const riskOf = async (s: Scope, orderId: string | null) => (orderId ? ((a
 
 /** Finished packages whose delivery the app saw, for the on-time figure. */
 export const deliveredSince = (s: Scope, from: Date | null) =>
-  s.db.select({ deliveredAt: t.deliveredAt, receivedAt: t.receivedAt, dueOn: t.dueOn, building: t.building }).from(t).where(and(s.where(t), eq(t.status, 'delivered'), eq(t.recordedLater, false), isNotNull(t.deliveredAt), from ? gte(t.deliveredAt, from) : undefined));
+  s.db.select({ deliveredAt: t.deliveredAt, receivedAt: t.receivedAt, dueOn: t.dueOn, building: t.building, tries: sql<number>`(select count(*)::int from ${brmAttempts} a where a.package_id = ${t}.id)` }).from(t).where(and(s.where(t), eq(t.status, 'delivered'), eq(t.recordedLater, false), isNotNull(t.deliveredAt), from ? gte(t.deliveredAt, from) : undefined));
 
 // ---- putting things right --------------------------------------------------------------------------
 
@@ -118,7 +119,7 @@ const sizeField = z.union([z.literal(''), z.enum(SIZES.map((x) => x.key) as [Pac
 export const detailsSchema = z.object({
   recipient: textField('The name', 120),
   phone: textField('The phone number', 40),
-  email: textField('The email', 200),
+  email: emailField,
   building: textField('The dorm', 120).transform((v) => readDorm(v) ?? v),
   room: textField('The room', 40).transform((v) => (v ? (readRoom(v) ?? v) : null)),
   carrier: textField('The carrier', 40).refine((v) => !v || CARRIERS.includes(v), 'Choose the carrier from the list.'),
@@ -135,7 +136,7 @@ export async function updateDetails(ctx: BusinessContext, id: string, raw: Recor
   });
 }
 
-const correctSchema = z.object({ status: z.enum(['expected', 'here', 'delivered', 'returned', 'canceled'], 'Choose where the package is.'), deliveredOn: dayField, dueOn: dayField, actualSize: sizeField, closedReason: textField('The reason', 300) });
+const correctSchema = z.object({ status: z.enum(['expected', 'here', 'out', 'delivered', 'returned', 'canceled'], 'Choose where the package is.'), deliveredOn: dayField, dueOn: dayField, actualSize: sizeField, closedReason: textField('The reason', 300) });
 
 /** For when something was recorded wrongly. What no longer fits the chosen state is cleared. */
 export async function correctPackage(ctx: BusinessContext, id: string, raw: Record<string, string>): Promise<void> {
@@ -147,15 +148,20 @@ export async function correctPackage(ctx: BusinessContext, id: string, raw: Reco
     if (v.status === 'expected' && !row.orderId) throw new ValidationError('This package has no order, so it cannot be on its way. Send it back or cancel it instead.');
     if ((v.status === 'returned' || v.status === 'canceled') && !v.closedReason) throw new ValidationError('Say why.');
     if (v.deliveredOn && v.deliveredOn > todayIn(s)) throw new ValidationError('That day has not happened yet.');
-    const arrived = v.status === 'here' || v.status === 'delivered' || v.status === 'returned';
+    if (v.status === 'out' && row.status !== 'out') throw new ValidationError('Packages go out from the Route page.');
+    const settings = await loadSettings(s.ctx);
+    const actualSize = v.status === 'expected' ? null : v.actualSize;
+    const extra = extraOwed(row.paidSize, actualSize, pricesOf(settings));
+    const arrived = v.status === 'here' || v.status === 'out' || v.status === 'delivered' || v.status === 'returned';
     const sameDay = row.deliveredAt && v.deliveredOn === localDay(row.deliveredAt, s.ctx.business.timeZone);
     await updateRecord(s, packageEntity, id, {
       status: v.status,
-      runId: v.status === 'delivered' ? row.runId : null,
+      runId: v.status === 'delivered' || v.status === 'out' ? row.runId : null,
       receivedAt: arrived ? (row.receivedAt ?? (v.status === 'here' ? new Date() : null)) : null,
       receivedBy: arrived ? row.receivedBy : null,
       dueOn: v.status === 'here' ? (v.dueOn ?? row.dueOn ?? todayIn(s)) : arrived ? row.dueOn : null,
-      actualSize: v.actualSize,
+      actualSize,
+      ...(actualSize === row.actualSize ? {} : { extraCents: extra, extraStatus: extra ? ('owed' as const) : null }),
       // Only the day is known when it is typed in afterwards: noon stands for "that day".
       deliveredAt: v.status !== 'delivered' ? null : sameDay ? row.deliveredAt : v.deliveredOn ? noon(v.deliveredOn) : null,
       deliveredBy: v.status === 'delivered' ? (row.deliveredBy ?? ctx.actor.name) : null,

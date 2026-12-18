@@ -8,14 +8,13 @@ import { createRecord, getRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { readDorm, readRoom } from '../../_shared/campus/dorms';
 import type { NoteRow } from '../../_shared/kit/kit';
-import { check, dayField, noteField, requireId, requireUnchanged, textField } from '../../_shared/kit/services';
+import { check, dayField, emailField, noteField, requireId, requireUnchanged, textField } from '../../_shared/kit/services';
 import { noteEntity, rentalEntity, termEntity, visitEntity } from '../entities';
 import { P } from '../permissions';
 import { CONDITIONS, nextVisitFor, type RentalStage } from '../rules';
 import { cbbNotes, cbbRentals, cbbTerms } from '../schema';
 import { bedsOfOrder, getBed, todayIn } from './beds';
 
-const emailField = textField('The email', 200).refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'That email is not complete.');
 const placeSchema = z.object({
   studentName: textField('The name', 120),
   phone: textField('The phone number', 40),
@@ -90,7 +89,7 @@ export async function setTermDates(ctx: BusinessContext, id: string, raw: Record
 
 export const listTerms = (s: Scope) =>
   s.db
-    .select({ term: cbbTerms, beds: sql<number>`(select count(*)::int from ${cbbRentals} r where r.term_id = ${cbbTerms.id} and r.archived_at is null and not r.canceled_in_shopify)` })
+    .select({ term: cbbTerms, beds: sql<number>`(select count(*)::int from ${cbbRentals} r where r.term_id = ${cbbTerms}.id and r.archived_at is null and not r.canceled_in_shopify)` })
     .from(cbbTerms)
     .where(s.where(cbbTerms))
     .orderBy(desc(cbbTerms.createdAt), cbbTerms.label);

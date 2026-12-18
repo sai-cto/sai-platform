@@ -53,7 +53,7 @@ export function SearchBar({ action, keep = {}, query, placeholder, children }: {
   return (
     <form action={action} className="flex flex-wrap items-end gap-2" role="search">
       {Object.entries(keep).map(([name, value]) => (value ? <input key={name} type="hidden" name={name} value={value} /> : null))}
-      <div className="min-w-0 flex-1 basis-56">
+      <div className="min-w-0 flex-1 basis-full sm:basis-56">
         <label htmlFor="list-search" className="sr-only">Search</label>
         <input id="list-search" type="search" name="q" defaultValue={query} placeholder={placeholder} className={inputClass} />
       </div>
@@ -98,9 +98,11 @@ export const BackLink = ({ href, children }: { href: string; children: ReactNode
   <Link href={href} className="inline-flex min-h-11 items-center text-sm text-zinc-600 underline-offset-4 hover:underline sm:min-h-0">← {children}</Link>
 );
 
+const mailtoHref = (email: string): string => `mailto:${encodeURIComponent(email).replace('%40', '@')}`;
+
 /** A phone number to tap, or a dash. */
 export const PhoneLink = ({ phone }: { phone: string | null | undefined }) => (phone ? <a href={telHref(phone)} className="font-medium text-sky-800 underline-offset-2 hover:underline">{formatPhone(phone)}</a> : <>—</>);
-export const EmailLink = ({ email }: { email: string | null | undefined }) => (email ? <a href={`mailto:${email}`} className="font-medium break-all text-sky-800 underline-offset-2 hover:underline">{email}</a> : <>—</>);
+export const EmailLink = ({ email }: { email: string | null | undefined }) => (email ? <a href={mailtoHref(email)} className="font-medium break-all text-sky-800 underline-offset-2 hover:underline">{email}</a> : <>—</>);
 
 /**
  * Big buttons for someone standing in a hallway. `message` opens the person's own messages (or
@@ -110,7 +112,7 @@ export function ContactButtons({ phone, email, message, subject }: { phone: stri
   const big = 'h-12 flex-1 text-base sm:h-10 sm:flex-none sm:px-4 sm:text-sm';
   if (!phone && !email) return <p className="text-sm text-zinc-600">No phone or email on the order.</p>;
   const sms = phone ? `${telHref(phone).replace('tel:', 'sms:')}${message ? `?&body=${encodeURIComponent(message)}` : ''}` : '';
-  const mail = email ? `mailto:${email}${message ? `?subject=${encodeURIComponent(subject ?? '')}&body=${encodeURIComponent(message)}` : ''}` : '';
+  const mail = email ? `${mailtoHref(email)}${message ? `?subject=${encodeURIComponent(subject ?? '')}&body=${encodeURIComponent(message)}` : ''}` : '';
   return (
     <div className="flex flex-wrap gap-2">
       {phone ? (

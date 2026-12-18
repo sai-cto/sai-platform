@@ -111,7 +111,8 @@ type Waiting = { placedOn: string; termLabel: string | null };
 /** Bought for a delivery season that is over, with nothing recorded: it very likely happened before the console did. */
 export function deliveryLikelyDone(rental: Waiting, dates: TermDates | undefined, today: string): boolean {
   const over = dates?.deliverBy ?? roughTermEnds(rental.termLabel)?.delivered;
-  return Boolean(over) && today > over! && daysBetween(rental.placedOn, today) > GRACE_DAYS;
+  // Bought after the season was over: that one is simply late, and still has to be delivered.
+  return Boolean(over) && today > over! && rental.placedOn <= over! && daysBetween(rental.placedOn, today) > GRACE_DAYS;
 }
 
 /** Its pickup season is over and nobody recorded a pickup. */

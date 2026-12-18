@@ -41,6 +41,8 @@ export const dayField = z.string().trim().refine((v) => v === '' || isDay(v), 'T
 export const requiredDay = (message: string) => z.string().trim().refine(isDay, message);
 /** An optional short text field: null when left empty. */
 export const textField = (label: string, max = 200) => z.string().trim().max(max, `${label} is too long (at most ${max} characters).`).transform((v) => v || null);
+/** An email somebody types in: empty, or complete. */
+export const emailField = textField('The email', 200).refine((v) => !v || /^[^\s@?&]+@[^\s@?&]+\.[^\s@?&]+$/.test(v), 'That email is not complete.');
 export const noteField = z.string().trim().min(1, 'Write the note first.').max(4000, 'That note is too long (at most 4,000 characters).');
 
 /** "$49.99" or "49.99" → 4999. */

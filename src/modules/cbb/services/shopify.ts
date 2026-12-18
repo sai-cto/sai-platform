@@ -36,6 +36,9 @@ function placeOn(order: ShopOrder) {
   return { studentName: to?.name ?? order.buyerName, phone: to?.phone ?? order.buyerPhone, email: order.buyerEmail, building, room };
 }
 
+/** Which beds an order keeps when some of it is refunded: the ones students have, before ones already back. */
+const STILL_THEIRS: Record<Rental['stage'], number> = { with_student: 3, to_deliver: 2, returned: 1, canceled: 0 };
+
 async function callOff(s: Scope, rental: Rental): Promise<void> {
   await updateRecord(s, rentalEntity, rental.id, { canceledInShopify: true });
   if (rental.stage !== 'to_deliver') return;
@@ -47,7 +50,7 @@ export async function applyOrder(s: Scope, order: ShopOrder): Promise<boolean> {
   const beds = bedsIn(order);
   // Archived rentals too: a sync never brings back one somebody removed.
   const saved = await s.db.select().from(cbbRentals).where(and(s.where(cbbRentals, 'include'), eq(cbbRentals.orderId, order.id))).orderBy(asc(cbbRentals.ordinal));
-  const { pairs, left } = pairUnits(beds, saved, [(b, r) => b.lineKey === r.lineKey && b.size === r.size, (b, r) => b.size === r.size]);
+  const { pairs, left } = pairUnits(beds, saved, [(b, r) => b.lineKey === r.lineKey && b.size === r.size, (b, r) => b.size === r.size], (r) => STILL_THEIRS[r.stage]);
   const timeZone = s.ctx.business.timeZone;
   let next = Math.max(0, ...saved.map((r) => r.ordinal)) + 1;
   let changed = false;
@@ -74,4 +77,4 @@ export async function applyOrder(s: Scope, order: ShopOrder): Promise<boolean> {
   return changed;
 }
 
-export const shop: Shop = { slug: 'cbb', envPrefix: 'CBB', defaultStore: 'nn691r-ff', orders: orderEntity, syncs: syncEntity, permission: P.importsWrite, applyOrder };
+export const shop: Shop = { slug: 'cbb', envPrefix: 'CBB', defaultStore: 'nn691r-ff', orders: orderEntity, syncs: syncEntity, permission: P.importsWrite, writes: [P.rentalsWrite, P.visitsWrite, 'customers.read', 'customers.write'], applyOrder };

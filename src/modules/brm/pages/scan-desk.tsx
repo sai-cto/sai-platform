@@ -54,7 +54,8 @@ const Box = ({ children, tone = 'border-zinc-300' }: { children: ReactNode; tone
 
 function PickList({ packages, onPick, label }: { packages: DeskPackage[]; onPick: (p: DeskPackage) => void; label: string }) {
   const [filter, setFilter] = useState('');
-  const shown = packages.filter((p) => `${p.who} ${p.place} ${p.order} ${p.tracking ?? ''}`.toLowerCase().includes(filter.trim().toLowerCase()));
+  const typed = filter.trim().toLowerCase().split(/\s+/);
+  const shown = packages.filter((p) => typed.every((word) => `${p.who} ${p.place} ${p.order} ${p.tracking ?? ''}`.toLowerCase().includes(word)));
   return (
     <div>
       {packages.length > 6 ? <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Narrow by name, dorm or order" aria-label="Narrow the list" className={cn(inputClass, 'mb-2')} /> : null}
@@ -85,21 +86,31 @@ export function ScanDesk({ base, sizes, carriers, scan, checkIn, hold }: Props) 
   const [pending, startTransition] = useTransition();
   const input = useRef<HTMLInputElement>(null);
 
-  const clear = () => {
-    setTyped('');
+  /** Counts scans and saves: a slow answer never replaces what was scanned after it. */
+  const turn = useRef(0);
+
+  const clearResult = () => {
     setResult(null);
     setChosen(null);
     setHolding(false);
     setName('');
     setCarrier('');
+  };
+  const clear = () => {
+    setTyped('');
+    clearResult();
     input.current?.focus();
   };
 
   const look = (label: string) => {
     if (!label.trim()) return;
+    const mine = ++turn.current;
     setMessage(null);
+    // The next scan then replaces this text instead of adding to it.
+    input.current?.select();
     startTransition(async () => {
       const answer = await scan(label);
+      if (mine !== turn.current) return;
       setChosen(answer.found?.kind === 'expected' && answer.found.packages.length === 1 ? answer.found.packages[0] : null);
       setHolding(false);
       setResult(answer.found ?? null);
@@ -109,12 +120,16 @@ export function ScanDesk({ base, sizes, carriers, scan, checkIn, hold }: Props) 
   };
 
   /** Saves, and on success is ready for the next box. */
-  const save = (call: () => Promise<ActionResult>) =>
+  const save = (call: () => Promise<ActionResult>) => {
+    const mine = ++turn.current;
+    setTyped('');
+    input.current?.focus();
     startTransition(async () => {
       const answer = await call();
       setMessage(answer);
-      if (answer.ok) clear();
+      if (answer.ok && mine === turn.current) clearResult();
     });
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -129,7 +144,7 @@ export function ScanDesk({ base, sizes, carriers, scan, checkIn, hold }: Props) 
       <form onSubmit={submit} className="flex flex-wrap gap-2">
         <label htmlFor="desk-scan" className="sr-only">Tracking number, name or order number</label>
         <input ref={input} id="desk-scan" data-testid="scan-input" autoFocus autoComplete="off" autoCapitalize="characters" enterKeyHint="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Scan or type the tracking number, or a name" className={cn(inputClass, 'h-14 w-full text-lg sm:h-14 sm:text-lg')} />
-        <Button type="submit" variant="primary" disabled={pending || !typed.trim()} className="h-14 flex-1 text-base">{pending ? 'Looking…' : 'Find it'}</Button>
+        <Button type="submit" variant="primary" disabled={!typed.trim()} className="h-14 flex-1 text-base">{pending ? 'Looking…' : 'Find it'}</Button>
         <CameraScan disabled={pending} onCode={(code) => { setTyped(code); look(code); }} />
       </form>
 

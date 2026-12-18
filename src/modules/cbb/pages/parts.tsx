@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { ActionForm, type ActionResult } from '@/ui/action-form';
 import { Badge, type BadgeTone } from '@/ui/badge';
 import { cn } from '@/ui/cn';
-import { formatClock, formatDay, formatWeekday } from '@/ui/format';
+import { formatClock, formatWeekday } from '@/ui/format';
 import { Field, inputClass } from '@/ui/layout';
 import { DialogButton } from '../../_shared/kit/dialog-button';
 import { Select } from '../../_shared/kit/kit';
@@ -27,7 +27,7 @@ export function orderAddress(shipTo: { address1: string | null; address2: string
 }
 
 export const windowOf = (visit: Visit): string => (visit.windowStart ? `${formatClock(visit.windowStart)}${visit.windowEnd ? `–${formatClock(visit.windowEnd)}` : ''}` : 'Any time');
-export const whenOf = (visit: Visit, today: string): string => `${formatWeekday(visit.day)}, ${windowOf(visit).toLowerCase()} (${dayDistance(visit.day, today)})`;
+export const whenOf = (visit: Visit, today: string): string => `${formatWeekday(visit.day)}, ${visit.windowStart ? windowOf(visit) : 'any time'} (${dayDistance(visit.day, today)})`;
 
 export const bedName = (bed: Bed): string => bed.rental.studentName ?? `Order #${bed.rental.orderNumber}`;
 export const bedLine = (bed: Bed): string => [sizeShort(bed.rental.size), bed.rental.sheets ? 'with sheets' : bed.rental.sheets === false ? 'no sheets' : null, bed.term?.label].filter(Boolean).join(' · ');
@@ -38,7 +38,7 @@ export function BedBadges({ bed, today }: { bed: Bed; today: string }) {
     bed.group === 'canceled' ? ['neutral', 'Cancelled']
     : bed.group === 'returned' ? ['neutral', 'Picked up']
     : bed.likelyDelivered ? ['amber', 'Delivery not recorded']
-    : bed.visit ? [bed.late ? 'red' : 'blue', `${visitNoun(bed.visit.kind)} ${formatDay(bed.visit.day)}`]
+    : bed.visit ? [bed.late ? 'red' : 'blue', `${visitNoun(bed.visit.kind)} ${formatWeekday(bed.visit.day)}`]
     : bed.group === 'with_student' ? [bed.toSchedule ? 'amber' : 'green', bed.toSchedule ? 'Plan the pickup' : 'With the student']
     : ['amber', 'To schedule'];
   const alert = bed.refundedButOut ? 'Refunded, still out' : bed.overdue ? 'Pickup overdue' : bed.late && bed.visit ? `Was ${dayDistance(bed.visit.day, today)}` : bed.needsAddress ? 'Address needed' : bed.outOfUse ? 'Out of use' : null;

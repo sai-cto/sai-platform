@@ -21,7 +21,8 @@ export type SelectionAction = {
 
 const boxesIn = (form: HTMLFormElement) => [...form.querySelectorAll<HTMLInputElement>('input[name="ids"]')];
 
-export function SelectionForm({ actions, one, many, children }: { actions: SelectionAction[]; one: string; many: string; children: ReactNode }) {
+/** `empty`: shown instead of the rows when there are none, so the message about the last ones done stays on screen. */
+export function SelectionForm({ actions, one, many, empty, children }: { actions: SelectionAction[]; one: string; many: string; empty?: ReactNode; children: ReactNode }) {
   const [selected, setSelected] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -61,17 +62,17 @@ export function SelectionForm({ actions, one, many, children }: { actions: Selec
   return (
     <form ref={form} onSubmit={submit} onChange={recount}>
       <div className="mb-2 flex min-h-8 flex-wrap items-center gap-2 text-sm text-zinc-600">
-        <Button size="sm" variant="ghost" onClick={() => setAll(true)}>Select all on this page</Button>
+        {empty ? null : <Button size="sm" variant="ghost" onClick={() => setAll(true)}>Select all on this page</Button>}
         {selected ? <Button size="sm" variant="ghost" onClick={() => setAll(false)}>Clear</Button> : null}
         {state?.message && !selected ? <p role={state.ok ? 'status' : 'alert'} className={state.ok ? 'font-medium text-emerald-700' : 'font-medium text-red-700'}>{state.message}</p> : null}
       </div>
-      {children}
+      {empty ?? children}
       {selected ? (
         <div data-testid="selection-bar" className="sticky bottom-0 z-20 -mx-1 mt-3 rounded-t-lg border border-zinc-300 bg-white p-3 shadow-[0_-4px_16px_rgb(0_0_0/0.12)]">
           <div className="flex flex-wrap items-center gap-2">
             <p className="mr-2 text-sm font-semibold text-zinc-900" aria-live="polite">{selected} {selected === 1 ? one : many} selected</p>
-            {actions.map((a) => (
-              <Button key={a.key} variant={open === a.key ? 'primary' : 'secondary'} disabled={pending} onClick={() => (a.fields ? setOpen(open === a.key ? null : a.key) : send(a.key))}>
+            {actions.map((a, at) => (
+              <Button key={a.key} variant={open === a.key || (!open && at === 0) ? 'primary' : 'secondary'} disabled={pending} onClick={() => (a.fields ? setOpen(open === a.key ? null : a.key) : send(a.key))}>
                 {a.label}
               </Button>
             ))}

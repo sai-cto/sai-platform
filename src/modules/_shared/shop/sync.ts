@@ -30,6 +30,8 @@ export type Shop = ShopAddressBook & {
   syncs: EntityDef<ShopSyncsTable>;
   /** The module permission for bringing data in. */
   permission: string;
+  /** What an import writes on the way (customers, the module's work). Whoever may import gets these for the import only. */
+  writes: string[];
   /** Turns a saved order into the module's own work. Says whether that changed anything. */
   applyOrder: (s: Scope, order: ShopOrder) => Promise<boolean>;
 };
@@ -40,13 +42,15 @@ type Customer = typeof customers.$inferSelect;
 const PAGES_BY_HAND = 60;
 const PAGES_SCHEDULED = 5;
 const MAX_PROBLEMS = 50;
-const LONG_READ = 100;
 
 const emptyCounts = (rowsRead = 0, problems: SyncProblem[] = []): SyncCounts => ({ rowsRead, created: 0, updated: 0, unchanged: 0, problems });
 const count = (counts: SyncCounts, outcome: Outcome): SyncCounts => ({ ...counts, [outcome]: counts[outcome] + 1 });
 const add = (a: SyncCounts, b: SyncCounts): SyncCounts => ({ rowsRead: a.rowsRead + b.rowsRead, created: a.created + b.created, updated: a.updated + b.updated, unchanged: a.unchanged + b.unchanged, problems: [...a.problems, ...b.problems].slice(0, MAX_PROBLEMS) });
 const changedIn = (counts: SyncCounts): number => counts.created + counts.updated;
 const didChange = (before: { updatedAt: Date }, after: { updatedAt: Date }): boolean => before.updatedAt.getTime() !== after.updatedAt.getTime();
+
+/** Bringing data in is one right, so it must not stop halfway because the person may not, say, add customers by hand. */
+const asImporter = (ctx: BusinessContext, shop: Shop): BusinessContext => (ctx.permissions.has(shop.permission) ? { ...ctx, permissions: new Set([...ctx.permissions, ...shop.writes]) } : ctx);
 
 /** One import at a time, so two people pressing the button cannot both create the same order. */
 const lockImports = (s: Scope, shop: Shop) => takeLock(s, `${shop.slug}.shopify`);
@@ -71,6 +75,7 @@ async function saveCustomer(s: Scope, source: SourceCustomer, existing: Customer
 }
 
 async function saveCustomers(s: Scope, rows: SourceCustomer[], problems: SyncProblem[] = []): Promise<SyncCounts> {
+  if (!rows.length) return emptyCounts(0, problems);
   const saved = await customersByShopifyId(s);
   let counts = emptyCounts(rows.length, problems);
   for (const source of rows) {
@@ -103,6 +108,7 @@ async function saveOrder(s: Scope, shop: Shop, source: SourceOrder, existing: Sh
 }
 
 async function saveOrders(s: Scope, shop: Shop, rows: SourceOrder[], readFrom: ReadFrom, problems: SyncProblem[] = []): Promise<SyncCounts> {
+  if (!rows.length) return emptyCounts(0, problems);
   const table = shop.orders.table;
   const saved = new Map((await s.db.select().from(table).where(s.where(table, 'include'))).map((o) => [o.orderNumber, o]));
   const people = await customersByShopifyId(s);
@@ -139,6 +145,8 @@ async function readStore(shop: Shop, before: ShopSync | undefined, maxPages: num
   return { customers: people, orders };
 }
 
+const movedOn = (from: Date | null, to: Date | null): boolean => to !== null && to.getTime() !== from?.getTime();
+
 export type SyncResult = { read: number; changed: number; more: boolean };
 
 async function saveRead(s: Scope, shop: Shop, read: Read, byName: string): Promise<SyncResult> {
@@ -159,7 +167,7 @@ async function saveRead(s: Scope, shop: Shop, read: Read, byName: string): Promi
     ordersSyncedTo: read.orders.syncedTo ?? before?.ordersSyncedTo ?? null,
   };
   if (!before) await createRecord(s, shop.syncs, values);
-  else if (changed || more || counts.rowsRead >= LONG_READ || before.problems.length) await updateRecord(s, shop.syncs, before.id, values);
+  else if (changed || more || before.problems.length || movedOn(before.customersSyncedTo, values.customersSyncedTo) || movedOn(before.ordersSyncedTo, values.ordersSyncedTo)) await updateRecord(s, shop.syncs, before.id, values);
   return { read: counts.rowsRead, changed, more };
 }
 
@@ -192,11 +200,11 @@ function requireOwnLiveStore(ctx: BusinessContext, shop: Shop): void {
 }
 
 /** "Check Shopify now". Shopify is read first, with no database transaction held open, then saved in one go. */
-export async function syncNow(ctx: BusinessContext, shop: Shop, fetcher: Fetch = fetch): Promise<SyncResult> {
+export async function syncNow(ctx: BusinessContext, shop: Shop, fetcher: Fetch = fetch, maxPages = PAGES_BY_HAND): Promise<SyncResult> {
   const before = await withScope(ctx, shop.permission, (s) => liveRow(s, shop));
   requireOwnLiveStore(ctx, shop);
-  const read = await readStore(shop, before, PAGES_BY_HAND, fetcher);
-  return withScope(ctx, shop.permission, (s) => saveRead(s, shop, read, ctx.actor.name));
+  const read = await readStore(shop, before, maxPages, fetcher);
+  return withScope(asImporter(ctx, shop), shop.permission, (s) => saveRead(s, shop, read, ctx.actor.name));
 }
 
 /** Reads every order and the customer count from Shopify again and puts them next to what is here. */
@@ -222,7 +230,7 @@ export type FileKind = Exclude<SyncKind, 'shopify'>;
 export const FILE_KINDS: FileKind[] = ['customers_file', 'orders_file'];
 
 export async function importFile(ctx: BusinessContext, shop: Shop, kind: FileKind, text: string): Promise<SyncCounts> {
-  return withScope(ctx, shop.permission, async (s) => {
+  return withScope(asImporter(ctx, shop), shop.permission, async (s) => {
     await lockImports(s, shop);
     const save = async (): Promise<SyncCounts> => {
       if (kind === 'customers_file') {

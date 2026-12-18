@@ -15,7 +15,7 @@ import { scanLabel } from '@/modules/brm/services/desk';
 import { staffExports } from '@/modules/brm/services/exports';
 import { activePackages, addNote, attemptsOf, correctPackage, countFilters, getPackage, listPackages, moveDueDay, notesFor, recordEarlier, settleExtra, todayIn, updateDetails } from '@/modules/brm/services/packages';
 import { checkIn, holdPackage, matchHeld } from '@/modules/brm/services/receive';
-import { PACKAGE_PHOTO, couldNotDeliver, deliver, finishRun, getRun, openRuns, startRun } from '@/modules/brm/services/route';
+import { PACKAGE_PHOTO, couldNotDeliver, deliver, finishRun, getRun, openRuns, recentRuns, startRun } from '@/modules/brm/services/route';
 import { searchBrm } from '@/modules/brm/services/search';
 import { shop } from '@/modules/brm/services/shopify';
 import { photosOf } from '@/modules/_shared/kit/photos';
@@ -131,7 +131,7 @@ describe('receiving', () => {
   });
   test('found by the name on the label, and the scanned number replaces a mistyped one for good', async () => {
     await read({ number: '9010', packs: [{ tracking: '1Z999AA10199999999', dorm: 'Balch', room: '3214' }] });
-    expect(await scanLabel(runner, 'balch')).toMatchObject({ kind: 'expected' });
+    for (const typed of ['balch', 'balch 3214', '99999999', '#9010']) expect(await scanLabel(runner, typed)).toMatchObject({ kind: 'expected', number: null });
     const [p] = await packagesOf('9010');
     await checkIn(runner, p.id, { actualSize: 'medium', shelf: '', tracking: 'TBA901000000001' });
     await read({ number: '9010', packs: [{ tracking: '1Z999AA10199999999', dorm: 'Balch', room: '3214' }] });
@@ -195,6 +195,7 @@ describe('the route', () => {
     expect(await finishRun(runner, runId)).toBe('Route finished. 1 package back in the mailroom.');
     expect((await now(ids[2])).status).toBe('here');
     expect((await withScope(manager, P.packagesRead, openRuns)).some((r) => r.run.id === runId)).toBe(false);
+    expect((await withScope(manager, P.packagesRead, recentRuns)).find((r) => r.run.id === runId)?.delivered).toBe(1);
     await expect(finishRun(runner, runId)).rejects.toThrow('already finished');
   });
   test('handed over at the desk, without a route', async () => {
@@ -204,6 +205,7 @@ describe('the route', () => {
   test('held, refunded and dorm-less packages cannot go out', async () => {
     const held = await holdPackage(runner, { recipient: 'Sam Example', carrier: '', tracking: '', shelf: '', actualSize: 'small' });
     await expect(startRun(runner, [held.id], '')).rejects.toThrow('find the order first');
+    await expect(deliver(runner, [held.id], 'person', null)).rejects.toThrow('Find its order first');
     const [p] = await packagesOf('9012');
     await updateDetails(runner, p.id, { recipient: 'Pat Example', phone: '', email: '', building: '', room: '', carrier: '', tracking: '', shelf: '' });
     await expect(startRun(runner, [p.id], '')).rejects.toThrow('the dorm is missing');
@@ -225,6 +227,25 @@ describe('putting things right', () => {
     await expect(correctPackage(manager, p.id, { status: 'returned', deliveredOn: '', dueOn: '', actualSize: '', closedReason: '' })).rejects.toThrow('Say why');
     await correctPackage(manager, p.id, { status: 'expected', deliveredOn: '', dueOn: '', actualSize: '', closedReason: '' });
     expect(await now(p.id)).toMatchObject({ status: 'expected', deliveredAt: null, receivedAt: null, recordedLater: false });
+  });
+  test('only the size was wrong: the package stays on its route, and the difference is owed', async () => {
+    await read({ number: '9021', packs: [{ size: 'Medium' }] });
+    const [p] = await packagesOf('9021');
+    await checkIn(runner, p.id, { actualSize: 'medium', shelf: '', tracking: '' });
+    const run = await startRun(runner, [p.id], '');
+    const fix = { deliveredOn: '', dueOn: '', closedReason: '' };
+    await correctPackage(manager, p.id, { ...fix, status: 'out', actualSize: 'large' });
+    expect(await now(p.id)).toMatchObject({ status: 'out', runId: run.id, actualSize: 'large', extraCents: 400, extraStatus: 'owed' });
+    await correctPackage(manager, p.id, { ...fix, status: 'out', actualSize: 'medium' });
+    expect(await now(p.id)).toMatchObject({ extraCents: 0, extraStatus: null });
+    await finishRun(runner, run.id);
+    await expect(correctPackage(manager, p.id, { ...fix, status: 'out', actualSize: '' })).rejects.toThrow('from the Route page');
+  });
+  test('refunded while it is here: asked about first, not handed out', async () => {
+    await read({ number: '9021', packs: [{ size: 'Medium', gone: true }], financial: 'REFUNDED', refunded: 10 });
+    const [p] = await packagesOf('9021');
+    expect(await now(p.id)).toMatchObject({ refundedButHere: true });
+    await expect(deliver(runner, [p.id], 'person', null)).rejects.toThrow('refunded');
   });
   test('moving to another day, notes, counts', async () => {
     const [p] = await packagesOf('9011');

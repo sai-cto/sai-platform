@@ -29,6 +29,12 @@ export const statusLabel = (status: PackageStatus): string => STEPS.find((s) => 
 
 export const CARRIERS = ['UPS', 'FedEx', 'USPS', 'Amazon', 'DHL', 'OnTrac', 'Other'];
 
+/** The customer's own words for the carrier ("Fedex Ground", "amazon logistics") as one of ours; null when none fits. */
+export function readCarrier(text: string | null): string | null {
+  const typed = (text ?? '').toLowerCase().replace(/[^a-z]/g, '');
+  return CARRIERS.find((c) => c !== 'Other' && typed.includes(c.toLowerCase())) ?? (/postal|postoffice/.test(typed) ? 'USPS' : null);
+}
+
 // ---- tracking numbers ------------------------------------------------------------------------------
 
 /** Scanners and people add spaces, dashes and (USPS) a "420 + ZIP" in front. None of that is the number. */
@@ -37,6 +43,10 @@ export function trackingKey(text: string | null | undefined): string | null {
   const usps = /^420\d{5}(?:\d{4})?(9\d{19,21})$/.exec(plain);
   return (usps ? usps[1] : plain) || null;
 }
+
+/** A whole tracking number, and not "Jameson 7102" or somebody's order number: mostly digits, with no word in it. */
+export const isTrackingNumber = (key: string | null): key is string =>
+  key !== null && key.length >= 8 && key.replace(/\D/g, '').length * 2 >= key.length && (key.startsWith('1Z') || !/[A-Z]{4,}/.test(key));
 
 const SHORTEST_ENDING = 10;
 
@@ -92,7 +102,7 @@ export function packagesIn(order: OrderFacts): OrderedPackage[] {
         service: /full\s+service/i.test(line.title) ? 'full_service' : 'same_day',
         paidSize: sizeIn(line.variant) ?? sizeIn(answer(line, /size/i)) ?? sizeIn(line.title),
         priceCents: line.quantity ? Math.round(line.netCents / line.quantity) : 0,
-        carrier: given && !/^other$/i.test(given) ? given : (carrierOf(usable) ?? given),
+        carrier: readCarrier(given) ?? carrierOf(usable) ?? (given ? 'Other' : null),
         tracking,
         trackingKey: usable,
         building: readDorm(placeText) ?? placeText,

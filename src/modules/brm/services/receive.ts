@@ -9,7 +9,7 @@ import { check, requireId, textField } from '../../_shared/kit/services';
 import type { Package, Read } from '../board';
 import { packageEntity } from '../entities';
 import { P } from '../permissions';
-import { SIZES, carrierOf, dueDay, extraOwed, sameTracking, trackingKey, type PackageSize } from '../rules';
+import { SIZES, carrierOf, dueDay, extraOwed, isTrackingNumber, sameTracking, trackingKey, type PackageSize } from '../rules';
 import { brmPackages } from '../schema';
 import { cutoffsOf, loadSettings, pricesOf, type BrmSettings } from '../settings';
 import { activePackages, detailsSchema, getPackage, lockPackages, readIn } from './packages';
@@ -21,8 +21,6 @@ export type Lookup =
   | { kind: 'known'; key: string; package: Read }
   | { kind: 'unknown'; key: string | null; carrier: string | null };
 
-const isNumber = (key: string | null): key is string => Boolean(key) && key!.length >= 6 && /\d{4,}/.test(key!);
-
 /** Whose is it? By tracking number: what is expected first, then everything already handled. Otherwise by the name, order or room on the label. */
 export async function lookUp(s: Scope, raw: string): Promise<Lookup> {
   const typed = raw.trim().slice(0, 200);
@@ -31,15 +29,17 @@ export async function lookUp(s: Scope, raw: string): Promise<Lookup> {
   const waiting = (await activePackages(s)).filter((p) => p.status === 'expected' && !p.closed);
   const byNumber = waiting.filter((p) => sameTracking(p.trackingKey, key));
   if (byNumber.length) return { kind: 'expected', key, packages: byNumber };
-  if (isNumber(key)) {
+  if (isTrackingNumber(key)) {
     const ending = key.length >= 10 ? sql`(right(${t.trackingKey}, ${key.length}::int) = ${key} or (length(${t.trackingKey}) >= 10 and right(${key}, length(${t.trackingKey})) = ${t.trackingKey}))` : undefined;
     const [known] = await s.db.select().from(t).where(and(s.where(t), or(eq(t.trackingKey, key), ending))).orderBy(desc(t.receivedAt)).limit(1);
     if (known) return { kind: 'known', key, package: readIn(s, [known])[0] };
   }
-  const words = typed.toLowerCase().replace(/^#/, '');
-  const byWords = waiting.filter((p) => p.orderNumber === words || `${p.recipient ?? ''} ${p.building ?? ''} ${p.room ?? ''}`.toLowerCase().includes(words) || (p.trackingKey && key && key.length >= 4 && p.trackingKey.endsWith(key)));
-  if (byWords.length) return { kind: 'expected', key: isNumber(key) ? key : null, packages: byWords.slice(0, 12) };
-  return { kind: 'unknown', key: isNumber(key) ? key : null, carrier: carrierOf(key) };
+  const typedWords = typed.toLowerCase().replace(/^#/, '').split(/\s+/);
+  const about = (p: Read) => `${p.recipient ?? ''} ${p.building ?? ''} ${p.room ?? ''}`.toLowerCase();
+  const byWords = waiting.filter((p) => !p.stale).filter((p) => p.orderNumber === typedWords.join('') || typedWords.every((word) => about(p).includes(word)) || (p.trackingKey && key && key.length >= 4 && p.trackingKey.endsWith(key)));
+  // Found by words or by its last digits: what was typed is not its number, so it must not replace it.
+  if (byWords.length) return { kind: 'expected', key: null, packages: byWords.slice(0, 12) };
+  return { kind: 'unknown', key: isTrackingNumber(key) ? key : null, carrier: carrierOf(key) };
 }
 
 const arrivalSchema = z.object({ actualSize: z.enum(SIZES.map((x) => x.key) as [PackageSize, ...PackageSize[]], 'Choose the size.'), shelf: textField('The shelf', 40), tracking: textField('The tracking number', 80) });

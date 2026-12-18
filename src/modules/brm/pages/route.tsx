@@ -64,6 +64,7 @@ export async function RoutePage({ ctx, basePath }: PortalPageProps) {
     { key: 'start', label: 'Take them out', submitLabel: 'Start the route', action: startRunAction.bind(null, ...bind), fields: <Field label="Who is delivering?" htmlFor="runner"><Select id="runner" name="runner" defaultValue={ctx.actor.name}>{team.map((name) => <option key={name}>{name}</option>)}</Select></Field> },
     { key: 'move', label: 'Another day', submitLabel: 'Move them', action: moveDueAction.bind(null, ...bind), fields: <Field label="Deliver on" htmlFor="move-day"><input id="move-day" type="date" name="dueOn" min={today} className={inputClass} /></Field> },
   ];
+  const nothing = here.length ? undefined : <EmptyState title="Nothing to take out" action={canWork ? <Link href={`${basePath}/receive`} className={buttonClass({ variant: 'primary' })}>Receive packages</Link> : null}>Packages show up here once they are checked in.</EmptyState>;
   const lists = (
     <div className="space-y-6">
       {now.length ? <Section title="For today" count={now.length}><Ready packages={now} base={basePath} today={today} tick={canWork} /></Section> : null}
@@ -74,7 +75,7 @@ export async function RoutePage({ ctx, basePath }: PortalPageProps) {
     <div className="space-y-5">
       <PageHeader title="Route" description="Today’s packages are ticked for you, in walking order." />
       {runs.map((open) => <RunCard key={open.run.id} open={open} base={basePath} />)}
-      {here.length === 0 ? <EmptyState title="Nothing to take out" action={canWork ? <Link href={`${basePath}/receive`} className={buttonClass({ variant: 'primary' })}>Receive packages</Link> : null}>Packages show up here once they are checked in.</EmptyState> : canWork ? <SelectionForm one="package" many="packages" actions={actions}>{lists}</SelectionForm> : lists}
+      {canWork ? <SelectionForm one="package" many="packages" actions={actions} empty={nothing}>{lists}</SelectionForm> : (nothing ?? lists)}
       {past.length ? (
         <Card title="Finished routes" flush>
           <ul className="divide-y divide-zinc-100">{past.map(({ run, delivered }) => <li key={run.id}><Link href={`${basePath}/route/${run.id}`} className="flex flex-wrap justify-between gap-2 p-3 text-sm hover:bg-zinc-50"><span className="font-medium text-zinc-900">{formatDay(run.day)}, {run.runner}</span><span className="text-zinc-600">{delivered} delivered · {formatTime(run.startedAt)} to {formatTime(run.finishedAt)}</span></Link></li>)}</ul>

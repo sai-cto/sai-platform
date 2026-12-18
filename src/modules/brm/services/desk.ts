@@ -1,7 +1,8 @@
 /** The receiving desk: look a label up, and when nobody knows the number, ask Shopify once before giving up. */
 import { withScope } from '@/core/db/scope';
+import { ValidationError } from '@/core/errors';
 import type { BusinessContext } from '@/core/tenancy/context';
-import { isConnected, syncInScope } from '../../_shared/shop/sync';
+import { isConnected, syncNow } from '../../_shared/shop/sync';
 import { localDay } from '../../_shared/shop/days';
 import { doorKey, placeOf, type Read } from '../board';
 import { P } from '../permissions';
@@ -18,16 +19,27 @@ export type DeskResult =
   | { kind: 'known'; typed: string; id: string; who: string; status: string; canHold: boolean }
   | { kind: 'unknown'; typed: string; number: string | null; carrier: string | null; waiting: DeskPackage[] };
 
+const ASK_AGAIN_AFTER_MS = 20_000;
+const PAGES_AT_THE_DESK = 2;
+let lastAsked = 0;
+
 /**
  * An order placed a minute ago may not be here yet. This runs the same read-only check the
  * scheduler does every 15 minutes, with the scheduler's rights, so a runner without access to
- * imports can still match a package.
+ * imports can still match a package. One answer covers every box scanned in the next few seconds.
  */
 async function askShopify(ctx: BusinessContext): Promise<boolean> {
-  if (ctx.environment !== 'live' || !isConnected(shop)) return false;
-  const asScheduler = { ...ctx, permissions: new Set([...ctx.permissions, P.importsWrite, P.packagesWrite, 'customers.read', 'customers.write']) };
-  await withScope(asScheduler, P.importsWrite, (s) => syncInScope(s, shop));
-  return true;
+  if (ctx.environment !== 'live' || !isConnected(shop) || Date.now() - lastAsked < ASK_AGAIN_AFTER_MS) return false;
+  lastAsked = Date.now();
+  const asScheduler = { ...ctx, permissions: new Set([...ctx.permissions, shop.permission]) };
+  try {
+    await syncNow(asScheduler, shop, fetch, PAGES_AT_THE_DESK);
+    return true;
+  } catch (error) {
+    // Shopify not answering must not stop the desk: the box can still be held. The scheduled read reports it.
+    if (error instanceof ValidationError) return false;
+    throw error;
+  }
 }
 
 export async function scanLabel(ctx: BusinessContext, raw: string, now: Date = new Date()): Promise<DeskResult> {
@@ -51,7 +63,7 @@ export async function scanLabel(ctx: BusinessContext, raw: string, now: Date = n
     due: dueDay(p.orderedAt ?? now, now, cutoffs, zone) === today ? 'today' : 'tomorrow',
     together: here.filter((k) => k === doorKey(p)).length,
   });
-  return present(found, raw.trim(), active.filter((p) => p.status === 'expected' && !p.closed).map(show), show);
+  return present(found, raw.trim(), active.filter((p) => p.status === 'expected' && !p.closed && !p.stale).map(show), show);
 }
 
 function present(found: Lookup, typed: string, waiting: DeskPackage[], show: (p: Read) => DeskPackage): DeskResult {

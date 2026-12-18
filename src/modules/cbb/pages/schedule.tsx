@@ -20,7 +20,7 @@ import { loadList, type Bed, type Visit } from '../board';
 import { P } from '../permissions';
 import { CONDITIONS, conditionLabel, sizeLabel, visitNoun } from '../rules';
 import { byDoor, loadBeds, todayIn } from '../services/beds';
-import { VISIT_PHOTO, finishedOn, getVisit } from '../services/visits';
+import { VISIT_PHOTO, getVisit, stopsBetween } from '../services/visits';
 import { bedLine, bedName, orderAddress, placeOf, windowOf } from './parts';
 
 type Stop = { visit: Visit; bed: Bed };
@@ -32,13 +32,14 @@ async function load({ ctx, searchParams }: PortalPageProps) {
     const day = isDay(searchParams.day) ? searchParams.day : today;
     const beds = await loadBeds(s, today);
     const byId = new Map(beds.map((b) => [b.rental.id, b]));
-    const visits = await finishedOn(s, day);
-    const stops = visits.filter((v) => v.status !== 'canceled').flatMap((visit): Stop[] => (byId.has(visit.rentalId) ? [{ visit, bed: byId.get(visit.rentalId)! }] : []));
-    return { today, day, beds, stops };
+    const first = weekStart(day);
+    const week = await stopsBetween(s, first, addDays(first, 6));
+    const stops = week.filter((v) => v.day === day).flatMap((visit): Stop[] => (byId.has(visit.rentalId) ? [{ visit, bed: byId.get(visit.rentalId)! }] : []));
+    return { today, day, beds, stops, week: week.filter((v) => byId.has(v.rentalId)) };
   });
 }
 
-function Week({ day, today, beds, path }: { day: string; today: string; beds: Bed[]; path: string }) {
+function Week({ day, today, week, path }: { day: string; today: string; week: Visit[]; path: string }) {
   const first = weekStart(day);
   const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
   const step = (by: number, label: string) => <Link href={hrefWith(path, { day: addDays(day, by) })} className={buttonClass({ variant: 'ghost', size: 'sm' })}>{label}</Link>;
@@ -50,7 +51,7 @@ function Week({ day, today, beds, path }: { day: string; today: string; beds: Be
       </div>
       <nav aria-label="Days" className="grid grid-cols-7 gap-1">
         {days.map((d) => {
-          const n = beds.filter((b) => b.visit?.day === d).length;
+          const n = week.filter((v) => v.day === d).length;
           return (
             <Link key={d} href={hrefWith(path, { day: d })} aria-current={d === day ? 'date' : undefined} className={cn('flex min-h-16 flex-col items-center justify-center rounded-md border px-1 py-1.5 text-center', d === day ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-800 hover:border-zinc-400')}>
               <span className="text-xs">{formatWeekday(d).slice(0, 3)}{d === today ? ' ·' : ''}</span>
@@ -82,7 +83,7 @@ function StopRow({ stop, base }: { stop: Stop; base: string }) {
 
 export async function SchedulePage(props: PortalPageProps) {
   const { ctx, basePath, searchParams } = props;
-  const { today, day, beds, stops } = await load(props);
+  const { today, day, beds, stops, week } = await load(props);
   const path = `${basePath}/schedule`;
   const crews = [...new Set(stops.flatMap((x) => (x.visit.crew ? [x.visit.crew] : [])))].sort();
   const who = crews.includes(searchParams.crew ?? '') ? searchParams.crew! : '';
@@ -96,7 +97,7 @@ export async function SchedulePage(props: PortalPageProps) {
   return (
     <div className="space-y-4">
       <PageHeader title="Schedule" actions={toPlan && can(ctx, P.rentalsWrite) ? <Link href={`${basePath}/rentals?show=to-schedule`} className={buttonClass({ variant: 'primary' })}>Plan {plural(toPlan, 'bed')}</Link> : null} />
-      <Week day={day} today={today} beds={beds} path={path} />
+      <Week day={day} today={today} week={week} path={path} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold text-zinc-900">{formatWeekday(day)} <span className="font-normal text-zinc-600">({dayDistance(day, today)})</span></h2>
         {crews.length > 1 ? <Chips label="Crew" current={who} items={[{ key: '', label: 'Everyone', href: hrefWith(path, { day }) }, ...crews.map((c) => ({ key: c, label: c, href: hrefWith(path, { day, crew: c }) }))]} /> : null}

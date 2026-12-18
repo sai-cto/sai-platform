@@ -54,7 +54,7 @@ export async function seedDemoData(s: Scope): Promise<void> {
   const name = (i: number) => `${people[i].firstName} ${people[i].lastName}`;
   const terms = await seedRecords(s, termEntity, [
     { key: termKeyOf(termLabel(year)), label: termLabel(year), deliverFrom: `${year}-08-10`, deliverBy: addDays(today, 30), pickupFrom: addDays(today, 120), pickupBy: addDays(today, 130) },
-    { key: termKeyOf(termLabel(year - 1)), label: termLabel(year - 1), deliverFrom: `${year - 1}-08-10`, deliverBy: `${year - 1}-09-15`, pickupFrom: addDays(today, -30), pickupBy: addDays(today, -5) },
+    { key: termKeyOf(termLabel(year - 1)), label: termLabel(year - 1), deliverFrom: addDays(today, -300), deliverBy: addDays(today, -240), pickupFrom: addDays(today, -30), pickupBy: addDays(today, -5) },
   ]);
 
   const orders = await seedRecords(

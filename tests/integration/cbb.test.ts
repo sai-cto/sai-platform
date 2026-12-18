@@ -8,14 +8,14 @@ import { withScope } from '@/core/db/scope';
 import { listAccessibleBusinesses, type BusinessContext } from '@/core/tenancy/context';
 import { addDays } from '@/modules/_shared/shop/days';
 import { checkTotals, importFile, syncInScope, syncNow } from '@/modules/_shared/shop/sync';
-import { listCustomers } from '@/modules/_shared/shop/read';
+import { listCustomers, unpaidOrders } from '@/modules/_shared/shop/read';
 import { cbbModule } from '@/modules/cbb/manifest';
 import { P } from '@/modules/cbb/permissions';
 import { cbbOrders, cbbRentals, cbbTerms, cbbVisits } from '@/modules/cbb/schema';
 import { getBed, loadBeds, todayIn } from '@/modules/cbb/services/beds';
 import { addCharge, listCharges, settleCharge } from '@/modules/cbb/services/charges';
 import { staffExports } from '@/modules/cbb/services/exports';
-import { addNote, correctRental, notesFor, setTermDates, updatePlace } from '@/modules/cbb/services/rentals';
+import { addNote, correctRental, listTerms, notesFor, setTermDates, updatePlace } from '@/modules/cbb/services/rentals';
 import { searchCbb } from '@/modules/cbb/services/search';
 import { shop } from '@/modules/cbb/services/shopify';
 import { addItem, loadStock, setBedCount, settleCondition } from '@/modules/cbb/services/stock';
@@ -119,6 +119,32 @@ describe('a bed from order to storage', () => {
   });
 });
 
+describe('part of an order given back', () => {
+  test('the bed that came back is the refunded one, and the other student keeps theirs', async () => {
+    await importOrders({ name: '8020', quantity: 2, total: '790.00' });
+    const [one, two] = (await bedsOf('8020')).map((b) => b.rental.id);
+    await recordEarlier(manager, [one, two], 'delivered', '');
+    await recordEarlier(manager, [one], 'returned', '');
+    const order = (await withScope(manager, P.moneyRead, (s) => s.db.select().from(cbbOrders).where(and(s.where(cbbOrders), eq(cbbOrders.orderNumber, '8020')))))[0];
+    const refunded = { ...order, financialStatus: 'partially_refunded', refundedCents: 39500, lines: order.lines.map((l) => ({ ...l, currentQuantity: 1 })) };
+    await withScope(manager, P.importsWrite, (s) => shop.applyOrder(s, refunded));
+    expect(await bedNow(two)).toMatchObject({ group: 'with_student', refundedButOut: false });
+    expect(await bedNow(one)).toMatchObject({ group: 'returned', rental: { canceledInShopify: true } });
+  });
+  test('an order nobody paid yet is no work, until it is paid', async () => {
+    await importOrders({ name: '8021', status: 'pending' });
+    expect(await bedsOf('8021')).toEqual([]);
+    expect((await withScope(manager, P.moneyRead, (s) => unpaidOrders(s, cbbOrders))).map((o) => o.orderNumber)).toContain('8021');
+    await importOrders({ name: '8021' });
+    expect(await bedsOf('8021')).toHaveLength(1);
+  });
+  test('somebody who may only import can bring in a new term and new customers', async () => {
+    const importer = { ...crew, permissions: new Set([P.importsWrite]) };
+    expect(await importFile(importer, shop, 'orders_file', csv({ name: '8022', item: bed(undefined, `Spring Term '27`) }))).toMatchObject({ created: 1 });
+    await expect(setTermDates(importer, crew.business.id, { deliverFrom: '', deliverBy: '', pickupFrom: '', pickupBy: '' })).rejects.toThrow();
+  });
+});
+
 describe('many beds at once', () => {
   test('catching up on old deliveries and pickups', async () => {
     const ids = (await bedsOf('8001')).slice(0, 3).map((b) => b.rental.id);
@@ -150,6 +176,8 @@ describe('terms, charges, notes and other stock', () => {
     const [term] = await withScope(manager, P.rentalsRead, (s) => s.db.select().from(cbbTerms).where(and(s.where(cbbTerms), eq(cbbTerms.label, YEAR))));
     const b = (await bedsOf('8001'))[1];
     expect(b.group).toBe('with_student');
+    const counted = (await withScope(manager, P.rentalsRead, listTerms)).find((t) => t.term.id === term.id)!;
+    expect(counted.beds).toBe((await withScope(manager, P.rentalsRead, (s) => loadBeds(s))).filter((x) => x.term?.id === term.id && !x.rental.canceledInShopify).length);
     await setTermDates(manager, term.id, { deliverFrom: '', deliverBy: '', pickupFrom: addDays(today, 60), pickupBy: addDays(today, 70) });
     expect((await bedNow(b.rental.id)).toSchedule).toBe(false);
     await setTermDates(manager, term.id, { deliverFrom: '', deliverBy: '', pickupFrom: addDays(today, 5), pickupBy: addDays(today, 15) });

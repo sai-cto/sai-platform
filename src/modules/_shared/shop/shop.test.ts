@@ -28,6 +28,7 @@ describe('money', () => {
       expect(unitsKept(line, { ...order({ financialStatus: 'refunded', refundedCents: 39500 }), lines: [line] })).toBe(0);
       expect(unitsKept({ ...line, currentQuantity: 1 }, { ...order({ canceledAt: new Date() }), lines: [line] })).toBe(0);
     });
+    test('nothing to do for an order nobody paid yet', () => expect(unitsKept({ ...line, currentQuantity: 1 }, { ...order({ financialStatus: 'pending' }), lines: [line] })).toBe(0));
     test('two of six returned: four left', () => {
       const six = { quantity: 6, currentQuantity: 4, netCents: 237000 };
       expect(unitsKept(six, { ...order({ financialStatus: 'partially_refunded', refundedCents: 79000 }), lines: [six] })).toBe(4);
@@ -67,6 +68,9 @@ test('pairing never swaps two units’ work, whatever order Shopify lists them i
   const { pairs, left } = pairUnits([{ size: 'mid' }, { size: 'full' }, { size: 'full' }], saved, [(a, b) => a.size === b.size]);
   expect(pairs.map((p) => p.existing?.ordinal ?? null)).toEqual([2, 1, null]);
   expect(left).toEqual([]);
+  // One of two goes: the one already given back, whichever was first.
+  const stage = [{ ordinal: 1, size: 'full', back: true }, { ordinal: 2, size: 'full', back: false }];
+  expect(pairUnits([{ size: 'full' }], stage, [(a, b) => a.size === b.size], (b) => (b.back ? 0 : 1)).left).toEqual([stage[0]]);
   expect(pairUnits([{ size: 'mid' }], saved, [(a, b) => a.size === b.size]).left).toEqual([saved[0]]);
 });
 

@@ -60,7 +60,7 @@ function Totals({ check, here }: { check: ShopCheck | null; here: ShopTotals }) 
   const show = (value: number, money?: boolean) => (money ? formatMoney(value) : formatNumber(value));
   return (
     <Table>
-      <thead><tr><Th>All time</Th><Th className="text-right">In the console</Th><Th className="text-right">In Shopify</Th><Th>Same?</Th></tr></thead>
+      <thead><tr><Th>All time</Th><Th className="text-right"><span className="max-sm:hidden">In the console</span><span className="sm:hidden">Here</span></Th><Th className="text-right"><span className="max-sm:hidden">In Shopify</span><span className="sm:hidden">Shopify</span></Th><Th>Same?</Th></tr></thead>
       <tbody>
         {rows.map((row) => (
           <tr key={row.label} data-testid="totals-row">

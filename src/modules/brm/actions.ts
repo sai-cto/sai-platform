@@ -49,7 +49,7 @@ export async function scanAction(slug: string, mode: string, label: string): Pro
 export async function checkInAction(slug: string, mode: string, id: string, _prev: Form, form: FormData): Promise<ActionResult> {
   return run(slug, mode, async (ctx) => {
     const p = await checkIn(ctx, id, fields(form, 'actualSize', 'shelf', 'tracking'));
-    return `${p.recipient ?? 'Package'} checked in for ${placeOf(p)}.${p.extraCents ? ` Bigger than paid for: ${formatMoney(p.extraCents)} owed.` : ''}`;
+    return `${p.recipient ?? 'Package'} checked in for ${placeOf(p)}${p.shelf ? `, shelf ${p.shelf}` : ''}.${p.extraCents ? ` Bigger than paid for: ${formatMoney(p.extraCents)} owed.` : ''}`;
   });
 }
 
@@ -71,8 +71,9 @@ export async function matchHeldAction(slug: string, mode: string, heldId: string
 
 export async function startRunAction(slug: string, mode: string, _prev: Form, form: FormData): Promise<ActionResult> {
   return run(slug, mode, async (ctx) => {
-    await startRun(ctx, ticked(form), text(form, 'runner'));
-    return 'On the way.';
+    const started = await startRun(ctx, ticked(form), text(form, 'runner'));
+    // Straight to the list of doors: the next thing anyone does is walk to the first one.
+    redirect(`/console/${ctx.business.slug}/${ctx.environment}/app/route/${started.id}`);
   });
 }
 

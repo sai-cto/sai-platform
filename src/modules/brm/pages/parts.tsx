@@ -47,14 +47,14 @@ export function PackageRow({ p, base, today, timeZone, tick }: { p: Read; base: 
   return (
     <li data-testid="package-row" className="flex items-start gap-1 p-2 sm:items-center">
       {tick}
-      <Link href={`${base}/packages/${p.id}`} className="group grid min-w-0 flex-1 gap-x-4 gap-y-0.5 rounded-md px-2 py-1.5 hover:bg-zinc-50 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_auto] sm:items-center">
+      <Link href={`${base}/packages/${p.id}`} className="group grid min-w-0 flex-1 gap-x-4 gap-y-0.5 rounded-md px-2 py-1.5 hover:bg-zinc-50 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] sm:items-center">
         <span className="min-w-0">
           <span className="block truncate font-semibold text-zinc-900 group-hover:underline">{nameOfPackage(p)}</span>
           <span className="block text-xs text-zinc-600">{p.orderNumber ? `#${p.orderNumber} · ` : ''}{whenLine(p, timeZone)}</span>
         </span>
         <span className="min-w-0 text-sm text-zinc-700">
           <span className="block break-words">{p.held ? (p.tracking ?? 'No number') : placeOf(p)}</span>
-          <span className="block truncate text-xs text-zinc-600">{[sizeOf(p), p.carrier, p.shelf && `shelf ${p.shelf}`, p.held ? null : p.tracking].filter(Boolean).join(' · ')}</span>
+          <span className="block truncate text-xs text-zinc-600">{[sizeOf(p), p.carrier, p.shelf && `shelf ${p.shelf}`, p.held || !p.trackingKey ? null : p.tracking].filter(Boolean).join(' · ')}</span>
         </span>
         <span className="flex flex-wrap gap-1 pt-1 sm:justify-end sm:pt-0"><PackageBadges p={p} today={today} /></span>
       </Link>

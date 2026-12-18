@@ -17,6 +17,8 @@ import { lockPackages, packagesByIds, readIn, todayIn } from './packages';
 
 const t = brmPackages;
 export const PACKAGE_PHOTO = 'brm.package';
+/** The photo is kept with every package it shows, so one door's worth stays small. */
+const MAX_AT_ONE_DOOR = 25;
 export type Run = typeof brmRuns.$inferSelect;
 export type OpenRun = { run: Run; packages: Package[]; delivered: number };
 
@@ -47,7 +49,7 @@ export async function startRun(ctx: BusinessContext, rawIds: string[], rawRunner
     if (gone.length) throw new ValidationError(`${plural(gone.length, 'package is', 'packages are')} not in the mailroom any more. Refresh the page.`);
     const blocked = rows.filter((p) => p.held || p.canceledInShopify || !p.building);
     if (blocked.length) throw new ValidationError(`${blocked.map((p) => p.recipient ?? p.tracking ?? 'One package').join(', ')} cannot go out yet: ${blocked[0].held ? 'find the order first' : blocked[0].canceledInShopify ? 'the order was refunded' : 'the dorm is missing'}.`);
-    const [current] = await s.db.select().from(brmRuns).where(and(s.where(brmRuns), eq(brmRuns.runner, runner), isNull(brmRuns.finishedAt))).limit(1);
+    const [current] = await s.db.select().from(brmRuns).where(and(s.where(brmRuns), eq(brmRuns.runner, runner), eq(brmRuns.day, todayIn(s)), isNull(brmRuns.finishedAt))).limit(1);
     const run = current ?? (await createRecord(s, runEntity, { day: todayIn(s), runner, startedAt: new Date() }));
     for (const p of rows) await updateRecord(s, packageEntity, p.id, { status: 'out', runId: run.id });
     return run;
@@ -56,12 +58,14 @@ export async function startRun(ctx: BusinessContext, rawIds: string[], rawRunner
 
 /** Records every chosen package as handed over: at the door of a route, or at the desk. */
 export async function deliver(ctx: BusinessContext, rawIds: string[], how: string, photo: Photo | null): Promise<void> {
-  const ids = requireIds(rawIds, 'package');
+  const ids = requireIds(rawIds, 'package', MAX_AT_ONE_DOOR);
   const handover = check(z.enum(['person', 'door'], 'Say how it was handed over.'), how);
   await withScope(ctx, P.packagesWrite, async (s) => {
     await lockPackages(s);
     const rows = await packagesByIds(s, ids);
     if (rows.some((p) => p.status !== 'out' && p.status !== 'here')) throw new ValidationError('This was already recorded. Refresh the page.');
+    if (rows.some((p) => !p.orderId)) throw new ValidationError('Nobody has ordered this delivery yet. Find its order first, then hand it over.');
+    if (rows.some((p) => p.canceledInShopify && p.status === 'here')) throw new ValidationError('The order was refunded. Ask the customer first, then use “Correct a mistake”.');
     if (handover === 'door' && !photo) throw new ValidationError('Take a photo when you leave a package at the door. It is the proof that it arrived.');
     for (const p of rows) {
       if (photo) await savePhoto(s, photo, PACKAGE_PHOTO, p.id);
@@ -99,7 +103,7 @@ export async function finishRun(ctx: BusinessContext, id: string): Promise<strin
 
 export const recentRuns = (s: Scope, limit = 10) =>
   s.db
-    .select({ run: brmRuns, delivered: sql<number>`(select count(*)::int from ${brmPackages} p where p.run_id = ${brmRuns.id} and p.status = 'delivered' and p.archived_at is null)` })
+    .select({ run: brmRuns, delivered: sql<number>`(select count(*)::int from ${brmPackages} p where p.run_id = ${brmRuns}.id and p.status = 'delivered' and p.archived_at is null)` })
     .from(brmRuns)
     .where(and(s.where(brmRuns), sql`${brmRuns.finishedAt} is not null`))
     .orderBy(desc(brmRuns.startedAt))

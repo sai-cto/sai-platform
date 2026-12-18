@@ -40,13 +40,14 @@ export async function PackagesPage({ ctx, basePath, searchParams }: PortalPagePr
     { key: 'never', label: 'They never came', action: neverCameAction.bind(null, ...bind) },
   ];
   const list = <PackageList>{rows.map((p) => <PackageRow key={p.id} p={p} base={basePath} today={today} timeZone={zone} tick={tick ? <SelectBox id={p.id} label={`${nameOfPackage(p)}, order ${p.orderNumber}`} /> : null} />)}</PackageList>;
+  const nothing = rows.length ? undefined : <EmptyState title="No packages here">{query ? 'Try the last digits of the tracking number, or part of the name.' : undefined}</EmptyState>;
   const chips = FILTERS.filter((f) => f.key === filter || ['active', 'here', 'expected', 'delivered', 'all'].includes(f.key) || counts[f.key] > 0);
   return (
     <div className="space-y-4">
       <PageHeader title="Packages" actions={<a href={hrefWith(`/console/${ctx.business.slug}/${ctx.environment}/app-export/packages`, { q: query, show: filter })} className={buttonClass({ variant: 'secondary' })}>Download as spreadsheet</a>} />
       <SearchBar action={path} keep={{ show: searchParams.show }} query={query} placeholder="Name, dorm and room, tracking number, order, phone" />
       {query ? <p className="text-sm text-zinc-600">{total} found for “{query}”, in every list. <Link href={path} className="font-medium text-sky-800 hover:underline">Clear the search</Link></p> : <Chips label="Show packages" current={filter} items={chips.map((f) => ({ key: f.key, label: f.label, count: counts[f.key], href: hrefWith(path, { show: f.key }) }))} />}
-      {rows.length === 0 ? <EmptyState title="No packages here">{query ? 'Try the last digits of the tracking number, or part of the name.' : undefined}</EmptyState> : tick ? <SelectionForm one="package" many="packages" actions={actions}>{list}</SelectionForm> : list}
+      {tick ? <SelectionForm one="package" many="packages" actions={actions} empty={nothing}>{list}</SelectionForm> : (nothing ?? list)}
       {total > PAGE_SIZE ? <Pagination page={page} pageSize={PAGE_SIZE} total={total} hrefFor={(n) => hrefWith(path, { q: query, show: searchParams.show, page: String(n) })} /> : null}
     </div>
   );
@@ -81,7 +82,7 @@ function CorrectForm({ p, bind, today, timeZone }: Seen & { timeZone: string }) 
   return (
     <FormDialog testId="correct-package" label="Correct a mistake" variant="ghost" title="Correct this package" description="For when something was recorded wrongly, or happened without the app." submitLabel="Save the correction" action={correctPackageAction.bind(null, ...bind, p.id)}>
       <SeenAt row={p} />
-      <Field label="Where is it?" htmlFor="c-status"><Select id="c-status" name="status" defaultValue={p.status === 'out' ? 'here' : p.status}>{p.orderId ? <option value="expected">{statusLabel('expected')}</option> : null}<option value="here">{statusLabel('here')}</option><option value="delivered">Delivered</option><option value="returned">Sent back to the sender</option><option value="canceled">Cancelled, or it never came</option></Select></Field>
+      <Field label="Where is it?" htmlFor="c-status"><Select id="c-status" name="status" defaultValue={p.status}>{p.status === 'out' ? <option value="out">{statusLabel('out')}</option> : null}{p.orderId ? <option value="expected">{statusLabel('expected')}</option> : null}<option value="here">{statusLabel('here')}</option><option value="delivered">Delivered</option><option value="returned">Sent back to the sender</option><option value="canceled">Cancelled, or it never came</option></Select></Field>
       <div className="grid gap-2 sm:grid-cols-2">
         <Field label="Deliver on (if here)" htmlFor="c-due"><input id="c-due" type="date" name="dueOn" defaultValue={p.dueOn ?? ''} className={inputClass} /></Field>
         <Field label="Delivered on (if it was)" htmlFor="c-delivered"><input id="c-delivered" type="date" name="deliveredOn" max={today} defaultValue={p.deliveredAt ? localDay(p.deliveredAt, timeZone) : ''} className={inputClass} /></Field>

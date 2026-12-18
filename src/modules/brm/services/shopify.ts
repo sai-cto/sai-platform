@@ -27,10 +27,13 @@ const detailsOn = (order: ShopOrder, p: OrderedPackage) => ({ recipient: order.b
 /** A file knows nothing about dorms and numbers, so it never empties what is already there. */
 const onlyKnown = <T extends Record<string, unknown>>(values: T): Partial<T> => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) as Partial<T>;
 
+/** Which packages an order keeps when some of it is refunded: handled ones before ones that never came. */
+const STILL_THEIRS: Record<Package['status'], number> = { delivered: 5, out: 4, here: 3, expected: 2, returned: 1, canceled: 0 };
+
 export async function applyOrder(s: Scope, order: ShopOrder): Promise<boolean> {
   await lockPackages(s);
   const saved = await s.db.select().from(brmPackages).where(and(s.where(brmPackages, 'include'), eq(brmPackages.orderId, order.id))).orderBy(asc(brmPackages.ordinal));
-  const { pairs, left } = pairUnits<OrderedPackage, Package>(packagesIn(order), saved, [(p, row) => Boolean(p.trackingKey) && p.trackingKey === row.trackingKey, (p, row) => p.lineKey === row.lineKey]);
+  const { pairs, left } = pairUnits<OrderedPackage, Package>(packagesIn(order), saved, [(p, row) => Boolean(p.trackingKey) && p.trackingKey === row.trackingKey, (p, row) => p.lineKey === row.lineKey], (row) => STILL_THEIRS[row.status]);
   let next = Math.max(0, ...saved.map((r) => r.ordinal)) + 1;
   let changed = false;
 
@@ -66,4 +69,4 @@ async function joinHeld(s: Scope, expected: Package): Promise<boolean> {
   return true;
 }
 
-export const shop: Shop = { slug: 'brm', envPrefix: 'BRM', defaultStore: '3f1gf6-9c', orders: orderEntity, syncs: syncEntity, permission: P.importsWrite, applyOrder };
+export const shop: Shop = { slug: 'brm', envPrefix: 'BRM', defaultStore: '3f1gf6-9c', orders: orderEntity, syncs: syncEntity, permission: P.importsWrite, writes: [P.packagesWrite, 'customers.read', 'customers.write'], applyOrder };

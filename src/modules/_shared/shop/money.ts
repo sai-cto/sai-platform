@@ -13,16 +13,19 @@ export const isPaid = (order: Pick<MoneyOrder, 'financialStatus'>): boolean => !
 /** Called off: cancelled, refunded in full or never charged. */
 export const isCalledOff = (order: Pick<MoneyOrder, 'financialStatus' | 'canceledAt'>): boolean => order.canceledAt !== null || ['refunded', 'voided', 'expired'].includes(order.financialStatus);
 
+/** Placed, but no money yet. It becomes work the moment Shopify says it is paid. */
+export const WAITING_STATUSES: readonly string[] = ['pending', 'authorized'];
+
 /** What the business kept of an order. */
 export const keptCents = (order: MoneyOrder): number => (isPaid(order) ? order.totalCents - order.refundedCents : 0);
 
 /**
  * Units of a line the customer still gets. Shopify counts a unit as gone once ANY refund is entered
  * against it, even a small price correction ("refund 1 item, $50 of $275"). So a unit only counts
- * as gone when at least half of its price went back.
+ * as gone when at least half of its price went back. Nothing is owed on an order nobody paid.
  */
 export function unitsKept(line: Pick<ShopLine, 'quantity' | 'currentQuantity' | 'netCents'>, order: Pick<MoneyOrder, 'financialStatus' | 'canceledAt' | 'refundedCents'> & { lines: Pick<ShopLine, 'quantity' | 'currentQuantity' | 'netCents'>[] }): number {
-  if (isCalledOff(order)) return 0;
+  if (isCalledOff(order) || !isPaid(order)) return 0;
   if (line.currentQuantity >= line.quantity) return line.quantity;
   const goneCents = order.lines.reduce((sum, l) => sum + (l.quantity ? (l.netCents / l.quantity) * (l.quantity - l.currentQuantity) : 0), 0);
   return order.refundedCents * 2 < goneCents ? line.quantity : line.currentQuantity;

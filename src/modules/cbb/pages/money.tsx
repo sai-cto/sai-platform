@@ -113,20 +113,19 @@ async function ChargesView({ ctx, basePath }: PortalPageProps) {
       <p className="text-sm text-zinc-600">{owed.length ? <><strong className="text-zinc-900">{formatMoney(owed.reduce((n, r) => n + r.charge.amountCents, 0))}</strong> owed by {plural(owed.length, 'student')}. Collect it in Shopify, then mark it paid here.</> : 'Nobody owes anything. Add a charge from a rental’s page.'}</p>
       <Card flush>
         {rows.length === 0 ? <EmptyState title="No charges yet" /> : (
-          <Table>
-            <thead><tr><Th>Student</Th><Th>For</Th><Th className="text-right">Amount</Th><Th>Added</Th><Th>Status</Th></tr></thead>
-            <tbody>
-              {rows.map(({ charge: c, studentName, orderNumber }) => (
-                <tr key={c.id}>
-                  <Td><PageLink href={`${basePath}/rentals/${c.rentalId}`}>{studentName ?? `#${orderNumber}`}</PageLink></Td>
-                  <Td>{CHARGE_LABELS[c.kind]}{c.note ? <span className="block text-xs text-zinc-600">{c.note}</span> : null}</Td>
-                  <Td className="text-right tabular-nums">{formatMoney(c.amountCents)}</Td>
-                  <Td className="whitespace-nowrap">{formatDay(c.addedOn)}</Td>
-                  <Td>{c.status === 'owed' && canWrite ? <span className="flex gap-2"><ConfirmButton action={settleChargeAction.bind(null, ...bind, c.id, 'paid')}>Mark paid</ConfirmButton><ConfirmButton variant="ghost" action={settleChargeAction.bind(null, ...bind, c.id, 'waived')}>Waive</ConfirmButton></span> : <Badge tone={c.status === 'owed' ? 'amber' : c.status === 'paid' ? 'green' : 'neutral'}>{words(c.status)}</Badge>}</Td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
+          <ul className="divide-y divide-zinc-100">
+            {rows.map(({ charge: c, studentName, orderNumber }) => (
+              <li key={c.id} data-testid="charge-row" className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
+                <span className="min-w-0 flex-1 basis-48 text-sm">
+                  <PageLink href={`${basePath}/rentals/${c.rentalId}`}>{studentName ?? `#${orderNumber}`}</PageLink>
+                  <span className="block text-zinc-700">{CHARGE_LABELS[c.kind]}{c.note ? `: ${c.note}` : ''}</span>
+                  <span className="block text-xs text-zinc-600">Added {formatDay(c.addedOn)}</span>
+                </span>
+                <span className="text-base font-semibold text-zinc-900 tabular-nums">{formatMoney(c.amountCents)}</span>
+                {c.status === 'owed' && canWrite ? <span className="flex gap-2"><ConfirmButton action={settleChargeAction.bind(null, ...bind, c.id, 'paid')}>Mark paid</ConfirmButton><ConfirmButton variant="ghost" action={settleChargeAction.bind(null, ...bind, c.id, 'waived')}>Waive</ConfirmButton></span> : <Badge tone={c.status === 'owed' ? 'amber' : c.status === 'paid' ? 'green' : 'neutral'}>{words(c.status)}</Badge>}
+              </li>
+            ))}
+          </ul>
         )}
       </Card>
     </>

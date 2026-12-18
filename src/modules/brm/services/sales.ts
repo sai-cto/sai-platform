@@ -33,12 +33,12 @@ export function salesBySize(orders: Awaited<ReturnType<typeof orderMoney>>): Siz
 
 const within = (day: string, period: Period | null): boolean => !period || (day >= period.from && day <= period.to);
 
-export type Delivered = { deliveredAt: Date | null; dueOn: string | null };
+export type Delivered = { deliveredAt: Date | null; dueOn: string | null; tries: number };
 
-/** Of the packages the app saw from shelf to door: how many went out by their promised day. */
+/** Of the packages the app saw from shelf to door: how many got there by their promised day. A failed try moves that day, so it counts as late. */
 export function onTime(rows: Delivered[], timeZone: string): { counted: number; kept: number } {
   const known = rows.filter((r) => r.deliveredAt && r.dueOn);
-  return { counted: known.length, kept: known.filter((r) => localDay(r.deliveredAt!, timeZone) <= r.dueOn!).length };
+  return { counted: known.length, kept: known.filter((r) => !r.tries && localDay(r.deliveredAt!, timeZone) <= r.dueOn!).length };
 }
 
 export const deliveredIn = <T extends { deliveredAt: Date | null }>(rows: T[], period: Period | null, timeZone: string): T[] => rows.filter((r) => r.deliveredAt && within(localDay(r.deliveredAt, timeZone), period));

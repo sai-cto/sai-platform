@@ -8,7 +8,7 @@ import type { StaffExport } from '@/core/modules/contract';
 import { isUuid } from '@/core/ids';
 import { PAGE_SIZE } from '../kit/services';
 import { localDay } from './days';
-import { UNPAID_STATUSES, keptCents } from './money';
+import { UNPAID_STATUSES, WAITING_STATUSES, keptCents } from './money';
 import type { ShopOrder, ShopOrdersTable } from './tables';
 import { containsPattern, words } from './text';
 
@@ -36,6 +36,10 @@ export async function listOrders(s: Scope, t: ShopOrdersTable, options: { query?
   const [{ n }] = await s.db.select({ n: sql<number>`count(*)::int` }).from(t).where(where);
   return { rows, total: n };
 }
+
+/** Orders Shopify has no money for yet. They are not work until they are paid, so somebody should see them. */
+export const unpaidOrders = (s: Scope, t: ShopOrdersTable): Promise<ShopOrder[]> =>
+  s.db.select().from(t).where(and(s.where(t), isNull(t.canceledAt), inArray(t.financialStatus, [...WAITING_STATUSES]))).orderBy(desc(t.placedAt)).limit(20);
 
 /** Just the money of every order, for adding up. */
 export const orderMoney = (s: Scope, t: ShopOrdersTable) =>
