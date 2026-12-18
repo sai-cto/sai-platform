@@ -254,7 +254,8 @@ export const brssOrders = tenantTable(
     /**
      * Saved by the website, waiting for the card to go through (seconds, normally). Until then it is
      * also marked as a test order, so no list, calendar or report shows an order nobody has paid
-     * for; site/checkout.ts clears both, or takes the order away when the card is refused.
+     * for; site/checkout.ts clears both, or takes the order away when the card is refused (one that was
+     * paid and refunded is kept for the books, cancelled, and stays hidden).
      */
     awaitingPayment: boolean('awaiting_payment').notNull().default(false),
     overdueMonthlyFeeCents: integer('overdue_monthly_fee_cents'),

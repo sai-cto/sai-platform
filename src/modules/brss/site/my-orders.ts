@@ -41,7 +41,7 @@ export async function loadOwnOrder(s: Scope, me: SiteCustomer, id: string | null
   const order = await ownOrder(s, me, id);
   if (!order) return null;
   const items = await s.db
-    .select({ article: brssArticles })
+    .select({ article: brssArticles, imported: brssOrderArticles.sfId })
     .from(brssOrderArticles)
     .innerJoin(brssArticles, eq(brssArticles.id, brssOrderArticles.articleId))
     .where(and(s.where(brssOrderArticles), eq(brssOrderArticles.orderId, order.id), isNull(brssArticles.archivedAt)))
@@ -51,6 +51,8 @@ export async function loadOwnOrder(s: Scope, me: SiteCustomer, id: string | null
   return {
     order,
     articles: items.map((row) => row.article),
+    /** Items added in the console: the pricing rules still own their first-term charge. */
+    newArticleIds: items.filter((row) => row.imported === null).map((row) => row.article.id),
     visits: visits.sort(bySlot),
     payments,
     lines: await activeLines(s, order.id),

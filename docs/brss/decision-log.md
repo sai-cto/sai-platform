@@ -120,3 +120,16 @@ used it). It is still in git history on `main` (commit `eacd4e2`).
 | 64 | "Order Request" and "Order Receipt" are one email here ("We received your BRSS order", with the lines and total). | Salesforce sent both at the same moment. |
 | 65 | Reminders are queued once per visit and day (a dedupe key) and checked again when sent; a cancelled visit's waiting emails are skipped. | A reminder must never be sent twice or for a visit that moved. |
 | 66 | Staff "URGENT" alert emails, calendar invites and texts are not sent yet. | Alerts are already on the Issues page and Home; invites need calendar access; texts need a Twilio account. Listed in docs/brss/emails.md. |
+
+## The customer website (copy of bigredboxes.com)
+
+| # | Decision | Reason |
+|---|---|---|
+| 67 | The console app serves the website, at its own host only; on every other host its pages do not exist, and nothing of the console exists on its host. | One backend and one deploy, with customers' and staff's sessions on different addresses. |
+| 68 | Pages are whole HTML documents written by the module, reusing the old site's HTML, styles, scripts and pictures. | "Looks and works exactly like bigredboxes.com." Rebuilding the pages in the console's own components would look different. |
+| 69 | It starts on Test mode data, with pretend cards until BRSS's Stripe test key exists. | No live charges; and the console's live data is a copy of Salesforce until the last import, so a live order there would be missed. |
+| 70 | Customers from Salesforce set a new password through "Forgot your password?", by email. | Salesforce does not export passwords. The address on their record proves it is them. |
+| 71 | Each checkout is written down before the card is charged, then finished or undone; a sweep settles those nobody heard back about. An order is hidden until it is paid. | The old site could save an order and fail the charge, or the other way round. |
+| 72 | Cards are typed in Stripe's fields inside the page (a SetupIntent), saved, then charged from the server. | The number never reaches us, and late fees can be charged to the card "you booked with", as today. |
+| 73 | Live card payments have their own key, webhook and switch; the code no longer refuses them outright. | The CTO can switch on without a code change, and test and live can still never be mixed. |
+| 74 | The storage calculator, the checkout estimate and the campus move form are included though the old site does not show them yet. | The CTO asked for them by name. |

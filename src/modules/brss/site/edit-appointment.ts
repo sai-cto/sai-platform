@@ -161,10 +161,10 @@ async function prepareChange(s: Scope, me: SiteCustomer, kind: Kind, d: Draft, v
   if (d.fromDay !== (visit.day ?? '') || d.fromWindow !== (visit.timeWindow ?? '')) throw new ValidationError(TEXT.alreadyChanged);
   const day = parseUsDay(d.visit.date);
   if (kind === 'reschedule') await checkDateRules(s, { order: data.order, id: visit.id, type: visit.type, status: 'unconfirmed', day, timeWindow: d.visit.time, building: visit.building, override: false });
-  const fee = feesOf(visit, data)[kind];
+  const { late, [kind]: fee } = feesOf(visit, data);
   if (feeWithTaxCents(fee, data.settings.taxPercent) !== totalCents) throw new ValidationError(TEXT.feeChanged);
   const was = slotText(visit.day, visit.timeWindow);
-  const payload: MovePayload = { appointmentId: visit.id, fromDay: visit.day, fromWindow: visit.timeWindow, feeCents: fee, totalCents, ...(kind === 'reschedule' ? { day: day!, timeWindow: d.visit.time, notes: blankToNull(d.visit.notes, 255) } : {}) };
+  const payload: MovePayload = { appointmentId: visit.id, fromDay: visit.day, fromWindow: visit.timeWindow, late, feeCents: fee, totalCents, ...(kind === 'reschedule' ? { day: day!, timeWindow: d.visit.time, notes: blankToNull(d.visit.notes, 255) } : {}) };
   if (fee === 0) return { charges: [], payload };
   const role = kind === 'cancel' ? 'late_cancel' : 'late_reschedule';
   const line = await addLine(s, orderId, {

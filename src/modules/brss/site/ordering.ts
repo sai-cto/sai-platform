@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { withScope } from '@/core/db/scope';
 import { ValidationError } from '@/core/errors';
+import { keyedLimiter } from '@/core/http/public-door';
 import { BUILDINGS } from '../constants';
 import { cardSetup, publishableKey } from '../payments';
 import { P } from '../permissions';
@@ -57,6 +58,9 @@ export const newKey = (): string => randomUUID();
 export const messagesPart = (messages: Message[]): Record<string, string> => ({ '.page-messages': pageMessages(messages).text.replace(/^<div class="page-messages">|<\/div>$/g, '') });
 export const errorAnswer = (texts: string[], more: { key?: string } = {}): Answer => ({ parts: messagesPart(texts.map((text) => ({ severity: 'error', text }))), ...more });
 
+/** New cards one customer may try: enough for typing mistakes, useless for trying out stolen cards. */
+const tooManyCards = keyedLimiter(12, 60 * 60_000);
+
 export type Placing = {
   me: SiteCustomer;
   form: FormData;
@@ -77,6 +81,7 @@ export async function payAndPlace(p: Placing): Promise<Answer> {
   let cardId = p.payment.card;
   if (p.payment.card === NEW_CARD) {
     if (p.action === 'complete') {
+      if (tooManyCards(p.me.customer.id)) return errorAnswer(['Too many cards were tried. Please wait an hour, or call us at (607) 524-3130.']);
       const typed = await startTypedCard(p.me.ctx, P.paymentsWrite, p.me.customer.id);
       return { card: { kind: typed.provider, clientSecret: typed.clientSecret, ref: typed.ref, billing: billingDetails(p.payment, p.me.customer.email), failed: p.failed } };
     }

@@ -119,7 +119,9 @@ export const PRICE_CHANGED = 'The price has changed since this page was opened. 
 export async function prepareExtension(s: Scope, me: SiteCustomer, orderId: string, { months, prearrival }: { months: number; prearrival: boolean }, shownCents: number) {
   const data = await lockFor(s, me, orderId, 'extend');
   // The added months would be priced again with the first term if that is still to be paid.
-  if (data.lines.some((l) => l.kind === 'storage' && l.status !== 'paid')) throw new ValidationError('The first storage term of this order has not been paid yet. Please call us at (607) 524-3130 to extend it.');
+  // Items that came with an imported order are never priced again (services/pricing.ts).
+  const uncharged = data.newArticleIds.some((id) => !data.lines.some((l) => l.kind === 'storage' && l.articleId === id));
+  if (uncharged || data.lines.some((l) => l.kind === 'storage' && l.status !== 'paid')) throw new ValidationError('The first storage term of this order has not been paid yet. Please call us at (607) 524-3130 to extend it.');
   const price = extensionPrice(data, months);
   if (price.lines.length === 0 || price.totalCents <= 0) throw new ValidationError('We can’t price this extension online. Please call us at (607) 524-3130.');
   if (price.totalCents !== shownCents) throw new ValidationError(PRICE_CHANGED);

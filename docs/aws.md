@@ -98,6 +98,8 @@ secret value in a file in this repository.
 | `AUTHORIZENET_SANDBOX_API_LOGIN_ID`, `AUTHORIZENET_SANDBOX_TRANSACTION_KEY`, `AUTHORIZENET_SANDBOX_SIGNATURE_KEY` | secrets `sai/console/authorizenet-sandbox-{api-login-id,transaction-key,signature-key}` (docs/hhmc-payments.md) |
 | `AUTHORIZENET_LIVE_*` and `AUTHORIZENET_LIVE_ENABLED` | secrets `sai/console/authorizenet-live-…`; passed only when `.env.aws` has `AUTHORIZENET_LIVE=true` (CTO approval) |
 | `BRSS_STRIPE_SECRET_KEY`, `BRSS_STRIPE_WEBHOOK_SECRET`; `BRSS_CARD_PROCESSOR` (`stripe`) | secrets `sai/console/brss-stripe-test-{secret-key,webhook-secret}` (Stripe TEST mode only; `BRSS_CARD_PROCESSOR` is set once the key exists: docs/brss/payments.md) |
+| `CUSTOMER_SITE_URL`, `CUSTOMER_SITE_ALSO`, `BRSS_SITE_ENVIRONMENT`, `BRSS_SITE_ANALYTICS`; `BRSS_PAYMENTS_LIVE`, `BRSS_STRIPE_(LIVE_)PUBLISHABLE_KEY` | service settings, made by `scripts/aws/brss-site.sh` (the BRSS customer website, stack `sai-brss-site`: docs/brss/customer-site.md). Live data and live cards only with the CTO's approval. |
+| `BRSS_STRIPE_LIVE_SECRET_KEY`, `BRSS_STRIPE_LIVE_WEBHOOK_SECRET` | secrets `sai/console/brss-stripe-live-{secret-key,webhook-secret}`; they charge nothing until `BRSS_PAYMENTS_LIVE=true` |
 | `PAYMENT_PROVIDER` (`authorizenet`) | set by `scripts/aws/console-service.sh` once the three sandbox secrets exist |
 
 To change a secret: `scripts/aws/set-secret.sh <name>` (it reads the value from your keyboard,

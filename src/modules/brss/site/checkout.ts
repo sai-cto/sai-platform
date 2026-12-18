@@ -14,6 +14,7 @@
  */
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { takeLock } from '@/core/db/lock';
+import { customers } from '@/core/db/schema/tenant';
 import { withScope, type Scope } from '@/core/db/scope';
 import { ValidationError } from '@/core/errors';
 import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
@@ -33,7 +34,7 @@ import { slotText, usd } from './html';
 export type Checkout = typeof brssSiteCheckouts.$inferSelect;
 export type Charge = { orderId: string; lineIds: string[] };
 
-export type MovePayload = { appointmentId: string; fromDay: string | null; fromWindow: string | null; day?: string; timeWindow?: string; notes?: string | null; feeCents: number; totalCents: number };
+export type MovePayload = { appointmentId: string; fromDay: string | null; fromWindow: string | null; day?: string; timeWindow?: string; notes?: string | null; late: boolean; feeCents: number; totalCents: number };
 export type ExtendPayload = { orderId: string; months: number; prearrival: boolean };
 export type ShipPayload = { orderId: string; name: string | null; address1: string | null; address2: string | null; city: string | null; state: string | null; zip: string; phone: string | null; date: string | null };
 
@@ -48,7 +49,6 @@ export type CheckoutResult = { status: 'done'; checkout: Checkout } | { status: 
 export const WAITING_TEXT = 'Your bank has not answered yet. Please do not try again: we will email you as soon as the payment is confirmed, or call us at (607) 524-3130.';
 
 const SWEEP_AFTER_MINUTES = 12;
-const GIVE_UP_HOURS = 4;
 
 const purposeOf = (kind: SiteCheckoutKind): CardAttemptPurpose => (kind === 'reschedule' || kind === 'cancel' ? 'fee' : 'payment');
 const chargeKey = (checkout: Checkout, charge: Charge) => `site:${checkout.id}:${charge.orderId}`;
@@ -73,17 +73,22 @@ export async function runCheckout(me: SiteCustomer, input: { key: string; kind: 
     const earlier = await checkoutByKey(s, key);
     if (earlier) return earlier;
     const prepared = await input.prepare(s);
-    return createRecord(s, siteCheckoutEntity, { customerId: me.customer.id, key, kind: input.kind, charges: prepared.charges, payload: prepared.payload });
+    return createRecord(s, siteCheckoutEntity, { customerId: me.customer.id, key, kind: input.kind, charges: prepared.charges, payload: { ...prepared.payload, cardId: input.cardId } });
   });
   if (checkout.status === 'done') return { status: 'done', checkout };
   if (checkout.status === 'failed') return { status: 'failed', reason: checkout.reason ?? 'Nothing was charged.' };
-  const permission = P.paymentsWrite;
+  return chargeAll(me.ctx, checkout, false);
+}
+
+/** Step 2, for every order of the checkout. One already charged with its key is never charged again. */
+async function chargeAll(ctx: BusinessContext, checkout: Checkout, customerWaited: boolean): Promise<CheckoutResult> {
+  const { cardId = null } = checkout.payload as { cardId?: string | null };
   for (const charge of checkout.charges) {
-    const result = await chargeLines(me.ctx, permission, { ...charge, purpose: purposeOf(checkout.kind), key: chargeKey(checkout, charge), savedCardId: input.cardId });
-    if (result.status === 'failed') return undo(me.ctx, checkout.id, result.reason);
+    const result = await chargeLines(ctx, P.paymentsWrite, { ...charge, purpose: purposeOf(checkout.kind), key: chargeKey(checkout, charge), savedCardId: cardId });
+    if (result.status === 'failed') return undo(ctx, checkout.id, result.reason, customerWaited);
     if (result.status === 'unknown') return { status: 'waiting' };
   }
-  return finish(me.ctx, checkout.id);
+  return finish(ctx, checkout.id);
 }
 
 // ---- step 3 ----------------------------------------------------------------------------------
@@ -149,10 +154,10 @@ export async function applyVisitChange(s: Scope, kind: 'reschedule' | 'cancel', 
   const before = await findAppointment(s, p.appointmentId);
   const order = before.orderId ? await findOrder(s, before.orderId) : null;
   const was = slotText(p.fromDay, p.fromWindow);
-  const late = p.feeCents > 0;
+  const { late } = p;
   const place = [before.region, before.building, before.room, before.address1, before.city].filter(Boolean).join(', ');
   const facts = `Appointment: ${before.appointmentNumber} (${before.type})\nOrder: ${order?.orderNumber ?? ''}\nCustomer phone: ${before.contactPhone ?? ''}\nPlace: ${place}`;
-  const fee = late ? `\nFee charged: ${usd(p.totalCents)} (including tax)` : '';
+  const fee = p.feeCents > 0 ? `\nFee charged: ${usd(p.totalCents)} (including tax)` : '';
   if (kind === 'reschedule') {
     const after = await updateRecord(s, appointmentEntity, before.id, { day: p.day, timeWindow: p.timeWindow, ...(p.notes === undefined ? {} : { notes: p.notes }), status: 'unconfirmed' });
     const now = slotText(after.day, after.timeWindow);
@@ -172,8 +177,11 @@ export async function applyVisitChange(s: Scope, kind: 'reschedule' | 'cancel', 
 
 // ---- undoing ---------------------------------------------------------------------------------
 
-/** The card was refused: money already taken for this checkout goes back, then step 1 is undone. */
-async function undo(ctx: BusinessContext, id: string, reason: string): Promise<CheckoutResult> {
+/**
+ * The card was refused: money already taken for this checkout goes back, then step 1 is undone.
+ * `tell`: the customer is no longer at the screen (they were asked to wait), so they are emailed.
+ */
+async function undo(ctx: BusinessContext, id: string, reason: string, tell = false): Promise<CheckoutResult> {
   const { checkout, paid } = await withScope(ctx, P.paymentsWrite, async (s) => {
     const row = await checkoutById(s, id);
     const keys = row.charges.map((c) => chargeKey(row, c));
@@ -196,17 +204,34 @@ async function undo(ctx: BusinessContext, id: string, reason: string): Promise<C
         await recalcOrder(s, charge.orderId);
       }
     await updateRecord(s, siteCheckoutEntity, id, { status: 'failed', reason, finishedAt: new Date() });
+    if (tell) await tellNotDone(s, fresh, paid.length > 0);
     return { status: 'failed', reason };
   });
 }
 
-/** An order nobody paid for is taken away. One whose payment was refunded is kept, cancelled, for the books. */
+async function tellNotDone(s: Scope, checkout: Checkout, refunded: boolean): Promise<void> {
+  const [customer] = await s.db.select({ email: customers.email, firstName: customers.firstName }).from(customers).where(and(s.where(customers, 'include'), eq(customers.id, checkout.customerId))).limit(1);
+  const what = checkout.kind === 'order' ? 'place your order' : 'make the change to your order';
+  await deliver(s, {
+    channel: 'email',
+    template: 'Website: payment not completed',
+    to: customer?.email ?? null,
+    subject: 'Your payment did not go through',
+    body: `Hi ${customer?.firstName || 'there'},\n\nYour bank did not confirm the payment, so we could not ${what}. ${refunded ? 'What was charged has been refunded.' : 'Nothing was charged.'}\n\nPlease try again on our website, or call us at (607) 524-3130.`,
+    sendAt: new Date(),
+  });
+}
+
+/**
+ * An order nobody paid for is taken away. One whose payment was refunded is kept, cancelled, for the
+ * books, and stays hidden (awaitingPayment): the customer never placed it.
+ */
 async function dropOrder(s: Scope, orderId: string, keep: boolean): Promise<void> {
   for (const visit of await visitsOf(s, orderId)) {
     await updateRecord(s, appointmentEntity, visit.id, { status: 'cancelled', lockedAt: new Date() });
     if (!keep) await archiveRecord(s, appointmentEntity, visit.id);
   }
-  await updateRecord(s, orderEntity, orderId, { status: 'cancelled', awaitingPayment: false });
+  await updateRecord(s, orderEntity, orderId, { status: 'cancelled' });
   if (keep) return;
   for (const line of await activeLines(s, orderId)) await archiveRecord(s, orderItemEntity, line.id);
   await archiveRecord(s, orderEntity, orderId);
@@ -216,7 +241,7 @@ async function dropOrder(s: Scope, orderId: string, keep: boolean): Promise<void
 
 /**
  * Checkouts the customer did not see the end of. Runs after the card catch-up has asked the
- * processor about open charges: all paid = finished; any refused or never started = undone.
+ * processor about open charges: all paid = finished; any refused or none started = undone.
  */
 export async function settleOpenCheckouts(ctx: BusinessContext, now: Date = new Date()): Promise<string> {
   const open = await withScope(ctx, P.ordersWrite, (s) =>
@@ -226,15 +251,13 @@ export async function settleOpenCheckouts(ctx: BusinessContext, now: Date = new 
   let undone = 0;
   for (const checkout of open) {
     const states = await withScope(ctx, P.paymentsWrite, (s) => Promise.all(checkout.charges.map((c) => chargeStatus(s, chargeKey(checkout, c)))));
-    const waiting = states.some((state) => state === 'created' || state === 'waiting');
-    const old = now.getTime() - checkout.createdAt.getTime() > GIVE_UP_HOURS * 3_600_000;
-    if (waiting && !old) continue;
-    if (states.every((state) => state === 'succeeded')) {
-      if ((await finish(ctx, checkout.id)).status === 'done') finished += 1;
-    } else if (!waiting) {
-      await undo(ctx, checkout.id, 'The card was not charged.');
-      undone += 1;
-    }
+    // Still open at the processor: the catch-up gives up on those after two hours at most.
+    if (states.some((state) => state === 'created' || state === 'waiting')) continue;
+    const refused = states.some((state) => state === 'failed' || state === 'cancelled');
+    // Some orders of a booking paid and the rest never asked for: asked for now.
+    const result = !refused && (states.length === 0 || states.includes('succeeded')) ? await chargeAll(ctx, checkout, true) : await undo(ctx, checkout.id, 'The card was not charged.', true);
+    if (result.status === 'done') finished += 1;
+    if (result.status === 'failed') undone += 1;
   }
   return `open ${open.length}, finished ${finished}, undone ${undone}`;
 }

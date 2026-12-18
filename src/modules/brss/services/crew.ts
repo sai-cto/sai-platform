@@ -8,7 +8,7 @@
  * Every write is safe to repeat: saving the same step twice changes nothing the second time,
  * and "Record payment" carries a one-time key so a retry on a weak connection records once.
  */
-import { and, asc, eq, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { takeLock } from '@/core/db/lock';
 import { withScope, type Scope } from '@/core/db/scope';
 import { customers } from '@/core/db/schema/tenant';
@@ -52,7 +52,7 @@ export function visitsOn(ctx: BusinessContext, rawDay?: string) {
       .select({ appointment: brssAppointments, orderNumber: brssOrders.orderNumber, orderTypes: brssOrders.types, warehouseNotes: brssOrders.warehouseNotes, orderLocation: brssOrders.orderLocation, isTest: brssOrders.isTest })
       .from(brssAppointments)
       .leftJoin(brssOrders, eq(brssOrders.id, brssAppointments.orderId))
-      .where(and(s.where(brssAppointments), eq(brssAppointments.day, day), ne(brssAppointments.status, 'cancelled')))
+      .where(and(s.where(brssAppointments), eq(brssAppointments.day, day), ne(brssAppointments.status, 'cancelled'), sql`${brssOrders.awaitingPayment} is not true`))
       .orderBy(asc(brssAppointments.appointmentNumber));
     return { day, rows };
   });

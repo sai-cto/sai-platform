@@ -90,7 +90,8 @@ const DESCRIPTION = 'Summer storage, shipping, Pre-Arrival and moving supplies f
 const PRE_ARRIVAL_STRIP = raw('<a class="s26-pre" href="https://www.bigredprearrival.com">Incoming freshman? Have your boxes waiting in your room on move-in day. <span>Book Pre-Arrival</span></a>');
 
 /** Home, Services, Pricing … and the log-in pages. */
-export function publicPage(page: PageInput & { head?: Html | null; strip?: boolean; scripts?: boolean }): string {
+export function publicPage(page: PageInput & { head?: Html | null; strip?: boolean; scripts?: boolean; /** Never tells Google about this page (its address holds a secret). */ untracked?: boolean }): string {
+  const tracked = analyticsOn() && !page.untracked;
   return html`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -100,13 +101,13 @@ export function publicPage(page: PageInput & { head?: Html | null; strip?: boole
 <meta name="description" content="${DESCRIPTION}" />
 ${robots()}
 <link rel="icon" type="image/png" href="${ASSETS}/favicon.png" />
-${analyticsOn() ? ANALYTICS : null}
+${tracked ? ANALYTICS : null}
 ${FONTS}
 <link rel="stylesheet" href="${ASSETS}/site.css" />
 ${page.head}
 </head>
 <body class="s26">
-${analyticsOn() ? ANALYTICS_NOSCRIPT : null}
+${tracked ? ANALYTICS_NOSCRIPT : null}
 <a class="s26-skip" href="#main">Skip to content</a>
 ${page.strip ? PRE_ARRIVAL_STRIP : null}
 ${header(page.viewer, page.path)}

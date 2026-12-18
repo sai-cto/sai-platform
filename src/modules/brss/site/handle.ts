@@ -177,7 +177,7 @@ async function staticPage(v: Visit, def: Static): Promise<Response> {
 
 const notFound = (v: Pick<Visit, 'viewer'>): Response => page(publicPage({ title: 'Page not found', viewer: v.viewer, path: '/BRSS_FileNotFound', content: raw(contentFile('not-found')) }), 404);
 
-const open = (v: Visit, title: string, content: Html, status = 200) => page(publicPage({ title, viewer: v.viewer, path: v.path, content }), status);
+const open = (v: Visit, title: string, content: Html, status = 200, untracked = false) => page(publicPage({ title, viewer: v.viewer, path: v.path, content, untracked }), status);
 
 const message = (error: unknown): string => {
   if (error instanceof ValidationError) return error.message;
@@ -216,14 +216,15 @@ async function forgot(v: Visit): Promise<Response> {
 async function changePassword(v: Visit): Promise<Response> {
   const title = 'Set a new password';
   const token = String((v.form ? v.form.get('token') : v.url.searchParams.get('token')) ?? '').slice(0, 100);
-  if (!v.form) return open(v, title, changePasswordPage({ token, works: await resetLinkWorks(v.ctx, token) }));
-  if (tooManyLogins(v.request)) return open(v, title, changePasswordPage({ token, works: true, problem: 'Too many tries from your network. Please wait a few minutes and try again.' }), 429);
+  const draw = (o: { works: boolean; problem?: string }, status: number) => open(v, title, changePasswordPage({ token, ...o }), status, true);
+  if (!v.form) return draw({ works: await resetLinkWorks(v.ctx, token) }, 200);
+  if (tooManyLogins(v.request)) return draw({ works: true, problem: 'Too many tries from your network. Please wait a few minutes and try again.' }, 429);
   try {
     const session = await setPasswordFromLink(v.ctx, token, String(v.form.get('password') ?? ''), String(v.form.get('confirmPassword') ?? ''));
     return goTo(HOME, sessionCookie(session.token));
   } catch (error) {
     const problem = message(error);
-    return open(v, title, changePasswordPage({ token, works: await resetLinkWorks(v.ctx, token), problem }), 400);
+    return draw({ works: await resetLinkWorks(v.ctx, token), problem }, 400);
   }
 }
 

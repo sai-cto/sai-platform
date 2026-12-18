@@ -112,12 +112,16 @@ export function saveMoveRequest(ctx: BusinessContext, input: WebMoveRequest, now
     const rows: [string, string][] = [['Move date', date], ...input.details, ['From', input.fromPlace], ['To', input.toPlace], ['Name', input.contactName], ['Email', input.contactEmail], ['Phone', input.contactPhone], ['Anything else', input.notes ?? '-']];
     const list = (mark: string) => rows.map(([label, value]) => `${mark}${label}: ${value}`).join('\n');
     await alertManagers(s, `New campus move request ${requestNumber}: ${date}`, `A new campus move request came in from the website.\n\nRequest: ${requestNumber}\n\n${list('')}\nExisting customer: ${customerId ? 'yes' : 'no match for this email'}\n\nNext: contact the customer, then set the Status in the console (Campus moves).`);
+    // Anyone can type anybody's address here, so a visitor who is not logged in gets an answer with
+    // none of their own words in it: our mailbox must not carry strangers' messages.
+    const known = input.customerId !== null;
+    const summary = known ? list('- ') : rows.slice(0, 2).map(([label, value]) => `- ${label}: ${value}`).join('\n');
     await deliver(s, {
       channel: 'email',
       template: 'Campus move request received',
       to: input.contactEmail,
       subject: `We got your campus move request (${requestNumber})`,
-      body: `Hi ${input.contactName.split(/\s+/)[0]},\n\nThanks for your campus move request. We'll contact you within 1 business day with a quote. Nothing is booked or charged yet.\n\nYour request number is ${requestNumber}.\n\nWhat you asked for\n${list('- ')}\n\nNeed to change something? Reply to this email, or call or text us at (607) 524-3130.`,
+      body: `Hi ${known ? input.contactName.split(/\s+/)[0] : 'there'},\n\nThanks for your campus move request. We'll contact you within 1 business day with a quote. Nothing is booked or charged yet.\n\nYour request number is ${requestNumber}.\n\nWhat you asked for\n${summary}\n\nNeed to change something? Reply to this email, or call or text us at (607) 524-3130.`,
     });
     return { status: 'saved', number: requestNumber };
   });

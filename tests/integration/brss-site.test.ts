@@ -19,7 +19,7 @@ import { withScope } from '@/core/db/scope';
 import { createRecord, updateRecord } from '@/core/records/records';
 import { customerEntity } from '@/core/records/core-entities';
 import type { Environment } from '@/core/tenancy/context';
-import { appointmentEntity, articleEntity, blockedDateEntity, orderArticleEntity, orderEntity, savedCardEntity } from '@/modules/brss/entities';
+import { appointmentEntity, articleEntity, blockedDateEntity, orderArticleEntity, orderEntity, orderItemEntity, savedCardEntity } from '@/modules/brss/entities';
 import { setStripeForTests } from '@/modules/brss/payments/stripe';
 import { P } from '@/modules/brss/permissions';
 import { addDays } from '@/modules/brss/rules';
@@ -27,6 +27,7 @@ import { brssAppointments, brssMessages, brssMoveRequests, brssOrderItems, brssO
 import { today } from '@/modules/brss/services/common';
 import { fakeMailChannel, setMailChannelForTests } from '@/modules/brss/services/email/channel';
 import { createOrder, listOrders } from '@/modules/brss/services/orders';
+import { getCustomer } from '@/modules/brss/services/customers';
 import { catchUpCardAttempts } from '@/modules/brss/services/payments';
 import { saveSettings } from '@/modules/brss/services/settings';
 import { customerForToken, logIn, requestPasswordReset, requestSignUpCode, siteContext } from '@/modules/brss/site/accounts';
@@ -152,7 +153,7 @@ async function saveCard(customerId: string, methodRef: string, provider: 'simula
 
 const place = (group: string, day: string, window = '9 AM - 11 AM') => ({ [`${group}.region`]: 'North Campus', [`${group}.building`]: 'Risley', [`${group}.room`]: '12', [`${group}.phone`]: '(607) 555-0110', [`${group}.date`]: usDay(day), [`${group}.time`]: window });
 const newCard = { 'payment.card': 'NEW_CARD_ID', 'payment.name': 'Web Sample', 'payment.country': 'United States', 'payment.state': 'NY', 'payment.terms': '1' };
-const useCard = (id: string) => ({ 'payment.card': id, 'payment.terms': '1' });
+const payWith = (id: string) => ({ 'payment.card': id, 'payment.terms': '1' });
 
 async function largeBoxId(): Promise<string> {
   const v = await signedUp();
@@ -174,7 +175,7 @@ async function toPayment(v: Visitor, o: { day?: string; boxes?: number; boxId?: 
 }
 
 /** A storage order with two items in the warehouse, its first term paid. */
-async function storedOrder(customerId: string, o: { started?: number } = {}) {
+async function storedOrder(customerId: string, o: { started?: number; unpaid?: boolean } = {}) {
   const ctx = await admin();
   const order = await createOrder(ctx, { customerId, types: ['storage'], storageTermMonths: '4' });
   return withScope(ctx, P.ordersWrite, async (s) => {
@@ -185,6 +186,8 @@ async function storedOrder(customerId: string, o: { started?: number } = {}) {
     for (const item of items) {
       const article = await createRecord(s, articleEntity, { articleNumber: `A-${tag()}`, customerId, status: 'stored', ...item });
       await createRecord(s, orderArticleEntity, { orderId: order.id, articleId: article.id });
+      const cents = item.billableWeight * 130;
+      await createRecord(s, orderItemEntity, { orderId: order.id, articleId: article.id, description: `${article.articleNumber}: first term`, unitPriceCents: cents, totalCents: cents, status: o.unpaid ? 'new' : 'paid', kind: 'storage', automatic: true });
     }
     const day = addDays(today(), o.started ?? -30);
     await createRecord(s, appointmentEntity, { appointmentNumber: `AP-${tag()}`, orderId: order.id, customerId, type: 'pickup', status: 'completed', day, timeWindow: '9 AM - 11 AM' });
@@ -225,6 +228,8 @@ describe('BRSS website: the front door', () => {
     expect(live.html).not.toContain('noindex');
     expect(live.html).toContain('googletagmanager.com/gtag');
     expect((await v.get('/robots.txt')).html).toContain('Allow: /');
+    // A password link's secret is in its address: that page is never reported.
+    expect((await v.get('/ChangePassword?token=abc')).html).not.toContain('googletagmanager.com/gtag');
   });
 });
 
@@ -319,6 +324,7 @@ describe('BRSS website: accounts', () => {
     expect((await v.press('changeEmail', { email: next, code: await emailedCode(next) })).text).toContain('Your email has been successfully updated.');
     const [customer] = await withScope(await admin(), P.ordersRead, (s) => s.db.select().from(customers).where(and(s.where(customers), eq(customers.id, customerId))));
     expect(customer).toMatchObject({ email: next, phone: '(607) 555-0199' });
+    expect((await emailsTo(email)).map((e) => e.template)).toContain('Website: email changed');
     // The username stays what they signed up with, as on the old site.
     expect(await logIn(await siteContext(), email, PASSWORD)).toMatchObject({ ok: true });
   });
@@ -431,7 +437,7 @@ describe('BRSS website: booking', () => {
     const { v, email, customerId } = await signedUp();
     const bad = await saveCard(customerId, 'sim_pm_decline');
     await toPayment(v, { email, boxes: 2, boxId });
-    const refused = await v.press('complete', useCard(bad.id));
+    const refused = await v.press('complete', payWith(bad.id));
     expect(refused.text).toContain('Payment for the shipping/storage order failed (Your card was declined.)');
     let orders = await ordersOf(customerId);
     expect(orders.every((o) => o.archivedAt !== null && o.status === 'cancelled')).toBe(true);
@@ -451,9 +457,9 @@ describe('BRSS website: booking', () => {
     const card = await saveCard(customerId, 'sim_pm_good');
     await toPayment(v, { email, boxes: 2, boxId });
     const fields = { ...v.form };
-    const [a, b] = await Promise.all([v.press('complete', { ...fields, ...useCard(card.id) }), v.press('complete', { ...fields, ...useCard(card.id) })]);
+    const [a, b] = await Promise.all([v.press('complete', { ...fields, ...payWith(card.id) }), v.press('complete', { ...fields, ...payWith(card.id) })]);
     expect([a, b].some((r) => r.answer.redirect?.includes('BRSS_CompleteComplexOrder'))).toBe(true);
-    await v.press('complete', { ...fields, ...useCard(card.id) });
+    await v.press('complete', { ...fields, ...payWith(card.id) });
     const orders = (await ordersOf(customerId)).filter((o) => o.archivedAt === null);
     expect(orders).toHaveLength(2);
     expect(await paymentsOf(orders.find((o) => o.types.includes('supplies'))!.id)).toHaveLength(1);
@@ -464,7 +470,7 @@ describe('BRSS website: booking', () => {
     const [one, two] = [await signedUp(), await signedUp()];
     const card = await saveCard(one.customerId, 'sim_pm_good');
     await toPayment(two.v, { email: two.email, boxes: 2, boxId });
-    expect((await two.v.press('complete', useCard(card.id))).text).toContain('The saved card you picked could not be found.');
+    expect((await two.v.press('complete', payWith(card.id))).text).toContain('The saved card you picked could not be found.');
     expect(await ordersOf(two.customerId)).toHaveLength(0);
   });
 
@@ -476,7 +482,7 @@ describe('BRSS website: booking', () => {
     expect((await v.press('next', {})).text).toContain('You must select at least 1 product.');
     await v.press('next', { [`supplies.${boxId}`]: '1' });
     await v.press('next', place('visit', addDays(today(), 9)));
-    const done = await v.press('complete', useCard(card.id));
+    const done = await v.press('complete', payWith(card.id));
     expect(done.text).toContain('Payment for the supply order was completed.');
     expect((await ordersOf(customerId))[0]).toMatchObject({ types: ['supplies'], subtotalCents: 2000, totalCents: 2160, paidCents: 2160, placedOnline: true });
   });
@@ -485,12 +491,16 @@ describe('BRSS website: booking', () => {
 describe('BRSS website: when Stripe does not answer', () => {
   /** Just enough of Stripe: charges go through, and one answer can be lost on the way. */
   function slowStripe() {
-    const state = { loseNext: false, intents: [] as { id: string; status: string; amount_received: number; customer: string; metadata: Record<string, string>; payment_method: object }[] };
+    const state = { loseNext: false, declineNext: false, refunds: [] as number[], intents: [] as { id: string; status: string; amount_received: number; customer: string; metadata: Record<string, string>; payment_method: object }[] };
     const card = { id: 'pm_ok', type: 'card', card: { brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2031 } };
     const client = {
       customers: { create: async (p: { metadata: { brssCustomerId: string } }) => ({ id: `cus_${p.metadata.brssCustomerId}` }) },
       paymentIntents: {
         create: async (p: { amount: number; customer: string; metadata: Record<string, string> }) => {
+          if (state.declineNext) {
+            state.declineNext = false;
+            throw new Stripe.errors.StripeCardError({ message: 'Your card was declined.', type: 'card_error' } as never);
+          }
           const made = { id: `pi_${tag()}`, status: 'succeeded', amount_received: p.amount, customer: p.customer, metadata: p.metadata, payment_method: card };
           state.intents.push(made);
           if (state.loseNext) {
@@ -505,12 +515,19 @@ describe('BRSS website: when Stripe does not answer', () => {
           },
         }),
       },
+      refunds: {
+        create: async (p: { amount: number }) => {
+          state.refunds.push(p.amount);
+          return { id: `re_${tag()}`, status: 'succeeded' };
+        },
+      },
       paymentMethods: { detach: async () => undefined },
     };
     return { client: client as unknown as Stripe, state };
   }
 
-  it('tells the customer to wait, hides the order, and finishes it once the charge is found', async () => {
+  /** Storage with insurance, and supplies: two charges, the first of which gets no answer. */
+  async function waitingBooking() {
     const boxId = await largeBoxId();
     const { v, email, customerId } = await signedUp();
     const stripe = slowStripe();
@@ -521,18 +538,41 @@ describe('BRSS website: when Stripe does not answer', () => {
     const card = await saveCard(customerId, 'pm_ok', 'stripe');
     await toPayment(v, { email, boxes: 2, boxId });
     stripe.state.loseNext = true;
-    const waiting = await v.press('complete', useCard(card.id));
-    expect(waiting.text).toContain('Your bank has not answered yet.');
+    const waiting = await v.press('complete', { ...payWith(card.id), insurance: '100' });
+    return { v, email, customerId, stripe, waiting };
+  }
+  async function sweep() {
     const ctx = await admin();
-    expect((await listOrders(ctx, { q: email })).rows).toHaveLength(0); // the office does not see it yet
-    expect((await v.get('/BRSS_OrdersDashboard')).html).not.toContain('/BRSS_OrderDetails?id=');
-
     const soon = new Date(Date.now() + 20 * 60_000);
     await catchUpCardAttempts(ctx, soon);
     await settleOpenCheckouts(ctx, soon);
+  }
+
+  it('tells the customer to wait, hides the order, and finishes it once the charge is found', async () => {
+    const { v, email, customerId, stripe, waiting } = await waitingBooking();
+    expect(waiting.text).toContain('Your bank has not answered yet.');
+    const ctx = await admin();
+    expect((await listOrders(ctx, { q: email })).rows).toHaveLength(0); // the office does not see it yet
+    expect((await getCustomer(ctx, customerId)).orders).toHaveLength(0);
+    expect((await v.get('/BRSS_OrdersDashboard')).html).not.toContain('/BRSS_OrderDetails?id=');
+
+    await sweep();
     expect((await listOrders(ctx, { q: email })).rows).toHaveLength(2);
-    expect(stripe.state.intents).toHaveLength(1);
+    expect(stripe.state.intents).toHaveLength(2); // each order charged once
+    expect((await ordersOf(customerId)).every((o) => o.unpaidItems === 0)).toBe(true);
     expect((await emailsTo(email)).map((e) => e.template)).toContain('Order received');
+  });
+
+  it('gives the money back and says so when the rest is then refused', async () => {
+    const { v, email, customerId, stripe } = await waitingBooking();
+    stripe.state.declineNext = true;
+    await sweep();
+    expect(stripe.state.refunds).toEqual([stripe.state.intents[0].amount_received]);
+    expect((await listOrders(await admin(), { q: email, tests: true })).rows.filter((r) => !r.order.awaitingPayment)).toHaveLength(0);
+    expect((await v.get('/BRSS_OrdersDashboard?all=1')).html).not.toContain('/BRSS_OrderDetails?id=');
+    expect((await ordersOf(customerId)).every((o) => o.status === 'cancelled')).toBe(true);
+    const told = (await emailsTo(email)).find((e) => e.template === 'Website: payment not completed');
+    expect(told?.body).toContain('What was charged has been refunded.');
   });
 });
 
@@ -613,14 +653,25 @@ describe('BRSS website: stored items', () => {
     const priced = await v.press('next', { term: '4' });
     // 90 lb at $1.30 a pound for one term, plus 8% tax.
     expect(priced.text).toContain('Total New Amount: $126.36');
-    expect((await v.press('complete', useCard(bad.id))).text).toContain('Payment for additional months failed (Your card was declined.)');
-    expect(await linesOf(order.id)).toHaveLength(0);
+    expect((await v.press('complete', payWith(bad.id))).text).toContain('Payment for additional months failed (Your card was declined.)');
+    expect(await linesOf(order.id)).toHaveLength(2); // the first term's, as before
     expect((await ordersOf(customerId))[0]).toMatchObject({ storageTermMonths: 4 });
-    const done = await v.press('complete', useCard(good.id));
+    const done = await v.press('complete', payWith(good.id));
     expect(done.text).toContain('Payment for additional months was completed.');
     const [after] = await ordersOf(customerId);
     expect(after).toMatchObject({ storageTermMonths: 8, paidCents: 12_636, unpaidItems: 0 });
     expect(after.storageExpirationDate! > order.storageExpirationDate!).toBe(true);
+  });
+
+  it('does not extend an order whose first term is still to be paid', async () => {
+    const { v, customerId } = await signedUp();
+    const order = await storedOrder(customerId, { unpaid: true });
+    const card = await saveCard(customerId, 'sim_pm_good');
+    await v.get(`/BRSS_OrderDetails?id=${order.id}`);
+    await v.press('open', { arg: 'extend' });
+    await v.press('next', { term: '4' });
+    expect((await v.press('complete', payWith(card.id))).text).toContain('The first storage term of this order has not been paid yet.');
+    expect(await paymentsOf(order.id)).toHaveLength(0);
   });
 
   it('never charges a price other than the one on the page', async () => {
@@ -631,7 +682,7 @@ describe('BRSS website: stored items', () => {
     await v.press('open', { arg: 'extend' });
     await v.press('next', { term: '4' });
     v.form.draft = v.form.draft.replace('"shownCents":"12636"', '"shownCents":"1"');
-    expect((await v.press('complete', useCard(card.id))).text).toContain('The price has changed since this page was opened.');
+    expect((await v.press('complete', payWith(card.id))).text).toContain('The price has changed since this page was opened.');
     expect(await paymentsOf(order.id)).toHaveLength(0);
   });
 
@@ -658,7 +709,7 @@ describe('BRSS website: stored items', () => {
     expect((await v.press('next', { ...ship, 'ship.zip': '00501' })).text).toContain('We can’t work out the price of shipping to this zip code online.');
     const priced = await v.press('next', ship);
     expect(priced.text).toContain('Total New Amount:');
-    expect((await v.press('complete', useCard(card.id))).text).toContain('Payment for shipping was completed.');
+    expect((await v.press('complete', payWith(card.id))).text).toContain('Payment for shipping was completed.');
     const [after] = await ordersOf(customerId);
     expect(after).toMatchObject({ types: ['storage', 'ship_to_home'], shipHomeZip: '10011', shipHomeZone: 2, unpaidItems: 0 });
     expect(after.paidCents).toBeGreaterThan(0);
@@ -742,7 +793,9 @@ describe('BRSS website: questions and campus moves', () => {
     expect(await send()).toContain('Thanks, Move! We got your request');
     const [saved_] = (await rows(email)).moves;
     expect(saved_).toMatchObject({ fromBuilding: 'Risley, room 101 (North Campus)', toBuilding: '5 Sample Lane (Other Address)', whatIsMoving: expect.stringContaining('other: A harp'), status: 'new' });
-    expect((await emailsTo(email))[0]).toMatchObject({ template: 'Campus move request received', body: expect.stringContaining(saved_.requestNumber) });
+    const [copy] = await emailsTo(email);
+    expect(copy).toMatchObject({ template: 'Campus move request received', body: expect.stringContaining(saved_.requestNumber) });
+    for (const typed of ['Third floor', 'A harp', 'Hi Move', '5 Sample Lane']) expect(copy.body).not.toContain(typed); // a visitor's own words are not emailed on
   });
 });
 

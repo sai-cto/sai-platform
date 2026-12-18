@@ -417,11 +417,22 @@ export async function requestEmailChange(me: SiteCustomer, rawEmail: string, now
 /** The email on the customer's record changes; the username they log in with does not. */
 export async function changeEmail(me: SiteCustomer, rawEmail: string, code: string, now = new Date()): Promise<boolean> {
   const email = checkedEmail(rawEmail);
-  return withScope(me.ctx, P.customersManage, async (s) => {
+  const changed = await withScope(me.ctx, P.customersManage, async (s) => {
     if (!(await useCode(s, 'change_email', email, code, me.customer.id, now))) return false;
     await takeLock(s, `brss-site-account:${email}`);
     if (await emailTaken(s, email, me.customer.id)) throw new ValidationError(EMAIL_USED);
     await updateRecord(s, customerEntity, me.customer.id, { email });
     return true;
   });
+  const before = cleanEmail(me.customer.email);
+  // The old address hears of it, in case it was not the customer who changed it.
+  if (changed && before)
+    await sendPrivateEmail(me.ctx, P.customersManage, {
+      to: before,
+      template: 'Website: email changed',
+      subject: 'Your Big Red Shipping & Storage email was changed',
+      body: `Hi ${me.customer.firstName || 'there'},\n\nThe email address on your Big Red Shipping & Storage account was just changed, so our emails now go to the new one.\n\nIf this wasn’t you, please call us at (607) 524-3130.`,
+      storedBody: 'The email address on the account was changed.',
+    });
+  return changed;
 }

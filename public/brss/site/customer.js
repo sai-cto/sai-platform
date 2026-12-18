@@ -237,11 +237,17 @@
     });
   }
 
+  var afterStripe = null;
+
   function loadStripe(key, then) {
     if (stripe) { then(); return; }
+    var loading = afterStripe !== null;
+    afterStripe = then; /* only the form on the page now matters */
+    if (loading) { return; }
     var script = document.createElement('script');
     script.src = 'https://js.stripe.com/v3/';
-    script.onload = function () { stripe = window.Stripe(key); then(); };
+    script.onload = function () { stripe = window.Stripe(key); afterStripe(); };
+    script.onerror = function () { script.remove(); afterStripe = null; };
     document.head.appendChild(script);
   }
 

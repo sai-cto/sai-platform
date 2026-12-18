@@ -557,6 +557,7 @@ export async function chargeLines(ctx: BusinessContext, permission: string, inpu
     const settings = await loadSettings(s);
     const amounts = computeAmounts({ subtotalCents: lines.reduce((sum, line) => sum + line.totalCents, 0), taxPercent: settings.taxPercent });
     if (lines.length === 0) return { attempt: null, total: 0, reason: 'nothing to charge' };
+    if (amounts.totalCents < MIN_CARD_CENTS) return { attempt: null, total: amounts.totalCents, reason: 'card payments must be at least $0.50' };
     if (!card) return { attempt: null, total: amounts.totalCents, reason: 'no saved card' };
     if (await openAttemptOf(s, order.id)) return { attempt: null, total: amounts.totalCents, reason: 'another card payment is open on the order' };
     const appointmentId = input.purpose === 'payment' ? null : (lines[0]?.appointmentId ?? null);
