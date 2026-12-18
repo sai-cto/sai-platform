@@ -27,6 +27,7 @@ export type UserWithAccess = {
     id: string;
     businessId: string;
     businessCode: string;
+    businessSlug: string;
     businessName: string;
     role: string;
     isActive: boolean;
@@ -43,6 +44,7 @@ export async function listUsers(ctx: PlatformContext): Promise<UserWithAccess[]>
       userId: memberships.userId,
       businessId: memberships.businessId,
       businessCode: businesses.code,
+      businessSlug: businesses.slug,
       businessName: businesses.name,
       role: memberships.role,
       isActive: memberships.isActive,

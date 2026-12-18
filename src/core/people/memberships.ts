@@ -15,7 +15,8 @@ import { getDb, type Tx } from '../db/client';
 import { membershipPermissions, memberships, users } from '../db/schema';
 import { NotFoundError, ValidationError } from '../errors';
 import { getModule } from '../modules/registry';
-import { authorize, grantableActions } from '../rbac/permissions';
+import { matchRoute } from '../modules/portal';
+import { authorize, grantableActions, resolveBusinessPermissions } from '../rbac/permissions';
 import { BUSINESS_ROLES, type BusinessRole } from '../rbac/roles';
 import type { BusinessContext } from '../tenancy/context';
 import { lockAndCountAdmins, lockBusinessPeople, lockUserAccess } from './admins';
@@ -33,7 +34,37 @@ export type Member = {
   role: BusinessRole;
   isActive: boolean;
   grants: string[];
+  lastLoginAt: Date | null;
+  /** Can use the business's field (crew) app: holds the permission of that app's home page. */
+  fieldApp: boolean;
 };
+
+/**
+ * The permission that opens a module's field (crew) app, or null when the module has none. Holding
+ * it is what makes someone crew (docs/DECISIONS.md FIELD-1).
+ */
+export function fieldAppPermission(moduleKey: string | null): string | null {
+  const mod = moduleKey ? getModule(moduleKey) : undefined;
+  if (!mod?.portals.field) return null;
+  return matchRoute(mod.portals.field, [])?.route.permission ?? null;
+}
+
+/** Whether a member with this role and these grants holds `permission` in a business of `moduleKey`. */
+export function memberHolds(
+  member: { role: BusinessRole; grants: string[] },
+  moduleKey: string | null,
+  permission: string | null,
+): boolean {
+  if (!permission) return false;
+  return Boolean(
+    resolveBusinessPermissions({
+      platformRole: null,
+      membershipRole: member.role,
+      grants: member.grants,
+      moduleKey,
+    })?.permissions.has(permission),
+  );
+}
 
 export async function listMembers(ctx: BusinessContext): Promise<Member[]> {
   authorize(ctx, 'business.people.read');
@@ -46,6 +77,7 @@ export async function listMembers(ctx: BusinessContext): Promise<Member[]> {
       email: users.email,
       role: memberships.role,
       isActive: memberships.isActive,
+      lastLoginAt: users.lastLoginAt,
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
@@ -59,13 +91,18 @@ export async function listMembers(ctx: BusinessContext): Promise<Member[]> {
     .from(membershipPermissions)
     .innerJoin(memberships, eq(memberships.id, membershipPermissions.membershipId))
     .where(eq(memberships.businessId, ctx.business.id));
-  return rows.map((r) => ({
-    ...r,
-    grants: grants
+  const crewPermission = fieldAppPermission(ctx.business.moduleKey);
+  return rows.map((r) => {
+    const own = grants
       .filter((g) => g.membershipId === r.membershipId)
       .map((g) => g.key)
-      .sort(),
-  }));
+      .sort();
+    return {
+      ...r,
+      grants: own,
+      fieldApp: memberHolds({ role: r.role, grants: own }, ctx.business.moduleKey, crewPermission),
+    };
+  });
 }
 
 /** Loads a membership ONLY if it belongs to the context's business. */
