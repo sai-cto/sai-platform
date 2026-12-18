@@ -42,23 +42,24 @@ export const brssModule = defineModule({
 
   portals: {
     staff: {
-      // Crew see Home (today's visits) and Find item; managers see everything.
+      // Crew see Home (today's visits) and Find item; managers see everything. Ordered by how
+      // often a manager opens them: the day's work first, then lists, then the office pages.
       nav: [
         { label: 'Home', path: '' },
-        { label: 'Performance', path: 'performance' },
         { label: 'Calendar', path: 'calendar' },
         { label: 'Orders', path: 'orders' },
         { label: 'Appointments', path: 'appointments' },
         { label: 'Customers', path: 'customers' },
         { label: 'Items', path: 'items' },
+        { label: 'Find item', path: 'find-item' },
         { label: 'Campus moves', path: 'moves' },
-        { label: 'Reports', path: 'reports' },
         { label: 'Outbox', path: 'outbox' },
         { label: 'Issues', path: 'issues' },
-        { label: 'Housing import', path: 'housing' },
+        { label: 'Reports', path: 'reports' },
+        { label: 'Performance', path: 'performance' },
         { label: 'Price list', path: 'prices' },
+        { label: 'Housing import', path: 'housing' },
         { label: 'Settings', path: 'settings' },
-        { label: 'Find item', path: 'find-item' },
       ],
       // prettier-ignore
       routes: [

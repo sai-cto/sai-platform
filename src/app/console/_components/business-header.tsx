@@ -97,7 +97,7 @@ export function BusinessHeader({
         {/* One tab (the App, for business admins and staff) needs no tab bar. */}
         <nav
           aria-label={`${business.name} sections`}
-          className={cn('-mb-px mt-3 flex gap-1 overflow-x-auto', tabs.length <= 1 && 'sr-only')}
+          className={cn('-mb-px mt-3 flex flex-wrap gap-x-1', tabs.length <= 1 && 'sr-only')}
         >
           {tabs.map((tab) => {
             const active = tab.key === activeKey;

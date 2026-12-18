@@ -15,6 +15,7 @@ import { APPOINTMENT_STATUS_LABELS, APPOINTMENT_TYPE_LABELS, ARTICLE_STATUS_LABE
 import { P } from '../permissions';
 import type { AppointmentStatus, AppointmentType, ArticleStatus, OrderStatus, OrderType } from '../schema';
 import type { ExportList } from '../services/exports';
+import { FiltersDisclosure } from './filters-disclosure';
 
 export { formatDay, formatWeekday } from '@/ui/format';
 
@@ -88,17 +89,113 @@ export function Check({ name, label, defaultChecked, value, testId }: { name: st
   );
 }
 
-export function Fact({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * One labelled fact. `wide` takes the whole row (emails, addresses, notes), so a long value
+ * wraps at a sensible place instead of being broken into a narrow column.
+ */
+export function Fact({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
+  const empty = children === null || children === undefined || children === '';
   return (
-    <div className="min-w-0">
-      <dt className="text-xs text-zinc-500">{label}</dt>
-      <dd className="mt-0.5 text-sm break-words text-zinc-900">{children ?? '—'}</dd>
+    <div className={cn('min-w-0', wide && 'col-span-full')}>
+      <dt className="text-xs font-medium text-zinc-500">{label}</dt>
+      <dd className={cn('mt-0.5 text-sm text-zinc-900 [overflow-wrap:anywhere]', empty && 'text-zinc-400')}>{empty ? '—' : children}</dd>
     </div>
   );
 }
 
+/** Facts in as many columns as fit (two on a phone, more in a wide card). */
 export function Facts({ children }: { children: ReactNode }) {
-  return <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">{children}</dl>;
+  return <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]">{children}</dl>;
+}
+
+/**
+ * The filters above a list, the same on every BRSS list: search first, then the filters with
+ * their labels above them, then Apply and (when anything is set) Clear. On a phone the filters
+ * fold away under "Filters" so the list starts near the top of the screen.
+ */
+export function FilterBar({ action, search, children, active = 0, clearHref, testId }: { action: string; search?: ReactNode; children?: ReactNode; active?: number; clearHref?: string; testId?: string }) {
+  const buttons = (
+    <div className="flex items-end gap-2">
+      <button className="inline-flex h-11 items-center rounded-md bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700 sm:h-8">Apply</button>
+      {active > 0 && clearHref ? (
+        <Link href={clearHref} className="inline-flex h-11 items-center rounded-md px-2 text-sm text-zinc-600 underline-offset-2 hover:text-zinc-900 hover:underline sm:h-8" data-testid="clear-filters">
+          Clear
+        </Link>
+      ) : null}
+    </div>
+  );
+  return (
+    <form action={action} data-testid={testId} className="rounded-lg border border-zinc-200 bg-zinc-50/60 p-3">
+      <div className="flex flex-wrap items-end gap-2">
+        {search ? <div className="min-w-0 flex-1 basis-64">{search}</div> : null}
+        {children ? null : buttons}
+      </div>
+      {children ? (
+        <FiltersDisclosure active={active}>
+          <div className="mt-2 flex flex-wrap items-end gap-x-3 gap-y-2 sm:mt-0">
+            {children}
+            {buttons}
+          </div>
+        </FiltersDisclosure>
+      ) : null}
+    </form>
+  );
+}
+
+/** One filter: a small label above its control. */
+export function FilterField({ label, htmlFor, children, className }: { label: string; htmlFor?: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={cn('min-w-0', className)}>
+      <label htmlFor={htmlFor} className="mb-1 block text-xs font-medium text-zinc-600">
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+/** A tick-box filter, lined up with the controls beside it. */
+export function FilterCheck({ name, label, checked, testId }: { name: string; label: string; checked?: boolean; testId?: string }) {
+  return (
+    <label className="flex min-h-11 items-center gap-2 rounded-md border border-zinc-300 bg-white px-2.5 text-sm text-zinc-800 has-[:checked]:border-zinc-900 has-[:checked]:bg-zinc-900 has-[:checked]:text-white sm:min-h-8">
+      <input type="checkbox" name={name} value="1" defaultChecked={checked} data-testid={testId} className="size-4 rounded border-zinc-300" />
+      {label}
+    </label>
+  );
+}
+
+/** How many filters are set (search and paging are not filters). */
+export function activeFilters(searchParams: Record<string, string | undefined>, keys: string[]): number {
+  return keys.filter((k) => searchParams[k]).length;
+}
+
+/** A row of choices that each open a filtered view (status chips, report picker). */
+export function Pills({ label, items, testIdPrefix }: { label: string; items: { key: string; label: string; href: string; active: boolean; count?: number }[]; testIdPrefix?: string }) {
+  return (
+    <nav aria-label={label} className="flex flex-wrap gap-1.5 text-sm">
+      {items.map((i) => (
+        <Link
+          key={i.key}
+          href={i.href}
+          aria-current={i.active ? 'true' : undefined}
+          data-testid={testIdPrefix ? `${testIdPrefix}-${i.key}` : undefined}
+          className={cn('inline-flex h-11 items-center gap-1.5 rounded-full border px-3.5 sm:h-8', i.active ? 'border-zinc-900 bg-zinc-900 font-medium text-white' : 'border-zinc-300 bg-white text-zinc-700 hover:border-zinc-400 hover:text-zinc-900')}
+        >
+          {i.label}
+          {i.count != null ? <span className={cn('tabular-nums text-xs', i.active ? 'text-zinc-300' : 'text-zinc-500')}>{i.count}</span> : null}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** A small text-style action inside a row or a card header ("Open", "Crew view"). */
+export function RowAction({ href, children, testId }: { href: string; children: ReactNode; testId?: string }) {
+  return (
+    <Link href={href} data-testid={testId} className="inline-flex min-h-11 items-center rounded-md border border-zinc-300 bg-white px-2.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 sm:min-h-7">
+      {children}
+    </Link>
+  );
 }
 
 export function Note({ tone = 'amber', title, children, testId }: { tone?: 'amber' | 'green' | 'red' | 'blue'; title: string; children?: ReactNode; testId?: string }) {
@@ -192,7 +289,21 @@ async function LoadInner<T>({ load, what, children }: { load: () => Promise<T>; 
   return <>{children(data)}</>;
 }
 
-export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+/**
+ * An empty list. Inside a card on a busy page (`compact`) it is one quiet line, so an empty
+ * History or Payments card does not push the rest of the page down.
+ */
+export function Empty({ title, children, action, compact }: { title: string; children?: ReactNode; action?: ReactNode; compact?: boolean }) {
+  if (compact)
+    return (
+      <div data-testid="brss-empty" className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 text-sm">
+        <p className="text-zinc-600">
+          <span className="font-medium text-zinc-800">{title}</span>
+          {children ? <span className="text-zinc-600"> · {children}</span> : null}
+        </p>
+        {action}
+      </div>
+    );
   return (
     <div data-testid="brss-empty">
       <EmptyState title={title} action={action}>
@@ -249,7 +360,8 @@ export function PageLink({ href, children, testId }: { href: string; children: R
 
 export function Section({ title, children, tone, actions, flush }: { title: string; children: ReactNode; tone?: 'neutral' | 'sky' | 'amber' | 'emerald' | 'violet' | 'rose'; actions?: ReactNode; flush?: boolean }) {
   return (
-    <Card title={title} tone={tone} actions={actions} flush={flush}>
+    // Header actions sit together on the right (a list of two buttons would otherwise spread out).
+    <Card title={title} tone={tone} actions={actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : undefined} flush={flush}>
       {children}
     </Card>
   );
