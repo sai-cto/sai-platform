@@ -462,6 +462,12 @@ export const brssPayments = tenantTable(
     stripeCardRef: text('stripe_card_ref'),
     refundedCents: integer('refunded_cents').notNull().default(0),
     refundNotes: text('refund_notes'),
+    /**
+     * The card processor that took this payment through the console, when one did ('stripe' is
+     * test mode only). Null: recorded by hand, or imported from Salesforce. Only a payment with a
+     * processor can be refunded from here.
+     */
+    provider: text('provider').$type<CardProvider>(),
     paidAt: timestamp('paid_at', { withTimezone: true }).notNull().defaultNow(),
     /** One payment per key: a double tap or a retry on a weak connection records it once. */
     idempotencyKey: text('idempotency_key'),
@@ -475,6 +481,115 @@ export const brssPayments = tenantTable(
     index('brss_payments_paid_idx').on(t.businessId, t.environment, t.paidAt),
     uniqueIndex('brss_payments_idempotency_key').on(t.businessId, t.environment, t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
   ],
+);
+
+// ---- card payments -------------------------------------------------------------------------------
+
+/** 'stripe' runs in Stripe's test mode only; 'simulator' is pretend money for development and tests. */
+export type CardProvider = 'stripe' | 'simulator';
+
+/**
+ * The customer at the card processor this console charges through (Stripe test mode for now).
+ * Kept apart from Salesforce's own reference (brss_customer_profiles.stripe_customer_ref), which
+ * belongs to the live Stripe account.
+ */
+export const brssCardCustomers = tenantTable(
+  'brss_card_customers',
+  {
+    customerId: uuid('customer_id').notNull(),
+    provider: text('provider').$type<CardProvider>().notNull(),
+    customerRef: text('customer_ref').notNull(),
+  },
+  (t) => [
+    sameTenant('brss_card_customers_customer_fk', t, t.customerId, customers),
+    uniqueIndex('brss_card_customers_one').on(t.businessId, t.environment, t.customerId, t.provider),
+  ],
+);
+
+/**
+ * A customer's saved card: the processor's reference and what is printed on it (brand, last four
+ * digits, expiry). Never a card number: the card is typed on the processor's own page.
+ */
+export const brssSavedCards = tenantTable(
+  'brss_saved_cards',
+  {
+    customerId: uuid('customer_id').notNull(),
+    provider: text('provider').$type<CardProvider>().notNull(),
+    methodRef: text('method_ref').notNull(),
+    brand: text('brand').notNull().default('Card'),
+    last4: text('last4').notNull().default(''),
+    expMonth: integer('exp_month'),
+    expYear: integer('exp_year'),
+  },
+  (t) => [
+    sameTenant('brss_saved_cards_customer_fk', t, t.customerId, customers),
+    uniqueIndex('brss_saved_cards_method').on(t.businessId, t.environment, t.provider, t.methodRef),
+    index('brss_saved_cards_customer_idx').on(t.businessId, t.environment, t.customerId),
+  ],
+);
+
+export type CardAttemptStatus = 'created' | 'waiting' | 'succeeded' | 'failed' | 'cancelled';
+export type CardAttemptPurpose = 'payment' | 'fee' | 'overdue_storage' | 'save_card';
+
+/**
+ * One try at charging a card (or saving one), written down BEFORE the processor is asked, so
+ * nothing is ever charged without a record of it. Lines are marked paid and the payment row is
+ * written only once the processor says the money was taken (docs/brss/payments.md).
+ *   created   → we are asking the processor (a saved card), or about to send them to its page
+ *   waiting   → on the processor's own page, where the card is typed
+ *   succeeded → charged: paymentId is the payment it made · failed / cancelled → nothing charged
+ */
+export const brssCardAttempts = tenantTable(
+  'brss_card_attempts',
+  {
+    purpose: text('purpose').$type<CardAttemptPurpose>().notNull().default('payment'),
+    status: text('status').$type<CardAttemptStatus>().notNull().default('created'),
+    provider: text('provider').$type<CardProvider>().notNull(),
+    orderId: uuid('order_id'),
+    customerId: uuid('customer_id').notNull(),
+    appointmentId: uuid('appointment_id'),
+    /** The order lines this charge pays, fixed when it starts. */
+    lineIds: jsonb('line_ids').$type<string[]>().notNull().default([]),
+    amountCents: integer('amount_cents').notNull().default(0),
+    subtotalCents: integer('subtotal_cents').notNull().default(0),
+    discountCents: integer('discount_cents').notNull().default(0),
+    taxCents: integer('tax_cents').notNull().default(0),
+    tipCents: integer('tip_cents').notNull().default(0),
+    /** The saved card charged, or null for a card typed on the processor's page. */
+    savedCardId: uuid('saved_card_id'),
+    /** Keep a card typed on the processor's page for later charges (fees, overdue storage). */
+    saveCard: boolean('save_card').notNull().default(false),
+    /** The processor's page (Checkout session) and charge (payment intent) references. */
+    checkoutRef: text('checkout_ref'),
+    providerRef: text('provider_ref'),
+    failureReason: text('failure_reason'),
+    paymentId: uuid('payment_id'),
+    /** One attempt per key: the form's one-time key, so a double tap starts one charge. */
+    idempotencyKey: text('idempotency_key').notNull(),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    settledAt: timestamp('settled_at', { withTimezone: true }),
+  },
+  (t) => [
+    sameTenant('brss_card_attempts_order_fk', t, t.orderId, brssOrders),
+    sameTenant('brss_card_attempts_customer_fk', t, t.customerId, customers),
+    sameTenant('brss_card_attempts_appointment_fk', t, t.appointmentId, brssAppointments),
+    sameTenant('brss_card_attempts_payment_fk', t, t.paymentId, brssPayments),
+    uniqueIndex('brss_card_attempts_key').on(t.businessId, t.environment, t.idempotencyKey),
+    index('brss_card_attempts_order_idx').on(t.businessId, t.environment, t.orderId, t.status),
+    index('brss_card_attempts_open_idx').on(t.businessId, t.environment, t.status, t.createdAt),
+  ],
+);
+
+/** News from the card processor (webhooks), each event stored once by its id. */
+export const brssCardEvents = tenantTable(
+  'brss_card_events',
+  {
+    eventId: text('event_id').notNull(),
+    type: text('type').notNull(),
+    result: text('result'),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('brss_card_events_event').on(t.businessId, t.environment, t.eventId)],
 );
 
 // ---- manager tools -------------------------------------------------------------------------------

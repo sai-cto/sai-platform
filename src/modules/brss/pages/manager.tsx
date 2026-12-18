@@ -20,7 +20,7 @@ import { getOutboxMessage, listOutbox } from '../services/outbox';
 import { deliveriesByDorm, paidByYear, referrers, remindersSent, runReport, storageEnding, unpaidOrders } from '../services/reports';
 import { DialogButton } from './dialog-button';
 import { HousingImport } from './housing-import';
-import { Empty, ExportButton, Fact, Facts, hrefWith, Loadable, Note, PageLink, Section, Select } from './parts';
+import { activeFilters, Empty, ExportButton, Fact, Facts, FilterBar, FilterCheck, FilterField, hrefWith, Loadable, Note, PageLink, Pills, Section, Select } from './parts';
 
 // ---- campus move requests --------------------------------------------------------------------
 
@@ -93,13 +93,7 @@ export function MovesPage({ ctx, basePath, searchParams }: PortalPageProps) {
           ) : null
         }
       />
-      <nav aria-label="Status" className="flex flex-wrap gap-2 text-sm">
-        {[undefined, ...MOVE_STATUSES].map((s) => (
-          <a key={s ?? 'all'} href={hrefWith(here, {}, { status: s })} className={`inline-flex h-11 items-center rounded-md border px-3 sm:h-8 ${searchParams.status === s || (!s && !searchParams.status) ? 'border-[#B31B1B] bg-red-50' : 'border-zinc-300 bg-white'}`}>
-            {s ? MOVE_STATUS_LABELS[s] : 'All'}
-          </a>
-        ))}
-      </nav>
+      <Pills label="Status" items={[undefined, ...MOVE_STATUSES].map((s) => ({ key: s ?? 'all', label: s ? MOVE_STATUS_LABELS[s] : 'All', href: hrefWith(here, {}, { status: s }), active: searchParams.status === s || (!s && !searchParams.status) }))} />
       <Section title="Requests" flush>
         <Loadable load={() => listMoveRequests(ctx, { status: searchParams.status, page })} what="move requests">
           {({ rows, total }) =>
@@ -182,18 +176,17 @@ export function IssuesPage({ ctx, basePath, searchParams }: PortalPageProps) {
       <Loadable load={() => listIssues(ctx, { open, area: searchParams.area, page })} what="the issue log">
         {({ rows, total, areas }) => (
           <>
-            <form action={here} className="flex flex-wrap items-end gap-2">
-              <Select name="area" defaultValue={searchParams.area ?? ''} aria-label="Area" className="w-48">
-                <option value="">Every area</option>
-                {areas.map((a) => (
-                  <option key={a}>{a}</option>
-                ))}
-              </Select>
-              <label className="flex items-center gap-1 text-sm">
-                <input type="checkbox" name="open" value="1" defaultChecked={open} /> Open only
-              </label>
-              <button className="inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm sm:h-9">Apply</button>
-            </form>
+            <FilterBar action={here} active={activeFilters(searchParams, ['area', 'open'])} clearHref={here}>
+              <FilterField label="Area" htmlFor="is-area" className="w-full sm:w-48">
+                <Select id="is-area" name="area" defaultValue={searchParams.area ?? ''}>
+                  <option value="">Every area</option>
+                  {areas.map((a) => (
+                    <option key={a}>{a}</option>
+                  ))}
+                </Select>
+              </FilterField>
+              <FilterCheck name="open" label="Open only" checked={open} />
+            </FilterBar>
             <Section title={`Issues (${total})`} flush>
               {rows.length === 0 ? (
                 <Empty title="Nothing logged" />
@@ -261,9 +254,9 @@ export function OutboxPage({ ctx, basePath, searchParams }: PortalPageProps) {
                 <Table>
                   <thead>
                     <tr>
-                      <Th>Saved</Th>
-                      <Th>Channel</Th>
-                      <Th>To</Th>
+                      <Th className="max-sm:hidden">Saved</Th>
+                      <Th className="max-md:hidden">Channel</Th>
+                      <Th className="max-sm:hidden">To</Th>
                       <Th>Subject</Th>
                       <Th>Status</Th>
                     </tr>
@@ -271,11 +264,12 @@ export function OutboxPage({ ctx, basePath, searchParams }: PortalPageProps) {
                   <tbody>
                     {rows.map((m) => (
                       <tr key={m.id} data-testid="outbox-row">
-                        <Td>{formatDateTime(m.createdAt)}</Td>
-                        <Td>{m.channel === 'sms' ? 'Text' : 'Email'}</Td>
-                        <Td>{m.toAddress ?? '—'}</Td>
+                        <Td className="whitespace-nowrap max-sm:hidden">{formatDateTime(m.createdAt)}</Td>
+                        <Td className="max-md:hidden">{m.channel === 'sms' ? 'Text' : 'Email'}</Td>
+                        <Td className="max-sm:hidden">{m.toAddress ?? '—'}</Td>
                         <Td>
                           <PageLink href={`${basePath}/outbox/${m.id}`}>{m.subject}</PageLink>
+                          <span className="block text-xs text-zinc-500 sm:hidden">{[m.toAddress, formatDateTime(m.createdAt)].filter(Boolean).join(' · ')}</span>
                         </Td>
                         <Td>
                           <Badge>Saved, not sent</Badge>
@@ -348,26 +342,17 @@ export function ReportsPage({ ctx, basePath, searchParams }: PortalPageProps) {
   return (
     <div className="space-y-4">
       <PageHeader title="Reports" description="Test orders are left out of every report." actions={<ExportButton ctx={ctx} list={report.key} searchParams={exportParams} />} />
-      <nav aria-label="Reports" className="flex flex-wrap gap-2 text-sm">
-        {REPORTS.map((r) => (
-          <a key={r.key} href={`${here}?report=${r.key}`} data-testid={`report-${r.key}`} className={`inline-flex h-11 items-center rounded-md border px-3 sm:h-8 ${r.key === report.key ? 'border-[#B31B1B] bg-red-50 font-medium' : 'border-zinc-300 bg-white'}`}>
-            {r.label}
-          </a>
-        ))}
-      </nav>
+      <Pills label="Reports" testIdPrefix="report" items={REPORTS.map((r) => ({ key: r.key, label: r.label, href: `${here}?report=${r.key}`, active: r.key === report.key }))} />
       {report.key === 'deliveries' ? (
-        <form action={here} className="flex flex-wrap items-end gap-2">
+        <FilterBar action={here} active={1}>
           <input type="hidden" name="report" value="deliveries" />
-          <label className="text-xs text-zinc-600">
-            From
-            <input type="date" name="from" defaultValue={from} className={`${inputClass} w-40`} />
-          </label>
-          <label className="text-xs text-zinc-600">
-            To
-            <input type="date" name="to" defaultValue={to} className={`${inputClass} w-40`} />
-          </label>
-          <button className="inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm sm:h-9">Show</button>
-        </form>
+          <FilterField label="Deliveries from" htmlFor="rf-from" className="w-[calc(50%-0.375rem)] sm:w-40">
+            <input id="rf-from" type="date" name="from" defaultValue={from} className={inputClass} />
+          </FilterField>
+          <FilterField label="To" htmlFor="rf-to" className="w-[calc(50%-0.375rem)] sm:w-40">
+            <input id="rf-to" type="date" name="to" defaultValue={to} className={inputClass} />
+          </FilterField>
+        </FilterBar>
       ) : null}
       <Section title={report.label} flush>
         {report.key === 'deliveries' ? (

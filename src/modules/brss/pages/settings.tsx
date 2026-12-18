@@ -28,7 +28,7 @@ import { today } from '../services/common';
 import { getSettings } from '../services/settings';
 import { SWITCHES, type BrssSettings } from '../settings';
 import { DialogButton } from './dialog-button';
-import { Check, Empty, hrefWith, Loadable, Note, Section, Select } from './parts';
+import { Check, Empty, hrefWith, Loadable, Note, Pills, Section, Select } from './parts';
 
 /** The areas of Settings (also the manifest's settingsAreas), followed by the console's Business settings and People and access. */
 export const SETTINGS_AREAS = [
@@ -38,15 +38,7 @@ export const SETTINGS_AREAS = [
 ] as const;
 
 function Tabs({ here, active, tabs }: { here: string; active: string; tabs: readonly { key: string; label: string }[] }) {
-  return (
-    <nav aria-label="Sections" className="flex flex-wrap gap-2 text-sm">
-      {tabs.map((t) => (
-        <a key={t.key} href={hrefWith(here, {}, { tab: t.key })} className={`inline-flex h-11 items-center rounded-md border px-3 sm:h-8 ${t.key === active ? 'border-[#B31B1B] bg-red-50 font-medium' : 'border-zinc-300 bg-white'}`}>
-          {t.label}
-        </a>
-      ))}
-    </nav>
-  );
+  return <Pills label="Sections" items={tabs.map((t) => ({ key: t.key, label: t.label, href: hrefWith(here, {}, { tab: t.key }), active: t.key === active }))} />;
 }
 
 function NumberField({ s, k, label, help, dollars }: { s: BrssSettings; k: keyof BrssSettings; label: string; help?: string; dollars?: boolean }) {
@@ -338,38 +330,48 @@ export async function PricesPage({ ctx, basePath, searchParams }: PortalPageProp
                 <thead>
                   <tr>
                     <Th>Product</Th>
-                    <Th>Family</Th>
-                    <Th>Used as</Th>
+                    <Th className="max-sm:hidden">Used as</Th>
                     <Th className="text-right">Price</Th>
-                    <Th>Active</Th>
+                    <Th className="max-sm:hidden">Active</Th>
                     <Th />
                   </tr>
                 </thead>
                 <tbody data-testid="price-list">
-                  {[...catalog.products]
-                    .sort((a, b) => a.family.localeCompare(b.family) || a.name.localeCompare(b.name))
-                    .map((p) => {
-                      const term = catalog.termProducts.find((t) => t.productId === p.id);
-                      return (
-                        <tr key={p.id}>
-                          <Td>
-                            {p.name}
-                            {term ? <span className="block text-xs text-zinc-500">{`${term.termMonths}-month term${term.isOverweight ? ', overweight' : ''}`}</span> : null}
-                          </Td>
-                          <Td>{p.family}</Td>
-                          <Td>{p.role ? ROLE_LABELS[p.role] : '—'}</Td>
-                          <Td className="text-right tabular-nums">{formatMoney(p.priceCents)}</Td>
-                          <Td>{p.isActive ? 'Yes' : <Badge>Off</Badge>}</Td>
-                          <Td className="text-right">
-                            <DialogButton label="Edit" title={`Edit ${p.name}`} wide>
-                              <ActionForm action={updateProductAction.bind(null, slug, mode, p.id)} submitLabel="Save" resetOnSuccess={false}>
-                                <ProductFields value={p} />
-                              </ActionForm>
-                            </DialogButton>
-                          </Td>
-                        </tr>
-                      );
-                    })}
+                  {/* Grouped by family (Storage, Shipping, Supplies, Misc …), each with its own heading row. */}
+                  {[...new Set(catalog.products.map((p) => p.family))]
+                    .sort((a, b) => a.localeCompare(b))
+                    .flatMap((family) => [
+                      <tr key={`family-${family}`}>
+                        <th colSpan={5} scope="colgroup" className="border-b border-zinc-200 bg-zinc-50/70 px-3 pt-4 pb-1.5 text-left text-xs font-semibold text-zinc-700">
+                          {family} <span className="font-normal text-zinc-500">· {catalog.products.filter((p) => p.family === family).length}</span>
+                        </th>
+                      </tr>,
+                      ...catalog.products
+                        .filter((p) => p.family === family)
+                        .sort((a, b) => a.name.localeCompare(b.name))
+                        .map((p) => {
+                          const term = catalog.termProducts.find((t) => t.productId === p.id);
+                          return (
+                            <tr key={p.id} className={p.isActive ? undefined : 'text-zinc-500'}>
+                              <Td>
+                                {p.name}
+                                {term ? <span className="block text-xs text-zinc-500">{`${term.termMonths}-month term${term.isOverweight ? ', overweight' : ''}`}</span> : null}
+                                {p.role ? <span className="block text-xs text-zinc-500 sm:hidden">{ROLE_LABELS[p.role]}</span> : null}
+                              </Td>
+                              <Td className="text-zinc-600 max-sm:hidden">{p.role ? ROLE_LABELS[p.role] : ''}</Td>
+                              <Td className="text-right tabular-nums">{formatMoney(p.priceCents)}</Td>
+                              <Td className="max-sm:hidden">{p.isActive ? 'Yes' : <Badge>Off</Badge>}</Td>
+                              <Td className="text-right">
+                                <DialogButton label="Edit" title={`Edit ${p.name}`} wide>
+                                  <ActionForm action={updateProductAction.bind(null, slug, mode, p.id)} submitLabel="Save" resetOnSuccess={false}>
+                                    <ProductFields value={p} />
+                                  </ActionForm>
+                                </DialogButton>
+                              </Td>
+                            </tr>
+                          );
+                        }),
+                    ])}
                 </tbody>
               </Table>
             )}

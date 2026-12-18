@@ -40,6 +40,8 @@ export const settingsSchema = z.object({
   // ---- switches ----
   /** Charge a monthly fee for storage that has run over. Kept OFF (see decision log). */
   chargeOverdueStorage: z.boolean(),
+  /** Charge late reschedule, late cancellation and no-show fees to the saved card at once. */
+  chargeFeesToSavedCard: z.boolean(),
   sendStorageEndEmails: z.boolean(),
   sendReminderEmails: z.boolean(),
   sendTextReminders: z.boolean(),
@@ -72,6 +74,8 @@ export const DEFAULT_SETTINGS: BrssSettings = {
   storageGraceDays: 14,
   managerAlertEmail: '', // a manager enters it on the Settings page
   chargeOverdueStorage: false,
+  // Salesforce charged these fees to the saved card at once; off until the managers decide.
+  chargeFeesToSavedCard: false,
   sendStorageEndEmails: true,
   sendReminderEmails: true,
   sendTextReminders: false,
@@ -96,7 +100,8 @@ export function mergeSettings(stored: Record<string, unknown> | null | undefined
 export const SWITCHES: { key: keyof BrssSettings; label: string; help: string }[] = [
   { key: 'enforceBlockedDates', label: 'Refuse bookings on blocked dates', help: 'A manager can still override on one booking.' },
   { key: 'enforceMinNotice', label: 'Refuse bookings inside the minimum notice', help: 'A manager can still override on one booking.' },
-  { key: 'chargeOverdueStorage', label: 'Charge for overdue storage', help: 'When on, orders past the grace period are listed as due a monthly overdue charge. Keep off until you decide to charge. No card is ever charged automatically in this phase.' },
+  { key: 'chargeOverdueStorage', label: 'Charge for overdue storage', help: 'When on, once the grace period is over the monthly overdue fee (a quarter of what was paid, plus tax) is added to the order and charged to the saved card, every month until the items are delivered or discarded. Without a card it stays unpaid and an issue is raised. Cards are charged in Test mode only, for now.' },
+  { key: 'chargeFeesToSavedCard', label: 'Charge late fees to the saved card', help: 'Late reschedule, late cancellation and no-show fees are charged to the customer’s saved card at once, as Salesforce did. Without a card, or if it is refused, the fee stays unpaid on the order. Test mode only, for now.' },
   { key: 'sendStorageEndEmails', label: 'Storage-end notices', help: 'Notice 14 days before storage ends and a final warning 2 days before. In this phase they are saved to the outbox, not sent.' },
   { key: 'sendReminderEmails', label: 'Appointment reminder emails', help: 'A week before and the day before. Saved to the outbox, not sent.' },
   { key: 'sendTextReminders', label: 'Appointment reminder texts', help: 'Day-before text for customers who asked for texts. Saved to the outbox, not sent.' },

@@ -15,7 +15,7 @@ import { P } from '../permissions';
 import { hasLocation, locationText } from '../rules';
 import { PAGE_SIZE, pageOf } from '../services/common';
 import { findItemsByNumber, getItem, listItems } from '../services/items';
-import { Empty, ExportButton, Fact, Facts, hrefWith, ItemStatusBadge, Loadable, LocationFields, OrderStatusBadge, PageLink, Section, Select, BrssBanner } from './parts';
+import { activeFilters, Empty, ExportButton, FilterBar, FilterCheck, FilterField, Fact, Facts, hrefWith, ItemStatusBadge, Loadable, LocationFields, OrderStatusBadge, PageLink, Section, Select, BrssBanner } from './parts';
 
 export function ItemsPage({ ctx, basePath, searchParams }: PortalPageProps) {
   const page = pageOf(searchParams.page);
@@ -25,35 +25,42 @@ export function ItemsPage({ ctx, basePath, searchParams }: PortalPageProps) {
   return (
     <div className="space-y-4">
       <PageHeader title="Items and warehouse" description="Every stored item and where it is. Tick items to give them one location." actions={<ExportButton ctx={ctx} list="items" searchParams={searchParams} />} />
-      <form className="flex flex-wrap items-end gap-2" action={here}>
-        <input name="q" defaultValue={searchParams.q ?? ''} placeholder="Item #, description, customer, order #" aria-label="Search items" className={`${inputClass} w-64`} />
-        <Select name="status" defaultValue={searchParams.status ?? ''} aria-label="Status" className="w-48">
-          <option value="">Any status</option>
-          {ARTICLE_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {ARTICLE_STATUS_LABELS[s]}
-            </option>
-          ))}
-        </Select>
-        <Select name="type" defaultValue={searchParams.type ?? ''} aria-label="Type" className="w-40">
-          <option value="">Any type</option>
-          {ARTICLE_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {ARTICLE_TYPE_LABELS[t]}
-            </option>
-          ))}
-        </Select>
-        <Select name="warehouse" defaultValue={searchParams.warehouse ?? ''} aria-label="Warehouse" className="w-40">
-          <option value="">Any warehouse</option>
-          {WAREHOUSES.map((w) => (
-            <option key={w}>{w}</option>
-          ))}
-        </Select>
-        <label className="flex items-center gap-1 text-sm">
-          <input type="checkbox" name="missing" value="1" defaultChecked={filters.missing} data-testid="filter-missing" /> Missing a location
-        </label>
-        <button className="inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm sm:h-9">Apply</button>
-      </form>
+      <FilterBar
+        action={here}
+        active={activeFilters(searchParams, ['status', 'type', 'warehouse', 'missing'])}
+        clearHref={here}
+        search={<input name="q" type="search" defaultValue={searchParams.q ?? ''} placeholder="Item number, description, customer or order number" aria-label="Search items" className={inputClass} />}
+      >
+        <FilterField label="Status" htmlFor="if-status" className="w-[calc(50%-0.375rem)] sm:w-48">
+          <Select id="if-status" name="status" defaultValue={searchParams.status ?? ''}>
+            <option value="">Any status</option>
+            {ARTICLE_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {ARTICLE_STATUS_LABELS[s]}
+              </option>
+            ))}
+          </Select>
+        </FilterField>
+        <FilterField label="Type" htmlFor="if-type" className="w-[calc(50%-0.375rem)] sm:w-40">
+          <Select id="if-type" name="type" defaultValue={searchParams.type ?? ''}>
+            <option value="">Any type</option>
+            {ARTICLE_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {ARTICLE_TYPE_LABELS[t]}
+              </option>
+            ))}
+          </Select>
+        </FilterField>
+        <FilterField label="Warehouse" htmlFor="if-wh" className="w-[calc(50%-0.375rem)] sm:w-40">
+          <Select id="if-wh" name="warehouse" defaultValue={searchParams.warehouse ?? ''}>
+            <option value="">Any warehouse</option>
+            {WAREHOUSES.map((w) => (
+              <option key={w}>{w}</option>
+            ))}
+          </Select>
+        </FilterField>
+        <FilterCheck name="missing" label="Missing a location" checked={filters.missing} testId="filter-missing" />
+      </FilterBar>
       <Loadable load={() => listItems(ctx, filters)} what="items">
         {({ rows, total }) =>
           rows.length === 0 ? (
@@ -68,9 +75,9 @@ export function ItemsPage({ ctx, basePath, searchParams }: PortalPageProps) {
                     <tr>
                       {canWrite ? <Th className="w-8" /> : null}
                       <Th>Item</Th>
-                      <Th>Type</Th>
-                      <Th>Customer</Th>
-                      <Th>Order</Th>
+                      <Th className="max-md:hidden">Type</Th>
+                      <Th className="max-sm:hidden">Customer</Th>
+                      <Th className="max-lg:hidden">Order</Th>
                       <Th>Status</Th>
                       <Th>Location</Th>
                     </tr>
@@ -87,9 +94,9 @@ export function ItemsPage({ ctx, basePath, searchParams }: PortalPageProps) {
                           <PageLink href={`${basePath}/items/${article.id}`}>{article.articleNumber}</PageLink>
                           {article.description ? <span className="block text-xs text-zinc-500">{article.description}</span> : null}
                         </Td>
-                        <Td>{ARTICLE_TYPE_LABELS[article.type]}</Td>
-                        <Td>{`${firstName ?? ''} ${lastName ?? ''}`.trim() || '—'}</Td>
-                        <Td>{orderId ? <PageLink href={`${basePath}/orders/${orderId}`}>{orderNumber}</PageLink> : '—'}</Td>
+                        <Td className="max-md:hidden">{ARTICLE_TYPE_LABELS[article.type]}</Td>
+                        <Td className="max-sm:hidden">{`${firstName ?? ''} ${lastName ?? ''}`.trim() || '—'}</Td>
+                        <Td className="max-lg:hidden">{orderId ? <PageLink href={`${basePath}/orders/${orderId}`}>{orderNumber}</PageLink> : '—'}</Td>
                         <Td>
                           <ItemStatusBadge status={article.status} />
                         </Td>
@@ -155,7 +162,7 @@ export async function ItemPage({ ctx, params, basePath }: PortalPageProps) {
       </div>
       <Section title="Orders" flush>
         {orders.length === 0 ? (
-          <Empty title="Not on any order" />
+          <Empty compact title="Not on any order" />
         ) : (
           <Table>
             <thead>

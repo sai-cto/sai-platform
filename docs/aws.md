@@ -96,6 +96,7 @@ secret value in a file in this repository.
 | `CORNELLIAN_SHOPIFY_CLIENT_ID`, `CORNELLIAN_SHOPIFY_CLIENT_SECRET` (or `CORNELLIAN_SHOPIFY_ADMIN_TOKEN` for an older custom app) | secrets `sai/console/cornellian-shopify-{client-id,client-secret,admin-token}` (optional, read only: `scripts/aws/cornellian-shopify-setup.sh`, docs/cornellian.md) |
 | `AUTHORIZENET_SANDBOX_API_LOGIN_ID`, `AUTHORIZENET_SANDBOX_TRANSACTION_KEY`, `AUTHORIZENET_SANDBOX_SIGNATURE_KEY` | secrets `sai/console/authorizenet-sandbox-{api-login-id,transaction-key,signature-key}` (docs/hhmc-payments.md) |
 | `AUTHORIZENET_LIVE_*` and `AUTHORIZENET_LIVE_ENABLED` | secrets `sai/console/authorizenet-live-…`; passed only when `.env.aws` has `AUTHORIZENET_LIVE=true` (CTO approval) |
+| `BRSS_STRIPE_SECRET_KEY`, `BRSS_STRIPE_WEBHOOK_SECRET`; `BRSS_CARD_PROCESSOR` (`stripe`) | secrets `sai/console/brss-stripe-test-{secret-key,webhook-secret}` (Stripe TEST mode only; `BRSS_CARD_PROCESSOR` is set once the key exists: docs/brss/payments.md) |
 | `PAYMENT_PROVIDER` (`authorizenet`) | set by `scripts/aws/console-service.sh` once the three sandbox secrets exist |
 
 To change a secret: `scripts/aws/set-secret.sh <name>` (it reads the value from your keyboard,

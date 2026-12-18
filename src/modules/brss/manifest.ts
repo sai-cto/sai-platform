@@ -8,6 +8,7 @@ import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { defineModule } from '@/core/modules/contract';
 import { formatMoney, formatNumber } from '@/ui/format';
 import { ENTITIES, orderEntity } from './entities';
+import { CardReturnPage } from './pages/card-return';
 import { AppointmentPage, AppointmentsPage, CalendarPage } from './pages/appointments';
 import { CustomerPage, CustomersPage } from './pages/customers';
 import { HomePage, TodayVisits } from './pages/home';
@@ -24,6 +25,9 @@ import { seedDemoData } from './seed';
 import { today } from './services/common';
 import { staffExports } from './services/exports';
 import { searchBrss } from './services/search';
+import { catchUpCardAttempts, chargeOverdueStorage, handleCardEvent } from './services/payments';
+import { readCardEvent } from './payments/stripe';
+import type { CardEvent } from './payments/types';
 
 export const brssModule = defineModule({
   key: 'brss',
@@ -32,7 +36,7 @@ export const brssModule = defineModule({
   status: 'in_development',
   description: 'Storage and shipping for Cornell students: orders, appointments, items in the warehouse, and the crew app.',
   plannedScope: [
-    'Card payments through Authorize.net (now: record what was paid and how)',
+    'Card payments with live money (now: Stripe test mode, in Test mode only; live mode records what was paid and how)',
     'Customer emails and texts actually sent (now: saved to the outbox with a preview)',
     'The customer booking website',
     'Google Maps and route planning',
@@ -42,23 +46,24 @@ export const brssModule = defineModule({
 
   portals: {
     staff: {
-      // Crew see Home (today's visits) and Find item; managers see everything.
+      // Crew see Home (today's visits) and Find item; managers see everything. Ordered by how
+      // often a manager opens them: the day's work first, then lists, then the office pages.
       nav: [
         { label: 'Home', path: '' },
-        { label: 'Performance', path: 'performance' },
         { label: 'Calendar', path: 'calendar' },
         { label: 'Orders', path: 'orders' },
         { label: 'Appointments', path: 'appointments' },
         { label: 'Customers', path: 'customers' },
         { label: 'Items', path: 'items' },
+        { label: 'Find item', path: 'find-item' },
         { label: 'Campus moves', path: 'moves' },
-        { label: 'Reports', path: 'reports' },
         { label: 'Outbox', path: 'outbox' },
         { label: 'Issues', path: 'issues' },
-        { label: 'Housing import', path: 'housing' },
+        { label: 'Reports', path: 'reports' },
+        { label: 'Performance', path: 'performance' },
         { label: 'Price list', path: 'prices' },
+        { label: 'Housing import', path: 'housing' },
         { label: 'Settings', path: 'settings' },
-        { label: 'Find item', path: 'find-item' },
       ],
       // prettier-ignore
       routes: [
@@ -66,6 +71,8 @@ export const brssModule = defineModule({
         { path: 'performance', title: 'Performance', permission: P.reportsRead, component: PerformancePage },
         { path: 'today', title: 'Today', permission: P.crewUse, component: TodayVisits },
         { path: 'visits/:id', title: 'Visit', permission: P.crewUse, component: VisitPage },
+        // Back from Stripe's card page (crew for their visit, managers for any order).
+        { path: 'card-return/:id', title: 'Card payment', permission: P.crewUse, component: CardReturnPage },
         { path: 'find-item', title: 'Find item', permission: P.itemsWrite, component: FindItemPage },
         { path: 'calendar', title: 'Calendar', permission: P.ordersRead, component: CalendarPage },
         { path: 'orders', title: 'Orders', permission: P.ordersRead, component: OrdersPage },
@@ -144,6 +151,24 @@ export const brssModule = defineModule({
       paid: { at: brssPayments.paidAt },
       where: eq(brssPayments.kind, 'charge'),
       note: 'Payment records, Salesforce history included',
+    },
+  ],
+  // Card payments (Stripe test mode): open attempts nobody heard back about are looked up at
+  // Stripe; the monthly overdue storage charge runs only where its switch is on.
+  scheduledTasks: [
+    { key: 'brss.card-catch-up', run: (s, now) => catchUpCardAttempts(s.ctx, now) },
+    // Runs only where Settings → "Charge for overdue storage" is on (checked by the service).
+    { key: 'brss.overdue-storage', run: (s, now) => chargeOverdueStorage(s.ctx, now) },
+  ],
+  // Stripe's test-mode webhook, at /api/public/hooks/brss/card-events (docs/brss/payments.md).
+  // Nothing runs until Stripe's signature is checked and the event is from test mode; test-mode
+  // payments belong to the console's Test mode, so that is where they are recorded.
+  publicIntakes: [
+    {
+      key: 'brss.card-events',
+      permissions: [P.paymentsRead, P.paymentsWrite, P.crewUse, P.ordersRead, P.ordersWrite, P.appointmentsManage],
+      webhook: { environment: 'sandbox', read: (payload, headers) => readCardEvent(payload, headers.get('stripe-signature')) },
+      run: (ctx, body) => handleCardEvent(ctx, body as CardEvent).then(() => undefined),
     },
   ],
   seedDemoData,

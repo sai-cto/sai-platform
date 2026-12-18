@@ -15,11 +15,13 @@ import type { ActionResult } from '@/ui/action-form';
 import { formatMoney } from '@/ui/format';
 import { addBlockedDate, cancelAppointment, createAppointment, markNoShow, removeBlockedDate, rescheduleAppointment, saveTruck, setAppointmentStatus, updateAppointment, type AppointmentInput } from './services/appointments';
 import { createProduct, removeZipZone, saveZipZone, saveZoneRate, updateProduct } from './services/catalog';
-import { addEarlierItems, addVisitItems, addVisitLine, answerPacking, completeVisit, crewEnRoute, crewNoShow, markDelivered, recordVisitPayment, removeVisitItem, removeVisitLine, reportIssue, setVisitLocations } from './services/crew';
+import { addEarlierItems, addVisitItems, addVisitLine, answerPacking, completeVisit, crewEnRoute, crewNoShow, markDelivered, payVisitByCard, recordVisitPayment, removeVisitItem, removeVisitLine, reportIssue, setVisitLocations } from './services/crew';
 import { createCustomer, updateCustomer, type CustomerForm } from './services/customers';
 import { setLocationForMany, setOrderItemsStatus, updateItem } from './services/items';
 import { applyHousing, createMoveRequest, previewHousing, setIssueResolved, updateMoveRequest, type HousingResult, type MoveInput } from './services/manager';
-import { addOrderLine, createOrder, markDiscarded, recordPayment, recordRefund, removeOrderLine, setOrderStatus, updateOrder, type OrderEdit, type OrderInput } from './services/orders';
+import { addOrderLine, createOrder, markDiscarded, recordPayment, removeOrderLine, setOrderStatus, updateOrder, type OrderEdit, type OrderInput } from './services/orders';
+import { cancelCardAttempt, chargeFeeIfSwitchedOn, officeAccess, payByCard, refundPayment, removeSavedCard, startSavingCard, type CardPayInput, type PayResult } from './services/payments';
+import { P } from './permissions';
 import { recalculateOrder } from './services/recalculate';
 import { saveSettings } from './services/settings';
 import { SWITCHES } from './settings';
@@ -131,15 +133,61 @@ export async function recalculateOrderAction(slug: string, mode: string, id: str
 export async function recordPaymentAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
     const result = await recordPayment(ctx, id, { method: text(form, 'method'), reference: text(form, 'reference'), cardLast4: text(form, 'cardLast4'), discount: text(form, 'discount'), tip: text(form, 'tip'), key: text(form, 'attemptKey') });
-    return result.repeated ? 'That payment was already recorded.' : `Payment of ${formatMoney(result.payment.amountCents)} recorded. No card was charged.`;
+    return result.repeated ? 'That payment was already recorded.' : `Payment of ${formatMoney(result.payment.amountCents)} recorded.`;
   });
 }
 
 export async function refundAction(slug: string, mode: string, id: string, paymentId: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
-    await recordRefund(ctx, id, paymentId, { amount: text(form, 'amount'), notes: text(form, 'notes') });
-    return 'Refund recorded. No money was moved: refund the customer outside this app.';
+    const result = await refundPayment(ctx, id, paymentId, { amount: text(form, 'amount'), notes: text(form, 'notes') });
+    return result.throughProcessor ? `Refunded ${formatMoney(result.cents)} to the card through Stripe (test mode).` : `Refund of ${formatMoney(result.cents)} recorded. No money was moved here: refund the customer outside this app.`;
   });
+}
+
+// ---------------------------------------------------------------- card payments (Stripe test mode)
+
+/** The processor's answer, as the form shows it. A new card goes to the processor's own page. */
+function cardMessage(result: PayResult, paidSuffix = ''): string {
+  if (result.status === 'redirect') redirect(result.url);
+  if (result.status === 'failed') throw new ValidationError(`The card was not charged: ${result.reason}`);
+  if (result.status === 'unknown') return 'Stripe has not answered yet. Nothing is marked paid until it does; this order is checked again in a few minutes. Do not charge the card again.';
+  return result.repeated ? 'That card payment was already taken.' : `Charged ${formatMoney(result.totalCents)} to the card.${paidSuffix}`;
+}
+
+function cardInput(form: FormData): CardPayInput {
+  return { key: text(form, 'attemptKey'), savedCardId: text(form, 'savedCardId') || null, saveCard: ticked(form, 'saveCard'), discount: text(form, 'discount'), tip: text(form, 'tip') };
+}
+
+export async function cardPaymentAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => cardMessage(await payByCard(ctx, officeAccess(id), cardInput(form))));
+}
+
+export async function cancelCardAction(slug: string, mode: string, id: string) {
+  return run(slug, mode, async (ctx) => {
+    const result = await cancelCardAttempt(ctx, id);
+    if (result.status === 'paid') return `The customer had already paid ${formatMoney(result.totalCents)}: it is recorded.`;
+    if (result.status === 'redirect' || result.status === 'unknown') throw new ValidationError('Stripe could not close the card page yet. Try again in a minute.');
+    return 'The card page was closed. Nothing was charged.';
+  });
+}
+
+export async function saveCardAction(slug: string, mode: string, customerId: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    const result = await startSavingCard(ctx, customerId, text(form, 'attemptKey'));
+    if (result.status === 'redirect') redirect(result.url);
+    return 'The card is saved.';
+  });
+}
+
+export async function removeCardAction(slug: string, mode: string, cardId: string) {
+  return run(slug, mode, async (ctx) => {
+    await removeSavedCard(ctx, cardId);
+    return 'Card removed. It can no longer be charged.';
+  });
+}
+
+export async function visitCardPaymentAction(slug: string, mode: string, visitId: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => cardMessage(await payVisitByCard(ctx, visitId, cardInput(form)), ' The visit is complete.'));
 }
 
 export async function discardedAction(slug: string, mode: string, id: string) {
@@ -208,21 +256,24 @@ export async function appointmentStatusAction(slug: string, mode: string, id: st
 export async function rescheduleAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
     const result = await rescheduleAppointment(ctx, id, { day: text(form, 'day'), timeWindow: text(form, 'timeWindow'), waiveFee: ticked(form, 'waiveFee'), override: ticked(form, 'override') });
-    return result.feeCents > 0 ? `Moved. A late reschedule fee of ${formatMoney(result.feeCents)} was added to the order.` : 'Moved. No fee.';
+    const charged = await chargeFeeIfSwitchedOn(ctx, P.appointmentsManage, result.orderId, result.feeLineId);
+    return result.feeCents > 0 ? `Moved. A late reschedule fee of ${formatMoney(result.feeCents)} was added to the order.${charged ? ` ${charged}` : ''}` : 'Moved. No fee.';
   });
 }
 
 export async function cancelAppointmentAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
     const result = await cancelAppointment(ctx, id, { waiveFee: ticked(form, 'waiveFee') });
-    return result.feeCents > 0 ? `Cancelled. A late cancellation fee of ${formatMoney(result.feeCents)} was added to the order.` : 'Cancelled. No fee.';
+    const charged = await chargeFeeIfSwitchedOn(ctx, P.appointmentsManage, result.orderId, result.feeLineId);
+    return result.feeCents > 0 ? `Cancelled. A late cancellation fee of ${formatMoney(result.feeCents)} was added to the order.${charged ? ` ${charged}` : ''}` : 'Cancelled. No fee.';
   });
 }
 
 export async function noShowAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
     const result = await markNoShow(ctx, id, ticked(form, 'waiveFee'));
-    return result.feeCents > 0 ? `Marked No Show. A fee of ${formatMoney(result.feeCents)} was added to the order.` : 'Marked No Show. No fee.';
+    const charged = await chargeFeeIfSwitchedOn(ctx, P.appointmentsManage, result.orderId, result.feeLineId);
+    return result.feeCents > 0 ? `Marked No Show. A fee of ${formatMoney(result.feeCents)} was added to the order.${charged ? ` ${charged}` : ''}` : 'Marked No Show. No fee.';
   });
 }
 
@@ -297,7 +348,7 @@ export async function removeVisitLineAction(slug: string, mode: string, visitId:
 export async function visitPaymentAction(slug: string, mode: string, visitId: string, _p: Form, form: FormData) {
   return run(slug, mode, async (ctx) => {
     const result = await recordVisitPayment(ctx, visitId, { method: text(form, 'method'), reference: text(form, 'reference'), cardLast4: text(form, 'cardLast4'), discount: text(form, 'discount'), tip: text(form, 'tip'), key: text(form, 'attemptKey') });
-    return result.repeated ? 'This payment was already recorded. The visit is complete.' : `Payment of ${formatMoney(result.totalCents)} recorded and the visit is complete. No card was charged.`;
+    return result.repeated ? 'This payment was already recorded. The visit is complete.' : `Payment of ${formatMoney(result.totalCents)} recorded and the visit is complete.`;
   });
 }
 
@@ -317,8 +368,9 @@ export async function deliveredAction(slug: string, mode: string, visitId: strin
 
 export async function crewNoShowAction(slug: string, mode: string, visitId: string) {
   return run(slug, mode, async (ctx) => {
-    await crewNoShow(ctx, visitId);
-    return 'Marked No Show.';
+    const result = await crewNoShow(ctx, visitId);
+    const charged = await chargeFeeIfSwitchedOn(ctx, P.crewUse, result.orderId, result.feeLineId);
+    return charged ? `Marked No Show. ${charged}` : 'Marked No Show.';
   });
 }
 

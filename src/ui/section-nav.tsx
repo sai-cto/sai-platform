@@ -9,17 +9,21 @@ import { SearchButton } from './search-button';
 
 export type SectionLink = { label: string; href: string; active: boolean };
 
+/**
+ * The sections never scroll sideways: when they do not fit on one row they wrap onto the next,
+ * so every section is always visible (a row that scrolls hides the last ones off-screen).
+ */
 export function AppSectionsNav({ links }: { links: SectionLink[] }) {
   if (links.length < 2) return null;
   return (
-    <nav aria-label="App sections" className="mb-4 flex gap-1 overflow-x-auto rounded-lg border border-zinc-200 bg-zinc-50 p-1 print:hidden">
+    <nav aria-label="App sections" data-testid="app-sections" className="mb-4 flex flex-wrap gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-1 print:hidden">
       {links.map((item) => (
         <Link
           key={item.href}
           href={item.href}
           aria-current={item.active ? 'page' : undefined}
           className={cn(
-            'flex min-h-11 shrink-0 items-center rounded-md px-3 py-1.5 text-[13px] whitespace-nowrap text-zinc-600 hover:text-zinc-900 sm:min-h-0',
+            'flex min-h-11 shrink-0 items-center rounded-md px-2.5 py-1.5 text-[13px] whitespace-nowrap sm:px-3 text-zinc-600 hover:text-zinc-900 sm:min-h-0',
             item.active && 'bg-white font-medium text-zinc-900 shadow-sm ring-1 ring-zinc-200',
           )}
         >

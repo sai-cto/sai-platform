@@ -42,9 +42,9 @@ export async function HomePage(props: PortalPageProps) {
               <Tile href={`${basePath}/calendar`} label="Supplies drop-offs today" value={d.today.supplies} hint={`${d.week.supplies} this week`} />
               <Tile href={`${basePath}/calendar`} label="Packing visits today" value={d.today.packing} hint={`${d.week.packing} this week`} />
             </section>
-            <Section title="Needs a person" tone="amber">
+            <Section title="Needs attention" tone="amber">
               <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="needs-attention">
-                <Attention href={`${basePath}/appointments?status=unconfirmed&from=${d.day}`} label="Unconfirmed appointments" n={d.unconfirmed} testId="attention-unconfirmed" />
+                <Attention href={`${basePath}/appointments?status=unconfirmed&from=${d.day}`} label="Appointments to confirm" n={d.unconfirmed} testId="attention-unconfirmed" />
                 <Attention href={`${basePath}/orders?unpaid=1`} label="Orders with unpaid charges" n={d.unpaidOrders} detail={d.unpaidOrders ? `${formatMoney(d.unpaidCents)} outstanding` : undefined} testId="attention-unpaid" />
                 <Attention href={`${basePath}/items?missing=1`} label="Items missing a location" n={d.missingLocations} testId="attention-missing" />
                 <Attention href={`${basePath}/moves?status=new`} label="New campus move requests" n={d.newMoveRequests} testId="attention-moves" />
@@ -116,7 +116,9 @@ function VisitList({ ctx, basePath, day, big = false }: { ctx: PortalPageProps['
     <Loadable load={() => visitsOn(ctx, day)} what="today's visits">
       {({ rows }) =>
         rows.length === 0 ? (
-          <Empty title="No visits on this day">Nothing is booked. Check with a manager if you expected visits.</Empty>
+          <Empty title="No visits on this day" compact={!big}>
+            {big ? 'Nothing is booked. Check with a manager if you expected visits.' : 'Nothing is booked for today.'}
+          </Empty>
         ) : (
           <ul className={cn(big ? 'space-y-3' : 'divide-y divide-zinc-100')} data-testid="visit-list">
             {rows.map(({ appointment: a, orderNumber, orderTypes, isTest }) => (
