@@ -82,9 +82,8 @@ export async function remindersSent(s: Scope, days = 7) {
  * Storage ending and overdue: stored orders whose storage ends within 30 days or has ended,
  * with what the storage-end rules say is due today. Nothing is charged or sent from here.
  */
-export async function storageEnding(s: Scope) {
+export async function storageEnding(s: Scope, day: string = today()) {
   const settings = await loadSettings(s);
-  const day = today();
   const rows = await s.db
     .select({ order: brssOrders, customer: sql<string>`coalesce(trim(${customers.firstName} || ' ' || ${customers.lastName}), '')`, email: customers.email, delivery: sql<boolean>`exists (select 1 from ${brssAppointments} a where a.order_id = ${brssOrders.id} and a.archived_at is null and a.type = 'delivery' and a.status not in ('cancelled', 'no_show'))` })
     .from(brssOrders)

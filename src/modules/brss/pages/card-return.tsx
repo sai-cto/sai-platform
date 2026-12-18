@@ -26,7 +26,7 @@ export async function CardReturnPage({ ctx, params, basePath, searchParams }: Po
       <PageHeader title={savingCard ? 'Saving a card' : 'Card payment'} />
       {result.status === 'paid' ? (
         <Note tone="green" title={`Paid: ${formatMoney(result.totalCents)}`} testId="card-paid">
-          <p>The card was charged{attempt.appointmentId && attempt.purpose === 'payment' ? ' and the visit is complete' : ''}. The receipt is in the outbox.</p>
+          <p>The card was charged{attempt.appointmentId && attempt.purpose === 'payment' ? ' and the visit is complete' : ''}. The receipt is in Emails.</p>
         </Note>
       ) : savingCard && attempt.status === 'succeeded' ? (
         <Note tone="green" title="The card is saved" testId="card-saved">

@@ -49,6 +49,10 @@ export default defineConfig({
       // BRSS card payments on test data with the simulator: never Stripe, even if a test key is set.
       BRSS_CARD_PROCESSOR: 'simulator',
       BRSS_STRIPE_SECRET_KEY: '',
+      // BRSS customer emails: an in-memory fake channel, to the test inbox only (never a customer).
+      BRSS_MAIL_PROVIDER: 'fake',
+      BRSS_MAIL_TEST_TO: 'brss.test.inbox@example.com',
+      BRSS_MAIL_CUSTOMERS: '',
       NEXT_TELEMETRY_DISABLED: '1',
       // The dev server compiles every page the tests open; with HHMC's pages it reached Next's
       // default memory threshold and restarted mid-run (logins then failed). More heap, no restart.

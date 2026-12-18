@@ -635,22 +635,48 @@ export const brssIssues = tenantTable(
  * The outbox: every email or text the app WOULD send. Nothing is sent in this phase; a row
  * here is the preview that was saved. A later phase delivers rows with status 'logged'.
  */
+/**
+ * Where an email stands. "scheduled": waiting for its send time (managers may edit or skip it);
+ * "sending": handed to Microsoft 365, answer not back yet; "sent"; "failed" (with the reason);
+ * "held": could not go (email not set up here, or no test inbox), kept so it can be sent later;
+ * "skipped": a manager stopped it; "logged": saved by an earlier phase or the import, never sent.
+ */
+export type OutboxStatus = 'scheduled' | 'sending' | 'sent' | 'failed' | 'held' | 'skipped' | 'logged';
+
 export const brssOutbox = tenantTable(
   'brss_outbox',
   {
     channel: text('channel').$type<'email' | 'sms'>().notNull().default('email'),
     template: text('template').notNull(),
+    /** The customer's address (who the email is for). */
     toAddress: text('to_address').notNull().default(''),
     subject: text('subject').notNull().default(''),
     body: text('body').notNull().default(''),
     orderId: uuid('order_id'),
     appointmentId: uuid('appointment_id'),
-    /** Always 'logged' in this phase: saved, not sent. */
-    status: text('status').$type<'logged' | 'sent' | 'failed'>().notNull().default('logged'),
+    status: text('status').$type<OutboxStatus>().notNull().default('logged'),
+    /** "auto" (made by an event or a reminder rule) or "custom" (written by a manager). */
+    origin: text('origin').$type<'auto' | 'custom'>().notNull().default('auto'),
+    /** When it goes out (scheduled emails). */
+    sendAt: timestamp('send_at', { withTimezone: true }),
+    /** Makes a reminder rule queue its email once (e.g. "reminder-week:<visit>:<day>"). */
+    dedupeKey: text('dedupe_key'),
+    /** Where it really went: the customer, or the test inbox while customers are not emailed. */
+    sentTo: text('sent_to'),
+    /** True when it went to the test inbox instead of the customer. */
+    testCopy: boolean('test_copy').notNull().default(false),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    provider: text('provider'),
+    trackingId: text('tracking_id'),
+    messageId: text('message_id'),
+    /** Why it failed, was held or was skipped. */
+    note: text('note'),
   },
   (t) => [
     sameTenant('brss_outbox_order_fk', t, t.orderId, brssOrders),
     sameTenant('brss_outbox_appointment_fk', t, t.appointmentId, brssAppointments),
     index('brss_outbox_order_idx').on(t.businessId, t.environment, t.orderId),
+    index('brss_outbox_due_idx').on(t.businessId, t.environment, t.status, t.sendAt),
+    uniqueIndex('brss_outbox_dedupe').on(t.businessId, t.environment, t.dedupeKey),
   ],
 );
