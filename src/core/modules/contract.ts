@@ -223,6 +223,14 @@ export type PublicIntakeDef = {
    * never reachable at that address.
    */
   webhook?: { environment: Environment; read: (payload: string, headers: Headers) => unknown };
+  /**
+   * Set only for a form on the business's own website, served at
+   * /api/public/forms/<business slug>/<key without "<module key>.">, from a browser on one of
+   * `origins()`. `environment()` says where what it sends is saved; null means the form is switched
+   * off and the address does not exist (404). Both are read from the server's settings at each
+   * request, never from the request. Not with `webhook`.
+   */
+  form?: { environment: () => Environment | null; origins: () => string[] };
 };
 
 /**
