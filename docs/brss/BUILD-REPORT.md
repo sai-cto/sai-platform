@@ -6,7 +6,7 @@ Branch `feature/brss-crm` (from `main` at `eacd4e2`). Written 2026-12-06.
 
 **Not yet.** BRSS managers and crew can run a full day without Salesforce, but:
 
-1. **Customers can't pay by card or book online yet.** Authorize.net payments and the customer booking website are Later-phase, so card charges and online bookings still go through Salesforce until they're built.
+1. **Card payments are in Stripe test mode only, and customers can't book online yet.** Card payments, saved cards and refunds work through Stripe on Test mode data (docs/brss/payments.md); live card charges and the customer booking website still go through Salesforce until the owner approves them.
 2. **Customer names and contact details aren't loaded yet.** The cloud export had no personal data, so every migrated customer shows a placeholder name. The final re-sync at cutover, run on your Mac with the `sf` CLI, fills them in.
 3. **No email or text actually goes out.** Every message is written and saved to the Outbox for review, but none is sent. Confirmations and reminders need the email/SMS phase, or staff send them by hand.
 
@@ -129,7 +129,7 @@ Data was read from production through the read-only Salesforce connector and imp
 2. **Final data re-sync.** Two commands on your Mac, where the `sf` CLI is signed in to `brss-prod` and AWS is set up (`aws sso login --profile sai`):
    - `npx tsx scripts/brss-import/export.ts`: a full read-only export into `data/brss/sf-export/` (gitignored). It includes names, emails, phones, addresses, NetIDs, notes, and card brand, last 4 and Stripe ids.
    - `sh scripts/aws/import-brss.sh`: takes an RDS snapshot, then loads the export into the website's BRSS data with the guarded importer, and prints counts only. Re-run both at cutover with Salesforce frozen; re-runs update records and never duplicate them.
-3. **Authorize.net payments.** Replace the "record payment" path (`services/orders.ts`) with a gateway call, and add saved cards, refunds and the $1 authorization. **Needed:** Authorize.net API login and transaction key (stored in AWS Secrets Manager, not code), plus a sandbox account for testing.
+3. **Stripe payments (built, test mode).** Card payments, saved cards, refunds, late fees and overdue storage on the saved card (docs/brss/payments.md). **Needed:** a Stripe test key and the test webhook's secret in AWS Secrets Manager; going live later needs the owner's approval and a code change.
 4. **Emails.** Swap `deliver()` in `services/outbox.ts` for a real sender. Eight message templates exist today (booked, confirmed, moved, cancelled, no-show, reminder, receipt, storage ending); the rest of Salesforce's 24 emails, the reminder schedule and editable wording come in this step. **Needed:** a sender domain or address for BRSS, and an email provider (SES is already on the AWS account). SMS needs a Twilio account.
 5. **Customer booking website.** Rebuild the public pages, booking wizard and My Orders on top of the services. **Needed:** content and design sign-off. It is the largest remaining piece; until then customers keep booking on Salesforce, which would make a clean cutover impossible.
 6. **Maps.** Add address links and route planning to the crew visit cards. **Needed:** a Google Maps API key (restricted to the console domain).
@@ -163,7 +163,7 @@ npm run dev                                    # http://localhost:3000, sign in 
 
 - "BRSS Admin" and "BRSS Staff" are the console's existing business admin and staff roles. The crew get three module permissions; everything else is admin-only.
 - All BRSS data is in `brss_*` tables. Customers use the shared `customers` table with BRSS business rows, exactly like HHMC.
-- Payments are BRSS's own record-only table. The shared payments code, which has a live gateway, is not used.
+- Payments are BRSS's own table. Card payments use BRSS's own Stripe adapter (test mode only); the shared payments code, which has a live gateway, is not used.
 - Salesforce was read through the read-only connector (the `sf` CLI is on your Mac). No write tool was ever called.
 - Imported order totals are copied, not recomputed; the report proves the new pricing gives the same numbers.
 - Billable weight uses divisor 139, which is what Salesforce actually charged (its screen said 166).

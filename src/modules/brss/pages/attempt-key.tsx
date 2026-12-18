@@ -20,7 +20,7 @@ export function AttemptKey() {
     // the charge may have gone through before the error, and the same key finds it again.
     const renewAfterResult = () => {
       const done = form.querySelector('[role="status"]');
-      const refused = [...form.querySelectorAll('[role="alert"]')].some((el) => /declined|did not go through/i.test(el.textContent ?? ''));
+      const refused = [...form.querySelectorAll('[role="alert"]')].some((el) => /declined|did not go through|not charged/i.test(el.textContent ?? ''));
       if (done || refused) input.value = crypto.randomUUID();
     };
     // A native listener on the form runs before React's (delegated) submit handler reads the form.

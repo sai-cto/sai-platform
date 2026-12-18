@@ -302,6 +302,13 @@
       "when": 1797485006029,
       "tag": "0042_labs",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797567001990,
+      "tag": "0043_brss_card_payments",
+      "breakpoints": true
     }
   ]
 }

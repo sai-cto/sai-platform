@@ -45,10 +45,12 @@ MAPS_SERVER=$(secret_arn google-maps-server-key); MAPS_BROWSER=$(secret_arn goog
 HHMC_MAIL_SECRET=$(secret_arn hhmc-mail-client-secret)
 # The Cornellian's read-only Shopify connection (docs/cornellian.md): on once its secrets exist.
 SHOPIFY_ID=$(secret_arn cornellian-shopify-client-id); SHOPIFY_SECRET=$(secret_arn cornellian-shopify-client-secret); SHOPIFY_TOKEN=$(secret_arn cornellian-shopify-admin-token)
+# BRSS card payments (docs/brss/payments.md): Stripe TEST mode, on test data only, once the key exists.
+BRSS_STRIPE_KEY=$(secret_arn brss-stripe-test-secret-key); BRSS_STRIPE_WH=$(secret_arn brss-stripe-test-webhook-secret)
 ANET_SB_LOGIN=$(secret_arn authorizenet-sandbox-api-login-id); ANET_SB_KEY=$(secret_arn authorizenet-sandbox-transaction-key); ANET_SB_SIG=$(secret_arn authorizenet-sandbox-signature-key)
 ANET_LV_LOGIN=$(secret_arn authorizenet-live-api-login-id); ANET_LV_KEY=$(secret_arn authorizenet-live-transaction-key); ANET_LV_SIG=$(secret_arn authorizenet-live-signature-key)
 
-CONTAINER=$(RESIDENT_PORTAL_URL="$RESIDENT_PORTAL_URL" SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
+CONTAINER=$(BRSS_STRIPE_KEY="$BRSS_STRIPE_KEY" BRSS_STRIPE_WH="$BRSS_STRIPE_WH" RESIDENT_PORTAL_URL="$RESIDENT_PORTAL_URL" SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
   DB_SECRET="$(out DatabaseOwnerSecretArn)" LINK_SECRET="$(out LinkSigningSecretArn)" CRON_SECRET_ARN="$(out CronSecretArn)" \
   MS_SECRET="$(out MicrosoftClientSecretArn)" LOG_GROUP="$(out LogGroupName)" node -e '
 const e = process.env;
@@ -77,6 +79,8 @@ const env = {
   ...(e.RESIDENT_PORTAL_ENVIRONMENT ? { RESIDENT_PORTAL_ENVIRONMENT: e.RESIDENT_PORTAL_ENVIRONMENT } : {}),
   ...(anet ? { PAYMENT_PROVIDER: "authorizenet" } : {}),
   ...(anetLive ? { AUTHORIZENET_LIVE_ENABLED: "true" } : {}),
+  // BRSS cards: Stripe test mode once its key exists (the app refuses a live key and live data).
+  ...(e.BRSS_STRIPE_KEY ? { BRSS_CARD_PROCESSOR: "stripe" } : {}),
   ...(hhmcMail ? { HHMC_MAIL_PROVIDER: "graph", HHMC_MAIL_CLIENT_ID: e.HHMC_MAIL_CLIENT_ID, HHMC_MAIL_FROM: e.HHMC_MAIL_FROM || "hiredhands@studentagencies.com", HHMC_TEST_EMAIL_TO: e.HHMC_TEST_EMAIL_TO } : {}),
 };
 const secrets = [
@@ -89,6 +93,8 @@ const secrets = [
   ...(hhmcMail ? [["HHMC_MAIL_CLIENT_SECRET", e.HHMC_MAIL_SECRET]] : []),
   ...(e.SHOPIFY_ID && e.SHOPIFY_SECRET ? [["CORNELLIAN_SHOPIFY_CLIENT_ID", e.SHOPIFY_ID], ["CORNELLIAN_SHOPIFY_CLIENT_SECRET", e.SHOPIFY_SECRET]] : []),
   ...(e.SHOPIFY_TOKEN ? [["CORNELLIAN_SHOPIFY_ADMIN_TOKEN", e.SHOPIFY_TOKEN]] : []),
+  ...(e.BRSS_STRIPE_KEY ? [["BRSS_STRIPE_SECRET_KEY", e.BRSS_STRIPE_KEY]] : []),
+  ...(e.BRSS_STRIPE_WH ? [["BRSS_STRIPE_WEBHOOK_SECRET", e.BRSS_STRIPE_WH]] : []),
   ...(anet ? [["AUTHORIZENET_SANDBOX_API_LOGIN_ID", e.ANET_SB_LOGIN], ["AUTHORIZENET_SANDBOX_TRANSACTION_KEY", e.ANET_SB_KEY], ["AUTHORIZENET_SANDBOX_SIGNATURE_KEY", e.ANET_SB_SIG]] : []),
   ...(anetLive ? [["AUTHORIZENET_LIVE_API_LOGIN_ID", e.ANET_LV_LOGIN], ["AUTHORIZENET_LIVE_TRANSACTION_KEY", e.ANET_LV_KEY], ["AUTHORIZENET_LIVE_SIGNATURE_KEY", e.ANET_LV_SIG]] : []),
 ];

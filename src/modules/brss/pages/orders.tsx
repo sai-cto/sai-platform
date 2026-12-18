@@ -21,6 +21,8 @@ import {
   orderItemsStatusAction,
   orderStatusAction,
   recalculateOrderAction,
+  cancelCardAction,
+  cardPaymentAction,
   recordPaymentAction,
   refundAction,
   removeOrderLineAction,
@@ -33,12 +35,14 @@ import { PAGE_SIZE, pageOf } from '../services/common';
 import { searchCustomers } from '../services/customers';
 import { getCatalog } from '../services/catalog';
 import { getOrderDetail, listOrders, manualProducts } from '../services/orders';
+import { cardOptions } from '../services/payments';
 import { orderHistory } from '../services/search';
 import { getSettings } from '../services/settings';
 import { AppointmentFields } from './appointment-fields';
 import { AttemptKey } from './attempt-key';
+import { CardAttemptNotes, CardPayForm, CardsOff, TipDiscountFields } from './card-pay';
 import { DialogButton } from './dialog-button';
-import { activeFilters, AppointmentStatusBadge, Check, Empty, ExportButton, Fact, Facts, FilterBar, FilterCheck, FilterField, hrefWith, ItemStatusBadge, LaterPhase, Loadable, Note, OrderStatusBadge, OrderTypes, PageLink, RowAction, Section, Select, TestBadge, TypeDot } from './parts';
+import { activeFilters, AppointmentStatusBadge, Check, Empty, ExportButton, Fact, Facts, FilterBar, FilterCheck, FilterField, hrefWith, ItemStatusBadge, Loadable, Note, OrderStatusBadge, OrderTypes, PageLink, RowAction, Section, Select, TestBadge, TypeDot } from './parts';
 
 // ---- list ------------------------------------------------------------------------------------
 
@@ -330,6 +334,7 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
   const canWrite = can(ctx, P.ordersWrite);
   const canPay = can(ctx, P.paymentsWrite);
   const canBook = can(ctx, P.appointmentsManage);
+  const cards = canPay && can(ctx, P.paymentsRead) ? await cardOptions(ctx, order.id) : null;
   const totals = computeAmounts({ subtotalCents: order.subtotalCents, discountCents: order.discountCents, taxPercent: settings.taxPercent, tipCents: order.tipCents });
   const balance = Math.max(order.totalCents - order.paidCents, 0);
   const isOpen = order.status === 'open' || order.status === 'activated';
@@ -698,43 +703,60 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
         flush
         actions={
           canPay && isOpen && due.unpaidLines > 0 ? (
-            <DialogButton label="Record payment" title="Record a payment" testId="record-payment">
-              <div className="space-y-3">
-                <LaterPhase />
-                <p className="text-sm">
-                  Due now: <strong>{formatMoney(due.totalCents)}</strong> ({due.unpaidLines} unpaid line{due.unpaidLines === 1 ? '' : 's'} + tax). Suggested tip {formatMoney(suggestedTipCents(due.subtotalCents, settings.minTipPercent))}.
-                </p>
-                <ActionForm action={recordPaymentAction.bind(null, slug, mode, order.id)} submitLabel="Record payment">
-                  <AttemptKey />
-                  <Field label="Method" htmlFor="p-method">
-                    <Select id="p-method" name="method" defaultValue="card">
-                      {PAYMENT_METHODS.map((m) => (
-                        <option key={m} value={m}>
-                          {PAYMENT_METHOD_LABELS[m]}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Card last 4" htmlFor="p-last4">
-                      <input id="p-last4" name="cardLast4" maxLength={4} inputMode="numeric" className={inputClass} />
-                    </Field>
-                    <Field label="Reference" htmlFor="p-ref">
-                      <input id="p-ref" name="reference" className={inputClass} />
-                    </Field>
-                    <Field label="Discount ($)" htmlFor="p-disc">
-                      <input id="p-disc" name="discount" inputMode="decimal" className={inputClass} />
-                    </Field>
-                    <Field label="Tip ($)" htmlFor="p-tip">
-                      <input id="p-tip" name="tip" inputMode="decimal" className={inputClass} />
-                    </Field>
+            <>
+              {cards?.available && !cards.open ? (
+                <DialogButton label="Charge card" title="Charge a card" variant="primary" testId="charge-card">
+                  <div className="space-y-3">
+                    <p className="text-sm">
+                      Due now: <strong>{formatMoney(due.totalCents)}</strong> ({due.unpaidLines} unpaid line{due.unpaidLines === 1 ? '' : 's'} + tax). Suggested tip {formatMoney(suggestedTipCents(due.subtotalCents, settings.minTipPercent))}.
+                    </p>
+                    <CardPayForm action={cardPaymentAction.bind(null, slug, mode, order.id)} options={cards} dueCents={due.totalCents} submitLabel="Charge card" extra={<TipDiscountFields idPrefix="c" />} />
                   </div>
-                </ActionForm>
-              </div>
-            </DialogButton>
+                </DialogButton>
+              ) : null}
+              <DialogButton label="Record payment" title="Record a payment taken another way" testId="record-payment">
+                <div className="space-y-3">
+                  {cards && !cards.available ? <CardsOff reason={cards.reason} /> : <p className="text-sm text-zinc-600">Cash, a check, or a card run outside this app. To charge a card here, use Charge card.</p>}
+                  <p className="text-sm">
+                    Due now: <strong>{formatMoney(due.totalCents)}</strong> ({due.unpaidLines} unpaid line{due.unpaidLines === 1 ? '' : 's'} + tax). Suggested tip {formatMoney(suggestedTipCents(due.subtotalCents, settings.minTipPercent))}.
+                  </p>
+                  <ActionForm action={recordPaymentAction.bind(null, slug, mode, order.id)} submitLabel="Record payment">
+                    <AttemptKey />
+                    <Field label="Method" htmlFor="p-method">
+                      <Select id="p-method" name="method" defaultValue={cards?.available ? 'cash' : 'card'}>
+                        {PAYMENT_METHODS.map((m) => (
+                          <option key={m} value={m}>
+                            {PAYMENT_METHOD_LABELS[m]}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Card last 4" htmlFor="p-last4">
+                        <input id="p-last4" name="cardLast4" maxLength={4} inputMode="numeric" className={inputClass} />
+                      </Field>
+                      <Field label="Reference" htmlFor="p-ref">
+                        <input id="p-ref" name="reference" className={inputClass} />
+                      </Field>
+                      <Field label="Discount ($)" htmlFor="p-disc">
+                        <input id="p-disc" name="discount" inputMode="decimal" className={inputClass} />
+                      </Field>
+                      <Field label="Tip ($)" htmlFor="p-tip">
+                        <input id="p-tip" name="tip" inputMode="decimal" className={inputClass} />
+                      </Field>
+                    </div>
+                  </ActionForm>
+                </div>
+              </DialogButton>
+            </>
           ) : null
         }
       >
+        {cards ? (
+          <div className="space-y-2 px-4 pb-1 pt-3 empty:hidden">
+            <CardAttemptNotes options={cards} cancelAction={cancelCardAction.bind(null, slug, mode, order.id)} />
+          </div>
+        ) : null}
         {payments.length === 0 ? (
           <Empty compact title="No payments recorded" />
         ) : (
@@ -757,17 +779,26 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
                     {p.kind === 'authorize' ? 'Card authorization ($1 hold)' : p.method ? PAYMENT_METHOD_LABELS[p.method] : '—'}
                     {p.cardLast4 ? ` · ${p.cardBrand ?? 'card'} ••${p.cardLast4}` : ''}
                     {p.reference ? <span className="block text-xs text-zinc-500">{p.reference}</span> : null}
+                    {p.provider ? <span className="block text-xs text-zinc-500">{p.provider === 'stripe' ? 'Charged through Stripe (test mode)' : 'Charged through the simulator (pretend money)'}</span> : null}
                   </Td>
                   <Td className="text-xs text-zinc-600">{p.amountDescription ?? amountDescription({ subtotalCents: p.subtotalCents ?? 0, discountCents: p.discountCents ?? 0, taxCents: p.taxCents ?? 0, tipCents: p.tipCents ?? 0, totalCents: p.amountCents })}</Td>
                   <Td className="text-right tabular-nums">{formatMoney(p.amountCents)}</Td>
                   <Td className="text-right tabular-nums">{p.refundedCents ? formatMoney(p.refundedCents) : '—'}</Td>
                   <Td className="text-right">
                     {canPay && p.kind === 'charge' && p.amountCents > p.refundedCents ? (
-                      <DialogButton label="Refund" title="Record a refund">
+                      <DialogButton label="Refund" title={p.provider ? 'Refund to the card' : 'Record a refund'} testId={`refund-${p.id}`}>
                         <div className="space-y-3">
-                          <LaterPhase>This only records a refund made outside this app. No money is moved.</LaterPhase>
-                          <ActionForm action={refundAction.bind(null, slug, mode, order.id, p.id)} submitLabel="Record refund">
-                            <Field label="Amount refunded ($)" htmlFor={`r-${p.id}`}>
+                          {p.provider ? (
+                            <Note tone="blue" title={p.provider === 'stripe' ? 'Refunded to the card through Stripe' : 'Refunded to the card through the simulator'}>
+                              Up to {formatMoney(p.amountCents - p.refundedCents)}. The money goes back to the card it was charged on{p.provider === 'stripe' ? ' (Stripe test mode: no real money)' : ' (simulator: pretend money)'}.
+                            </Note>
+                          ) : (
+                            <Note tone="blue" title="Records a refund made outside this app">
+                              This payment was {p.sfId ? 'taken in Salesforce' : 'recorded by hand'}, so no money is moved here: refund it {p.sfId ? 'at Stripe' : 'the way it was paid'}, then record it.
+                            </Note>
+                          )}
+                          <ActionForm action={refundAction.bind(null, slug, mode, order.id, p.id)} submitLabel={p.provider ? 'Refund to card' : 'Record refund'}>
+                            <Field label={p.provider ? 'Amount to refund ($)' : 'Amount refunded ($)'} htmlFor={`r-${p.id}`}>
                               <input id={`r-${p.id}`} name="amount" inputMode="decimal" className={inputClass} />
                             </Field>
                             <Field label="Why" htmlFor={`rn-${p.id}`}>

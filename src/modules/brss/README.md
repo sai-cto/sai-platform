@@ -18,13 +18,13 @@ permissions (`brss.crew.use`, `brss.items.read`, `brss.items.write`) are switche
 
 - `schema.ts`: the `brss_*` tables (BRSS-only; customers use the shared `customers` table plus `brss_customer_profiles`).
 - `rules.ts`: every pricing and business rule as pure functions (tested in `tests/integration/brss-rules.test.ts`).
-- `services/`: the only code that reads or writes data. `pricing.ts` adds automatic lines (storage × term, shipping, peak fee, packing); `orders.ts` records payments (record only); `crew.ts` is the visit flow; `outbox.ts` is the one place messages go (saved, never sent).
+- `services/`: the only code that reads or writes data. `pricing.ts` adds automatic lines (storage × term, shipping, peak fee, packing); `orders.ts` records payments taken another way; `payments.ts` takes card payments through Stripe (test mode, docs/brss/payments.md); `crew.ts` is the visit flow; `outbox.ts` is the one place messages go (saved, never sent).
 - `actions.ts`: server actions for the forms. `pages/`: the screens. `manifest.ts`: routes, nav, search, CSV exports, widgets.
 - `scripts/brss-import/` (repo root): the Salesforce importer and the migration report generator.
 
 ## Later-phase seams (nothing real is called)
 
-- **Payments**: `recordPaymentInScope` saves amount, method, last 4 and references. No gateway.
+- **Payments**: card payments, saved cards and refunds through Stripe in test mode, on Test mode data only (`services/payments.ts`, `payments/`; docs/brss/payments.md). On live data `recordPaymentInScope` records a payment taken another way.
 - **Email and SMS**: `deliver()` in `services/outbox.ts` saves the message with status `logged`; the Outbox page previews it.
 - **Maps**: addresses are plain text.
 

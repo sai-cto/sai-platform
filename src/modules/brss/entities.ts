@@ -14,6 +14,9 @@ import {
   brssAppointments,
   brssArticles,
   brssBlockedDates,
+  brssCardAttempts,
+  brssCardCustomers,
+  brssCardEvents,
   brssContent,
   brssCustomerProfiles,
   brssIssues,
@@ -24,6 +27,7 @@ import {
   brssOutbox,
   brssPayments,
   brssProducts,
+  brssSavedCards,
   brssSettings,
   brssStorageTermProducts,
   brssTrucks,
@@ -359,6 +363,82 @@ export const outboxEntity: EntityDef<typeof brssOutbox> = {
   logHiddenFields: ['body', 'toAddress'],
 };
 
+export const cardCustomerEntity: EntityDef<typeof brssCardCustomers> = {
+  key: 'brss.card_customer',
+  label: 'card processor customer',
+  labelPlural: 'Card processor customers',
+  table: brssCardCustomers,
+  readPermission: P.paymentsRead,
+  // Made the first time a card is used, which may be at a crew visit.
+  writePermission: P.crewUse,
+  titleOf: (row) => text(row.provider, 'Card processor customer'),
+  listColumns: [
+    { key: 'provider', label: 'Processor' },
+    { key: 'createdAt', label: 'Made', format: 'datetime' },
+  ],
+  searchColumns: ['provider'],
+  logHiddenFields: ['customerRef'],
+};
+
+export const savedCardEntity: EntityDef<typeof brssSavedCards> = {
+  key: 'brss.saved_card',
+  label: 'saved card',
+  labelPlural: 'Saved cards',
+  table: brssSavedCards,
+  readPermission: P.paymentsRead,
+  // Crew may save the card a customer types on the processor's page at their visit; only the
+  // services decide when (services/payments.ts).
+  writePermission: P.crewUse,
+  titleOf: (row) => `${text(row.brand, 'Card')} ending ${text(row.last4, '????')}`,
+  listColumns: [
+    { key: 'brand', label: 'Card' },
+    { key: 'last4', label: 'Last 4' },
+    { key: 'expYear', label: 'Expires' },
+    { key: 'provider', label: 'Processor' },
+  ],
+  searchColumns: ['last4', 'brand'],
+  logHiddenFields: ['methodRef'],
+};
+
+export const cardAttemptEntity: EntityDef<typeof brssCardAttempts> = {
+  key: 'brss.card_attempt',
+  label: 'card charge attempt',
+  labelPlural: 'Card charge attempts',
+  table: brssCardAttempts,
+  readPermission: P.paymentsRead,
+  writePermission: P.crewUse,
+  titleOf: (row) => `Card charge of $${(Number(row.amountCents ?? 0) / 100).toFixed(2)} (${text(row.status, 'created')})`,
+  listColumns: [
+    { key: 'createdAt', label: 'Started', format: 'datetime' },
+    { key: 'amountCents', label: 'Amount', format: 'money' },
+    { key: 'status', label: 'Status' },
+    { key: 'purpose', label: 'For' },
+    { key: 'failureReason', label: 'Why not' },
+  ],
+  searchColumns: ['status', 'failureReason'],
+  logHiddenFields: ['checkoutRef', 'providerRef', 'idempotencyKey'],
+  // The record of what was asked of the processor is kept.
+  // What was asked of the card processor stays on the books; only an attempt that ended with no
+  // money moving (failed or cancelled) may be archived.
+  archiveGuard: async (_s, row) => (row.status === 'failed' || row.status === 'cancelled' ? null : 'This card attempt is open or moved money: it stays as the record of what was asked of the card processor.'),
+};
+
+export const cardEventEntity: EntityDef<typeof brssCardEvents> = {
+  key: 'brss.card_event',
+  label: 'card processor event',
+  labelPlural: 'Card processor events',
+  table: brssCardEvents,
+  readPermission: P.paymentsRead,
+  writePermission: P.paymentsWrite,
+  titleOf: (row) => text(row.type, 'Event'),
+  listColumns: [
+    { key: 'type', label: 'Event' },
+    { key: 'result', label: 'Result' },
+    { key: 'createdAt', label: 'Received', format: 'datetime' },
+  ],
+  searchColumns: ['type', 'result'],
+};
+
 /** Parents before children. */
 export const ENTITIES = [
   settingsEntity,
@@ -376,6 +456,10 @@ export const ENTITIES = [
   appointmentEntity,
   orderItemEntity,
   paymentEntity,
+  cardCustomerEntity,
+  savedCardEntity,
+  cardAttemptEntity,
+  cardEventEntity,
   moveRequestEntity,
   issueEntity,
   outboxEntity,

@@ -20,8 +20,8 @@ async function confirm(page: Page, trigger: string | RegExp, label: string | Reg
 }
 
 /** A new storage (or other) order for a new customer; returns the order page URL. */
-async function newOrder(page: Page, opts: { last: string; types: string[]; term?: string; zip?: string; supplies?: number; supply?: RegExp }) {
-  await page.goto(`${APP}/orders/new`);
+async function newOrder(page: Page, opts: { last: string; types: string[]; term?: string; zip?: string; supplies?: number; supply?: RegExp; app?: string }) {
+  await page.goto(`${opts.app ?? APP}/orders/new`);
   const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Create order' }) });
   await form.getByLabel('First name').fill('Testy');
   await form.getByLabel('Last name').fill(opts.last);
@@ -108,7 +108,8 @@ test('manager creates a storage order, books a pickup; crew process it; delivery
   await expect(page.getByTestId('visit-items').locator('li')).toHaveCount(2);
 
   // Payment is refused until the packing question is answered.
-  await expect(page.getByTestId('later-phase-payments')).toContainText('later phase');
+  // Live data: cards are Test mode only, so the crew record a payment taken another way.
+  await expect(page.getByTestId('card-payments-off')).toContainText('Test mode only');
   await page.getByTestId('pay-method').selectOption('cash');
   await page.getByRole('button', { name: 'Record payment and complete' }).click();
   await expect(page.getByTestId('step-finish').getByRole('alert')).toContainText('packing question');
@@ -361,4 +362,53 @@ test('lists keep their filters in one bar, with Clear once a filter is set', asy
   await page.getByTestId('clear-filters').click();
   await expect(page).toHaveURL(new RegExp(`${APP}/orders$`));
   await expect(page.getByTestId('clear-filters')).toHaveCount(0);
+});
+
+test('Test mode: the office charges a card (simulator), saves it, charges the saved card, and refunds to it', async ({ page }) => {
+  const SANDBOX = '/console/brss/sandbox/app';
+  await loginAs(page, SEED.brssAdmin);
+  await newOrder(page, { last: 'Carder', types: ['supplies'], supplies: 1, app: SANDBOX });
+  await expect(page).toHaveURL(/\/sandbox\/app\/orders\/[0-9a-f-]+$/);
+  const orderUrl = page.url();
+
+  // A new card: the customer would type it on Stripe's page; the simulator comes straight back.
+  await page.getByTestId('charge-card').click();
+  let dialog = page.locator('dialog[open]');
+  await expect(dialog.getByTestId('new-card')).toBeChecked();
+  await dialog.getByTestId('save-card').check();
+  await dialog.getByRole('button', { name: 'Charge card' }).click();
+  await expect(page.getByTestId('card-paid')).toContainText('$');
+  await page.getByTestId('card-return-back').click();
+  await expect(page).toHaveURL(orderUrl);
+  await expect(page.getByTestId('order-payments')).toContainText('simulator');
+  await expect(page.getByTestId('charge-card')).toHaveCount(0); // nothing left to pay
+
+  // A second charge goes on the saved card with no page in between.
+  await page.getByTestId('add-charge').click();
+  dialog = page.locator('dialog[open]');
+  await dialog.getByLabel('Product or fee').selectOption({ index: 1 });
+  await dialog.getByLabel(/Price each/).fill('5');
+  await dialog.getByRole('button', { name: 'Add' }).click();
+  await expect(page.getByTestId('charge-card')).toBeVisible();
+  await page.getByTestId('charge-card').click();
+  dialog = page.locator('dialog[open]');
+  await expect(dialog.getByTestId('saved-card')).toBeChecked();
+  await dialog.getByRole('button', { name: 'Charge card' }).click();
+  await expect(page.getByTestId('charge-card')).toHaveCount(0);
+
+  // A refund goes back to the card.
+  await page.locator('[data-testid^="refund-"]').first().click();
+  dialog = page.locator('dialog[open]');
+  await expect(dialog).toContainText('simulator: pretend money');
+  await dialog.getByLabel('Amount to refund ($)').fill('1');
+  await dialog.getByRole('button', { name: 'Refund to card' }).click();
+  await expect(page.getByTestId('order-payments')).toContainText('$1.00');
+
+  // Leave Test mode as it was (fresh fake data), card rows included.
+  await page.goto('/console/brss/test-mode');
+  await page.getByRole('button', { name: 'Reset sandbox' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Reset sandbox' }).click();
+  await expect(page.getByText(/Last reset .* by Blake BRSS-Admin/)).toBeVisible();
+  await page.goto(orderUrl);
+  await expect(page.getByText(/not found/i).first()).toBeVisible();
 });

@@ -6,7 +6,7 @@
 set -eu
 . "$(dirname "$0")/lib.sh"
 # (No braces in the usage text: a "}" inside ${1:?…} ends the expansion and corrupts the name.)
-USAGE='usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret|cornellian-shopify-(client-id|client-secret|admin-token)'
+USAGE='usage: set-secret.sh microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret|cornellian-shopify-(client-id|client-secret|admin-token)|brss-stripe-test-(secret-key|webhook-secret)'
 NAME="${1:?$USAGE}"
 case "$NAME" in
   microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key) ;;
@@ -18,6 +18,8 @@ case "$NAME" in
   # AUTHORIZENET_LIVE=true in .env.aws (scripts/aws/console-service.sh), which needs the CTO's approval.
   authorizenet-sandbox-api-login-id|authorizenet-sandbox-transaction-key|authorizenet-sandbox-signature-key) ;;
   authorizenet-live-api-login-id|authorizenet-live-transaction-key|authorizenet-live-signature-key) ;;
+  # BRSS card payments: a Stripe TEST secret key and the test webhook's signing secret (docs/brss/payments.md).
+  brss-stripe-test-secret-key|brss-stripe-test-webhook-secret) ;;
   *) echo "Unknown secret: $NAME"; exit 1 ;;
 esac
 printf 'Paste the value for sai/console/%s, then press Return: ' "$NAME"
@@ -26,10 +28,13 @@ stty -echo; IFS= read -r VALUE; stty echo; echo
 case "$NAME:$VALUE" in
   authorizenet-*-signature-key:*) printf '%s' "$VALUE" | grep -Eq '^[0-9A-Fa-f]{128}$' || { unset VALUE; echo "Refused: a Signature Key is 128 hex characters. Nothing changed."; exit 1; } ;;
   authorizenet-*-transaction-key:*) [ "${#VALUE}" -eq 16 ] || { unset VALUE; echo "Refused: a Transaction Key is 16 characters. Nothing changed."; exit 1; } ;;
+  # Test keys only: a live key (sk_live_/rk_live_) is refused here as well as by the app.
+  brss-stripe-test-secret-key:*) printf '%s' "$VALUE" | grep -Eq '^(sk|rk)_test_[A-Za-z0-9]+$' || { unset VALUE; echo "Refused: not a Stripe TEST secret key (sk_test_... or rk_test_...). Nothing changed."; exit 1; } ;;
+  brss-stripe-test-webhook-secret:*) printf '%s' "$VALUE" | grep -Eq '^whsec_[A-Za-z0-9]+$' || { unset VALUE; echo "Refused: a webhook signing secret starts with whsec_. Nothing changed."; exit 1; } ;;
 esac
 FILE=$(mktemp); trap 'rm -f "$FILE"' EXIT; chmod 600 "$FILE"
 printf '%s' "$VALUE" > "$FILE"; unset VALUE
-# The Google Maps, Authorize.net, HHMC mail and Cornellian Shopify keys are optional, so their secrets are created the first time a value is set.
+# The Google Maps, Authorize.net, HHMC mail, Cornellian Shopify and BRSS Stripe keys are optional, so their secrets are created the first time a value is set.
 aws secretsmanager describe-secret --secret-id "sai/console/$NAME" >/dev/null 2>&1 || \
   aws secretsmanager create-secret --name "sai/console/$NAME" --tags Key=project,Value=sai-console \
     --description "SAI Console: $NAME" --query Name --output text >/dev/null
