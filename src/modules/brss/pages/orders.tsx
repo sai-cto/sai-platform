@@ -835,8 +835,13 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
             )
           }
         </Loadable>
-        <p className="border-t border-zinc-100 px-4 py-2 text-xs">
-          <PageLink href={`${basePath}/outbox?orderId=${order.id}`}>Emails and texts for this order (outbox)</PageLink>
+        <p className="flex flex-wrap gap-x-4 border-t border-zinc-100 px-4 py-2 text-xs">
+          <PageLink href={`${basePath}/outbox?orderId=${order.id}`}>Emails and texts for this order</PageLink>
+          {can(ctx, P.ordersWrite) ? (
+            <PageLink href={`${basePath}/outbox/new?orderId=${order.id}`} testId="email-customer">
+              Email the customer
+            </PageLink>
+          ) : null}
         </p>
       </Section>
     </div>

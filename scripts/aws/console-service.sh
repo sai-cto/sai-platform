@@ -43,6 +43,10 @@ MAPS_SERVER=$(secret_arn google-maps-server-key); MAPS_BROWSER=$(secret_arn goog
 # HHMC customer emails through Microsoft 365 (docs/hhmc-emails.md): on once the client secret exists
 # and .env.aws names the app (HHMC_MAIL_CLIENT_ID).
 HHMC_MAIL_SECRET=$(secret_arn hhmc-mail-client-secret)
+# BRSS customer emails through Microsoft 365 as brss@ (docs/brss/emails.md): on once the client
+# secret exists and .env.aws names the app and the mailbox (BRSS_MAIL_CLIENT_ID, BRSS_MAIL_FROM). Customers themselves are emailed
+# only with BRSS_MAIL_CUSTOMERS=on in .env.aws (the CTO's switch) AND the managers' Settings switch.
+BRSS_MAIL_SECRET=$(secret_arn brss-mail-client-secret)
 # Real Estate's mailbox, for resident sign-in codes and notices (docs/real-estate/EMAIL.md): connected
 # once its secret exists and .env.aws has SARE_MAIL_CLIENT_ID and SARE_MAIL_FROM. Real residents are
 # emailed only with SARE_MAIL_RESIDENTS=true in .env.aws (CTO approval).
@@ -59,7 +63,7 @@ RENT_LV_SK=$(secret_arn rent-stripe-live-secret-key); RENT_LV_WH=$(secret_arn re
 ANET_SB_LOGIN=$(secret_arn authorizenet-sandbox-api-login-id); ANET_SB_KEY=$(secret_arn authorizenet-sandbox-transaction-key); ANET_SB_SIG=$(secret_arn authorizenet-sandbox-signature-key)
 ANET_LV_LOGIN=$(secret_arn authorizenet-live-api-login-id); ANET_LV_KEY=$(secret_arn authorizenet-live-transaction-key); ANET_LV_SIG=$(secret_arn authorizenet-live-signature-key)
 
-CONTAINER=$(BRSS_STRIPE_KEY="$BRSS_STRIPE_KEY" BRSS_STRIPE_WH="$BRSS_STRIPE_WH" SARE_MAIL_SECRET="$SARE_MAIL_SECRET" RENT_SK="$RENT_SK" RENT_WH="$RENT_WH" RENT_LV_SK="$RENT_LV_SK" RENT_LV_WH="$RENT_LV_WH" RENT_PAYMENTS_LIVE="${RENT_PAYMENTS_LIVE:-}" RESIDENT_PORTAL_URL="$RESIDENT_PORTAL_URL" SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
+CONTAINER=$(BRSS_MAIL_SECRET="$BRSS_MAIL_SECRET" BRSS_STRIPE_KEY="$BRSS_STRIPE_KEY" BRSS_STRIPE_WH="$BRSS_STRIPE_WH" SARE_MAIL_SECRET="$SARE_MAIL_SECRET" RENT_SK="$RENT_SK" RENT_WH="$RENT_WH" RENT_LV_SK="$RENT_LV_SK" RENT_LV_WH="$RENT_LV_WH" RENT_PAYMENTS_LIVE="${RENT_PAYMENTS_LIVE:-}" RESIDENT_PORTAL_URL="$RESIDENT_PORTAL_URL" SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
   DB_SECRET="$(out DatabaseOwnerSecretArn)" LINK_SECRET="$(out LinkSigningSecretArn)" CRON_SECRET_ARN="$(out CronSecretArn)" \
   MS_SECRET="$(out MicrosoftClientSecretArn)" LOG_GROUP="$(out LogGroupName)" node -e '
 const e = process.env;
@@ -69,6 +73,7 @@ const sareMail = Boolean(e.SARE_MAIL_SECRET && e.SARE_MAIL_CLIENT_ID && e.SARE_M
 const rent = Boolean(e.RENT_SK && e.RENT_WH);
 const rentLiveKeys = Boolean(e.RENT_LV_SK && e.RENT_LV_WH);
 const hhmcMail = Boolean(e.HHMC_MAIL_SECRET && e.HHMC_MAIL_CLIENT_ID);
+const brssMail = Boolean(e.BRSS_MAIL_SECRET && e.BRSS_MAIL_CLIENT_ID && e.BRSS_MAIL_FROM);
 const env = {
   NODE_ENV: "production", AWS_REGION: e.AWS_REGION,
   PILOT_MODE: e.PILOT_MODE, PILOT_ACCOUNTS: e.PILOT_ACCOUNTS,
@@ -97,6 +102,8 @@ const env = {
   ...(anetLive ? { AUTHORIZENET_LIVE_ENABLED: "true" } : {}),
   // BRSS cards: Stripe test mode once its key exists (the app refuses a live key and live data).
   ...(e.BRSS_STRIPE_KEY ? { BRSS_CARD_PROCESSOR: "stripe" } : {}),
+  ...(brssMail ? { BRSS_MAIL_PROVIDER: "graph", BRSS_MAIL_CLIENT_ID: e.BRSS_MAIL_CLIENT_ID, BRSS_MAIL_FROM: e.BRSS_MAIL_FROM, BRSS_MAIL_TEST_TO: e.BRSS_MAIL_TEST_TO } : {}),
+  ...(brssMail && e.BRSS_MAIL_CUSTOMERS === "on" ? { BRSS_MAIL_CUSTOMERS: "on" } : {}),
   ...(hhmcMail ? { HHMC_MAIL_PROVIDER: "graph", HHMC_MAIL_CLIENT_ID: e.HHMC_MAIL_CLIENT_ID, HHMC_MAIL_FROM: e.HHMC_MAIL_FROM || "hiredhands@studentagencies.com", HHMC_TEST_EMAIL_TO: e.HHMC_TEST_EMAIL_TO } : {}),
 };
 const secrets = [
@@ -107,6 +114,7 @@ const secrets = [
   ...(e.MAPS_SERVER ? [["GOOGLE_MAPS_API_KEY", e.MAPS_SERVER]] : []),
   ...(e.MAPS_BROWSER ? [["GOOGLE_MAPS_EMBED_KEY", e.MAPS_BROWSER]] : []),
   ...(hhmcMail ? [["HHMC_MAIL_CLIENT_SECRET", e.HHMC_MAIL_SECRET]] : []),
+  ...(brssMail ? [["BRSS_MAIL_CLIENT_SECRET", e.BRSS_MAIL_SECRET]] : []),
   ...(e.SHOPIFY_ID && e.SHOPIFY_SECRET ? [["CORNELLIAN_SHOPIFY_CLIENT_ID", e.SHOPIFY_ID], ["CORNELLIAN_SHOPIFY_CLIENT_SECRET", e.SHOPIFY_SECRET]] : []),
   ...(e.SHOPIFY_TOKEN ? [["CORNELLIAN_SHOPIFY_ADMIN_TOKEN", e.SHOPIFY_TOKEN]] : []),
   ...(sareMail ? [["SARE_MAIL_CLIENT_SECRET", e.SARE_MAIL_SECRET]] : []),

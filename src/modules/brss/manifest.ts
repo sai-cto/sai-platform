@@ -14,7 +14,8 @@ import { CustomerPage, CustomersPage } from './pages/customers';
 import { HomePage, TodayVisits } from './pages/home';
 import { PerformancePage } from './pages/performance';
 import { FindItemPage, ItemPage, ItemsPage } from './pages/items';
-import { HousingPage, IssuesPage, MovePage, MovesPage, OutboxMessagePage, OutboxPage, ReportsPage } from './pages/manager';
+import { OutboxComposePage, OutboxMessagePage, OutboxPage } from './pages/emails';
+import { HousingPage, IssuesPage, MovePage, MovesPage, ReportsPage } from './pages/manager';
 import { NewOrderPage, OrderPage, OrdersPage } from './pages/orders';
 import { PricesPage, SETTINGS_AREAS, SettingsPage } from './pages/settings';
 import { VisitPage } from './pages/visit';
@@ -25,7 +26,9 @@ import { seedDemoData } from './seed';
 import { today } from './services/common';
 import { staffExports } from './services/exports';
 import { searchBrss } from './services/search';
+import { sendDueEmails } from './services/outbox';
 import { catchUpCardAttempts, chargeOverdueStorage, handleCardEvent } from './services/payments';
+import { queueReminderEmails } from './services/reminders';
 import { readCardEvent } from './payments/stripe';
 import type { CardEvent } from './payments/types';
 
@@ -37,7 +40,7 @@ export const brssModule = defineModule({
   description: 'Storage and shipping for Cornell students: orders, appointments, items in the warehouse, and the crew app.',
   plannedScope: [
     'Card payments with live money (now: Stripe test mode, in Test mode only; live mode records what was paid and how)',
-    'Customer emails and texts actually sent (now: saved to the outbox with a preview)',
+    'Customer emails to customers themselves (now: sent to the test inbox until the CTO switches customers on), and texts (saved, not sent)',
     'The customer booking website',
     'Google Maps and route planning',
   ],
@@ -57,7 +60,7 @@ export const brssModule = defineModule({
         { label: 'Items', path: 'items' },
         { label: 'Find item', path: 'find-item' },
         { label: 'Campus moves', path: 'moves' },
-        { label: 'Outbox', path: 'outbox' },
+        { label: 'Emails', path: 'outbox' },
         { label: 'Issues', path: 'issues' },
         { label: 'Reports', path: 'reports' },
         { label: 'Performance', path: 'performance' },
@@ -87,8 +90,9 @@ export const brssModule = defineModule({
         { path: 'moves', title: 'Campus moves', permission: P.ordersRead, component: MovesPage },
         { path: 'moves/:id', title: 'Move request', permission: P.ordersRead, component: MovePage },
         { path: 'reports', title: 'Reports', permission: P.reportsRead, component: ReportsPage },
-        { path: 'outbox', title: 'Outbox', permission: P.ordersRead, component: OutboxPage },
-        { path: 'outbox/:id', title: 'Message', permission: P.ordersRead, component: OutboxMessagePage },
+        { path: 'outbox', title: 'Emails', permission: P.ordersRead, component: OutboxPage },
+        { path: 'outbox/new', title: 'Write an email', permission: P.ordersWrite, component: OutboxComposePage },
+        { path: 'outbox/:id', title: 'Email', permission: P.ordersRead, component: OutboxMessagePage },
         { path: 'issues', title: 'Issues', permission: P.ordersRead, component: IssuesPage },
         { path: 'housing', title: 'Housing import', permission: P.ordersWrite, component: HousingPage },
         { path: 'prices', title: 'Price list', permission: P.catalogManage, component: PricesPage },
@@ -159,6 +163,10 @@ export const brssModule = defineModule({
     { key: 'brss.card-catch-up', run: (s, now) => catchUpCardAttempts(s.ctx, now) },
     // Runs only where Settings → "Charge for overdue storage" is on (checked by the service).
     { key: 'brss.overdue-storage', run: (s, now) => chargeOverdueStorage(s.ctx, now) },
+    // Emails (docs/brss/emails.md): reminders are queued, then what is due is sent. Where each
+    // goes (the test inbox unless customers are switched on) is decided when it is sent.
+    { key: 'brss.email-reminders', run: (s, now) => queueReminderEmails(s.ctx, now) },
+    { key: 'brss.send-emails', run: (s, now) => sendDueEmails(s.ctx, now) },
   ],
   // Stripe's test-mode webhook, at /api/public/hooks/brss/card-events (docs/brss/payments.md).
   // Nothing runs until Stripe's signature is checked and the event is from test mode; test-mode

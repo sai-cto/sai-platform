@@ -108,3 +108,15 @@ used it). It is still in git history on `main` (commit `eacd4e2`).
 | 57 | Late-change fees and the overdue storage charge go to the saved card behind switches, both off by default. | Salesforce did both; managers decide when to turn them on here. |
 | 58 | Salesforce-era payments (imported) are refunded by record only. | They were taken with BRSS's live Stripe key, which this app does not hold. |
 | 59 | The processor's customer reference has its own table (`brss_card_customers`) rather than a column on the customer profile. | Crew may charge a card at the visit but may not edit customer profiles. |
+
+## Customer emails (Microsoft 365, test inbox until Jai switches customers on)
+
+| # | Decision | Reason |
+|---|---|---|
+| 60 | BRSS sends through Microsoft Graph as the brss@ mailbox (its address set on the server only, as in 45), with its own Entra app ("SAI BRSS Mail") limited by Exchange RBAC for Applications to that one mailbox; its own small sender, modelled on HHMC's, not HHMC's code. | Salesforce sends from brss@; replies and the Sent copy stay in that mailbox. A module may not depend on another module. |
+| 61 | Every email goes to a test inbox, marked [TEST], unless Live AND the server switch `BRSS_MAIL_CUSTOMERS=on` (Jai) AND Settings › "Email customers (Live)" (managers). Test mode never emails a customer. No test inbox: held. The demo site never sends. | "Ship it with sending in a test mode (test inbox only) until Jai turns it on." Two keys: one person cannot email every customer by mistake. |
+| 62 | Who gets an email is decided when it is sent, not when it is queued. | Switching customers off stops everything still waiting at once. |
+| 63 | Automatic emails wait (10 minutes by default) in Emails before they go; managers can change, skip or send them, write new ones and send again. | Managers asked to see and control what customers get. |
+| 64 | "Order Request" and "Order Receipt" are one email here ("We received your BRSS order", with the lines and total). | Salesforce sent both at the same moment. |
+| 65 | Reminders are queued once per visit and day (a dedupe key) and checked again when sent; a cancelled visit's waiting emails are skipped. | A reminder must never be sent twice or for a visit that moved. |
+| 66 | Staff "URGENT" alert emails, calendar invites and texts are not sent yet. | Alerts are already on the Issues page and Home; invites need calendar access; texts need a Twilio account. Listed in docs/brss/emails.md. |

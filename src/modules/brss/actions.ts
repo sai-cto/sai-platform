@@ -22,6 +22,8 @@ import { applyHousing, createMoveRequest, previewHousing, setIssueResolved, upda
 import { addOrderLine, createOrder, markDiscarded, recordPayment, removeOrderLine, setOrderStatus, updateOrder, type OrderEdit, type OrderInput } from './services/orders';
 import { cancelCardAttempt, chargeFeeIfSwitchedOn, officeAccess, payByCard, refundPayment, removeSavedCard, startSavingCard, type CardPayInput, type PayResult } from './services/payments';
 import { P } from './permissions';
+import { appointmentStart } from './rules';
+import { composeEmail, editEmail, sendAgain, sendEmailNow, skipEmail } from './services/outbox';
 import { recalculateOrder } from './services/recalculate';
 import { saveSettings } from './services/settings';
 import { SWITCHES } from './settings';
@@ -482,9 +484,67 @@ export async function applyHousingAction(slug: string, mode: string, _p: Form, f
   });
 }
 
+// ---------------------------------------------------------------- emails
+
+const SENT_MESSAGE: Record<string, string> = {
+  sent: 'Sent.',
+  scheduled: 'Saved. It will go at the time you chose.',
+  held: 'Saved but not sent: see the note on the email.',
+  failed: 'It could not be sent: see the note on the email.',
+  skipped: 'Not sent: it was no longer needed (see the note).',
+};
+
+/** A date-time typed in the form, read as New York time; blank: null. */
+function sendAtOf(form: FormData): Date | null {
+  const raw = text(form, 'sendAt');
+  if (!raw) return null;
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(raw);
+  if (!match) throw new ValidationError('Enter when it should go.');
+  const hour = Number(match[2]);
+  const at = appointmentStart(match[1], `${hour % 12 || 12}:${match[3]} ${hour < 12 ? 'AM' : 'PM'}`);
+  if (!at) throw new ValidationError('Enter when it should go.');
+  return at;
+}
+
+function emailFields(form: FormData) {
+  return { to: text(form, 'to'), subject: text(form, 'subject'), body: typeof form.get('body') === 'string' ? (form.get('body') as string) : '' };
+}
+
+export async function skipEmailAction(slug: string, mode: string, id: string) {
+  return run(slug, mode, async (ctx) => {
+    await skipEmail(ctx, id);
+    return 'Skipped. It will not be sent.';
+  });
+}
+
+export async function editEmailAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    await editEmail(ctx, id, { ...emailFields(form), sendAt: sendAtOf(form) });
+    return 'Saved.';
+  });
+}
+
+export async function sendEmailNowAction(slug: string, mode: string, id: string) {
+  return run(slug, mode, async (ctx) => SENT_MESSAGE[await sendEmailNow(ctx, id)] ?? 'Done.');
+}
+
+export async function sendAgainAction(slug: string, mode: string, id: string) {
+  return run(slug, mode, async (ctx, base) => {
+    const copy = await sendAgain(ctx, id);
+    redirect(`${base}/outbox/${copy.id}?sent=${copy.status}`);
+  });
+}
+
+export async function composeEmailAction(slug: string, mode: string, orderId: string | null, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx, base) => {
+    const made = await composeEmail(ctx, { ...emailFields(form), orderId, sendAt: sendAtOf(form) });
+    redirect(`${base}/outbox/${made.id}?sent=${made.status}`);
+  });
+}
+
 // ---------------------------------------------------------------- settings and price list
 
-const NUMBER_SETTINGS = ['taxPercent', 'minTipPercent', 'maxDiscountPercentStaff', 'minNoticeDays', 'lateChangeHours', 'overweightThresholdLbs', 'maxBoxWeightLbs', 'dimensionalDivisor', 'storageGraceDays'] as const;
+const NUMBER_SETTINGS = ['taxPercent', 'minTipPercent', 'maxDiscountPercentStaff', 'minNoticeDays', 'lateChangeHours', 'overweightThresholdLbs', 'maxBoxWeightLbs', 'dimensionalDivisor', 'storageGraceDays', 'emailDelayMinutes'] as const;
 const DOLLAR_SETTINGS = ['insuranceBaseCoverCents', 'insuranceStepCents', 'insurancePricePerStepCents', 'insuranceMaxCoverCents', 'suppliesMinimumCents'] as const;
 
 export async function saveSettingsAction(slug: string, mode: string, _p: Form, form: FormData) {
@@ -492,7 +552,7 @@ export async function saveSettingsAction(slug: string, mode: string, _p: Form, f
     const raw: Record<string, unknown> = {};
     for (const key of NUMBER_SETTINGS) if (form.has(key)) raw[key] = Number(text(form, key));
     for (const key of DOLLAR_SETTINGS) if (form.has(key)) raw[key] = Math.round(Number(text(form, key)) * 100);
-    for (const key of ['peakFeeStart', 'peakFeeEnd', 'managerAlertEmail'] as const) if (form.has(key)) raw[key] = text(form, key);
+    for (const key of ['peakFeeStart', 'peakFeeEnd', 'managerAlertEmail', 'testInboxEmail'] as const) if (form.has(key)) raw[key] = text(form, key);
     if (form.has('packingPeakMonths'))
       raw.packingPeakMonths = text(form, 'packingPeakMonths')
         .split(',')

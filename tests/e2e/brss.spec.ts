@@ -55,7 +55,7 @@ test.describe.configure({ mode: 'serial' });
 // The first pages after the test server starts are compiled on demand: warm them up so the
 // first sign-in does not run out of time.
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(420_000);
   const page = await browser.newPage();
   await page.goto('/login', { timeout: 180_000 });
   await page.waitForLoadState('networkidle');
@@ -234,13 +234,42 @@ test('crew see only Today and Find item; manager pages and exports are refused',
   const nav = page.locator('nav').filter({ hasText: 'Home' }).first();
   await expect(nav).not.toContainText('Orders');
   await expect(nav).not.toContainText('Settings');
-  for (const path of ['orders', 'orders/new', 'settings', 'prices', 'reports', 'performance', 'customers', 'calendar', 'housing']) {
+  for (const path of ['orders', 'orders/new', 'settings', 'prices', 'reports', 'performance', 'customers', 'calendar', 'housing', 'outbox', 'outbox/new']) {
     const res = await page.goto(`${APP}/${path}`);
     expect(res?.status(), path).toBe(404);
   }
   const csv = await page.goto('/console/brss/live/app-export/orders');
   expect(csv?.status()).toBeGreaterThanOrEqual(400);
   void request;
+});
+
+test('Emails: an automatic email waits; a manager changes it and sends it, to the test inbox only', async ({ page }) => {
+  await loginAs(page, SEED.brssAdmin);
+  await newOrder(page, { last: `Mailer${Date.now().toString(36)}`, types: ['storage'], term: '4' });
+  await expect(page.getByTestId('email-customer')).toBeVisible();
+  await page.getByRole('link', { name: 'Emails and texts for this order' }).click();
+  await expect(page.getByTestId('email-mode')).toContainText('no customer gets an email');
+  await expect(page.getByTestId('email-mode')).toContainText('brss.test.inbox@example.com');
+  const row = page.getByTestId('outbox-row').filter({ hasText: 'We received your BRSS order' });
+  await expect(row).toContainText('Waiting to go');
+  await row.getByRole('link').click();
+  await page.getByTestId('email-subject').fill('Your order is in (checked by a manager)');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await confirm(page, 'Send now', 'Send now');
+  await expect(page.getByRole('button', { name: 'Send again' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Your order is in (checked by a manager)' })).toBeVisible();
+  await expect(page.getByText('To the test inbox').first()).toBeVisible();
+  await expect(page.getByText('brss.test.inbox@example.com (test inbox)')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Open the order' }).click();
+  await page.getByTestId('email-customer').click();
+  await page.getByTestId('email-subject').fill('About your pickup');
+  await page.getByTestId('email-body').fill('Hi,\n\nPlease leave the boxes by the door.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByTestId('email-result')).toContainText('Sent.');
+  await expect(page.getByRole('heading', { name: 'About your pickup' })).toBeVisible();
 });
 
 test('one row of sections for the CTO and managers, as in HHMC', async ({ page }) => {
@@ -295,7 +324,8 @@ test('screenshots of the main screens (1440 and 390)', async ({ page }) => {
     ['campus-moves', 'moves'],
     ['reports-storage', 'reports?report=storage'],
     ['reports-paid', 'reports?report=paid'],
-    ['outbox', 'outbox'],
+    ['emails', 'outbox'],
+    ['email-compose', 'outbox/new'],
     ['issues', 'issues'],
     ['housing-import', 'housing'],
     ['price-list', 'prices'],

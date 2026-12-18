@@ -527,7 +527,12 @@ export function createOrder(ctx: BusinessContext, raw: OrderInput): Promise<Orde
     });
     for (const line of supplyLines) await addLine(s, order.id, line);
     await syncInsuranceLine(s, order, extra);
-    return recalcOrder(s, order.id);
+    const saved = await recalcOrder(s, order.id);
+    // "Order received" (Salesforce's Order Request and Order Receipt emails, in one).
+    const [customer] = await s.db.select({ email: customers.email, firstName: customers.firstName }).from(customers).where(and(s.where(customers, 'include'), eq(customers.id, customerId))).limit(1);
+    const lines = await activeLines(s, order.id);
+    await deliver(s, { channel: 'email', to: customer?.email ?? null, orderId: order.id, ...templates.orderReceived(saved.orderNumber, customer?.firstName ?? null, lines, saved.totalCents) });
+    return saved;
   });
 }
 

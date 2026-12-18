@@ -285,10 +285,10 @@ describe('BRSS: a storage order from booking to delivery (manager)', () => {
     expect(anyway.notes).toBe('Booked online: 15 boxes, 1 non-boxed item.');
     await expect(createAppointment(ctx, order.id, { ...place, day: farDay(4), timeWindow: '8 AM - 10 AM' })).rejects.toBeInstanceOf(ValidationError);
     await expect(createAppointment(ctx, order.id, { ...place, day: farDay(4), building: 'Hogwarts' })).rejects.toThrow(/Choose a building/);
-    // Booking writes the confirmation to the outbox; nothing is sent.
+    // Booking queues the email in Emails, to wait before it goes; nothing is sent here.
     const outbox = await withScope(ctx, P.ordersRead, (s) => s.db.select().from(brssOutbox).where(and(s.where(brssOutbox), eq(brssOutbox.appointmentId, anyway.id))));
     expect(outbox.length).toBeGreaterThanOrEqual(1);
-    expect(outbox.every((m) => m.status === 'logged')).toBe(true);
+    expect(outbox.every((m) => m.status === 'scheduled' && m.sendAt && m.sentAt === null)).toBe(true);
   });
 
   it('extra insurance: $100 steps up to $1,900, one line for the whole order', async () => {
