@@ -1,9 +1,11 @@
 import Stripe from 'stripe';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { assertTestKey, describeMethod, finishedSetup, readEvent, setStripeForTests, stripeProvider } from './stripe';
+import { describeMethod, finishedSetup, readEvent as read, setStripeForTests, stripeKey, stripeProvider as provider } from './stripe';
 import type { ChargeInput } from './types';
 
 const SECRET = 'a-made-up-signing-secret';
+const stripeProvider = provider('sandbox');
+const readEvent = (payload: string, header: string | null) => read(payload, header)?.event ?? null;
 const signed = (body: object, secret = SECRET, timestamp = Math.floor(Date.now() / 1000)) => {
   const payload = JSON.stringify(body);
   return { payload, header: Stripe.webhooks.generateTestHeaderString({ payload, secret, timestamp }) };
@@ -21,10 +23,14 @@ afterEach(() => {
 });
 
 describe('keys', () => {
-  it('starts with a test key only, never a live one or none', () => {
-    expect(assertTestKey(['sk', 'test', 'x'].join('_'))).toBeTruthy();
-    expect(() => assertTestKey(['sk', 'live', 'x'].join('_'))).toThrow('not a Stripe TEST key');
-    expect(() => assertTestKey(undefined)).toThrow('not set up yet');
+  const env = (values: Record<string, string>) => values as unknown as NodeJS.ProcessEnv;
+  const key = (kind: string) => ['sk', kind, 'x'].join('_');
+  it('takes only a test key for test data, and only a live key for real residents', () => {
+    expect(stripeKey('sandbox', env({ STRIPE_RENT_SECRET_KEY: key('test') }))).toBe(key('test'));
+    expect(stripeKey('live', env({ STRIPE_RENT_LIVE_SECRET_KEY: key('live') }))).toBe(key('live'));
+    expect(() => stripeKey('sandbox', env({ STRIPE_RENT_SECRET_KEY: key('live') }))).toThrow('not a Stripe TEST key');
+    expect(() => stripeKey('live', env({ STRIPE_RENT_LIVE_SECRET_KEY: key('test') }))).toThrow('not a Stripe LIVE key');
+    expect(() => stripeKey('live', env({ STRIPE_RENT_SECRET_KEY: key('test') }))).toThrow('not connected');
   });
 });
 
@@ -42,7 +48,17 @@ describe('webhook events', () => {
     expect(readEvent(payload.replace('185000', '1'), header)).toBeNull();
   });
 
-  it('refuses everything while no secret is set, and live-mode events always', () => {
+  it('keeps live and test events apart, each with its own secret', () => {
+    vi.stubEnv('STRIPE_RENT_LIVE_WEBHOOK_SECRET', 'another-made-up-secret');
+    const live = signed({ ...paid, livemode: true }, 'another-made-up-secret');
+    expect(read(live.payload, live.header)?.environment).toBe('live');
+    const test = signed(paid);
+    expect(read(test.payload, test.header)?.environment).toBe('sandbox');
+    const mixed = signed(paid, 'another-made-up-secret');
+    expect(read(mixed.payload, mixed.header)).toBeNull();
+  });
+
+  it('refuses everything while no secret is set, and live events signed with the test secret', () => {
     const live = signed({ ...paid, livemode: true });
     expect(readEvent(live.payload, live.header)).toBeNull();
     vi.stubEnv('STRIPE_RENT_WEBHOOK_SECRET', '');
@@ -51,13 +67,13 @@ describe('webhook events', () => {
   });
 
   it('puts failures, returned bank payments and everything else in our words', () => {
-    const read = (e: object) => {
+    const readIt = (e: object) => {
       const { payload, header } = signed(e);
       return readEvent(payload, header);
     };
-    expect(read(event('payment_intent.payment_failed', { id: 'pi_1', amount: 185000, metadata: {}, last_payment_error: { message: 'No such account' } }))).toMatchObject({ kind: 'failed', reason: 'No such account', paymentId: null });
-    expect(read(event('charge.dispute.funds_withdrawn', { payment_intent: 'pi_1', amount: 185000, reason: 'insufficient_funds' }))).toMatchObject({ kind: 'returned', ref: 'pi_1', reason: 'insufficient funds' });
-    expect(read(event('customer.created', { id: 'cus_1' }))).toMatchObject({ kind: 'ignored' });
+    expect(readIt(event('payment_intent.payment_failed', { id: 'pi_1', amount: 185000, metadata: {}, last_payment_error: { message: 'No such account' } }))).toMatchObject({ kind: 'failed', reason: 'No such account', paymentId: null });
+    expect(readIt(event('charge.dispute.funds_withdrawn', { payment_intent: 'pi_1', amount: 185000, reason: 'insufficient_funds' }))).toMatchObject({ kind: 'returned', ref: 'pi_1', reason: 'insufficient funds' });
+    expect(readIt(event('customer.created', { id: 'cus_1' }))).toMatchObject({ kind: 'ignored' });
   });
 });
 
@@ -99,6 +115,16 @@ describe('charging', () => {
   });
 });
 
+describe('real money', () => {
+  it('is never charged while the switch is off, even with a live key in place', async () => {
+    const create = vi.fn();
+    setStripeForTests({ paymentIntents: { create } } as unknown as Stripe, 'live');
+    vi.stubEnv('RENT_PAYMENTS_LIVE', '');
+    expect(await provider('live').charge(input)).toMatchObject({ status: 'failed', ref: null });
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
 describe('saved accounts', () => {
   const card = (funding: string) => describeMethod({ id: 'pm_1', type: 'card', card: { brand: 'visa', last4: '4242', funding, exp_month: 1, exp_year: 2030 } } as never);
 
@@ -115,6 +141,7 @@ describe('saved accounts', () => {
   it('takes an account from the setup page only when the setup finished', async () => {
     const retrieve = vi.fn().mockResolvedValue({ customer: 'cus_1', setup_intent: { status: 'requires_action', payment_method: { id: 'pm_1' } } });
     setStripeForTests({ checkout: { sessions: { retrieve } } } as unknown as Stripe);
-    expect(await finishedSetup('cs_1')).toEqual({ customerRef: 'cus_1', method: null });
+    expect(await finishedSetup('sandbox', 'cs_test_1')).toEqual({ customerRef: 'cus_1', method: null });
+    expect(await finishedSetup('sandbox', 'cs_live_1')).toEqual({ customerRef: null, method: null });
   });
 });

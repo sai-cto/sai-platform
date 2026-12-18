@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { keepConsoleLeases, type ConsoleLease } from '../../scripts/sare-import/console-leases';
 import { mapExports, type Mapped, type Row } from '../../scripts/sare-import/map';
 
 const TODAY = '2026-12-06';
@@ -240,5 +241,71 @@ describe('sare import mapping: maintenance and leasing', () => {
   it('gives the same ids and keys every time it runs', () => {
     const again = mapExports(dir, '00000000-0000-4000-8000-0000000000aa', 'live', TODAY);
     expect(JSON.stringify(again.rows)).toBe(JSON.stringify(mapped.rows));
+  });
+});
+
+describe('sare import: leases the console runs', () => {
+  const ana = () => lease('N101|2026-06-01|2027-05-31');
+  const person = (l: Row, name: string) => ({ id: mapped.rows.people.find((p) => p.lastName === name && mapped.rows.parties.some((x) => x.leaseId === l.id && x.personId === p.id))!.id, name: `Ana ${name}` });
+  const switched = (from: string): ConsoleLease => ({ id: ana().id, unitId: unitId('N101'), startDate: '2026-06-01', endDate: '2027-05-31', fromAppFolio: true, billedHereFrom: from, people: [person(ana(), 'Lee')] });
+  const rentOf = (m: Mapped, leaseId: string) => m.rows.ledger.filter((l) => l.leaseId === leaseId && l.kind === 'charge');
+  const none = new Map();
+
+  it('changes nothing while no lease has been switched', () => {
+    expect(keepConsoleLeases(mapped, [], none).mapped).toBe(mapped);
+  });
+
+  it('leaves out AppFolio’s charges from the month the console bills the lease, so rent is never charged twice', () => {
+    const { mapped: out } = keepConsoleLeases(mapped, [switched('2026-12')], none);
+    expect(rentOf(mapped, ana().id)).toHaveLength(2);
+    expect(rentOf(out, ana().id)).toEqual([]);
+    expect(out.skipped['AppFolio charge for a lease the console bills (left out)']).toBe(2);
+    // Its payments, and everyone else's charges, still come in.
+    expect(out.rows.ledger.filter((l) => l.leaseId === ana().id && l.kind === 'payment')).toHaveLength(1);
+    expect(out.rows.ledger).toHaveLength(mapped.rows.ledger.length - 2);
+  });
+
+  it('still takes charges from before the switch', () => {
+    expect(rentOf(keepConsoleLeases(mapped, [switched('2027-01')], none).mapped, ana().id)).toHaveLength(2);
+  });
+
+  it('keeps a charge as it is here once money was put on it here', () => {
+    const [a, b] = rentOf(mapped, ana().id);
+    const here = new Map([[a.id, { id: a.id, paidCents: 190000, paidHere: true }], [b.id, { id: b.id, paidCents: 0, paidHere: false }]]);
+    const { mapped: out, kept } = keepConsoleLeases(mapped, [switched('2027-01')], here);
+    expect(rentOf(out, ana().id).map((l) => l.id)).toEqual([b.id]);
+    expect(kept.ledger).toEqual(new Set([a.id]));
+  });
+
+  it('does not overwrite the lease or the people on it, and tells the clean-up to leave them', () => {
+    const mine = switched('2027-01');
+    const { mapped: out, kept } = keepConsoleLeases(mapped, [mine], none);
+    expect(out.rows.leases.some((l) => l.id === mine.id)).toBe(false);
+    expect(out.rows.parties.some((p) => p.leaseId === mine.id)).toBe(false);
+    expect(out.rows.people.some((p) => p.id === mine.people[0].id)).toBe(false);
+    expect(kept.leases).toEqual(new Set([mine.id]));
+    expect(kept.people).toEqual(new Set([mine.people[0].id]));
+    expect(kept.units).toEqual(new Set([mine.unitId]));
+  });
+
+  it('a stay typed in both places stays one lease, with AppFolio’s payments on the console’s', () => {
+    const mine: ConsoleLease = { id: 'made-here', unitId: unitId('N101'), startDate: '2026-06-01', endDate: '2027-06-15', fromAppFolio: false, billedHereFrom: null, people: [{ id: 'ana-here', name: 'Ana Lee' }] };
+    const { mapped: out } = keepConsoleLeases(mapped, [mine], none);
+    expect(out.rows.leases.some((l) => l.id === ana().id)).toBe(false);
+    const lines = out.rows.ledger.filter((l) => l.leaseId === 'made-here');
+    expect(lines.map((l) => [l.kind, l.personId])).toEqual([['payment', 'ana-here']]);
+    expect(out.rows.ledger.some((l) => l.leaseId === ana().id)).toBe(false);
+    // Another person's lease on the same unit, and Ana's neighbours, are untouched.
+    expect(out.rows.leases.some((l) => l.id === lease('N101|2027-06-15|2028-05-31').id)).toBe(true);
+  });
+
+  it('every row left still points at a lease and a person that will be there', () => {
+    const { mapped: out, kept } = keepConsoleLeases(mapped, [switched('2027-01')], none);
+    const leases = new Set([...out.rows.leases.map((l) => l.id), ...kept.leases!]);
+    const people = new Set([...out.rows.people.map((p) => p.id), ...kept.people!]);
+    for (const row of [...out.rows.ledger, ...out.rows.parties]) {
+      if (row.leaseId) expect(leases.has(row.leaseId as string)).toBe(true);
+      if (row.personId) expect(people.has(row.personId as string)).toBe(true);
+    }
   });
 });

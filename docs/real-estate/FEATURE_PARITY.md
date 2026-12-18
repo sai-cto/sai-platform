@@ -16,7 +16,7 @@ with the reason. The status of each built item is checked in PROGRESS.md.
 | Tenant ledger | **Built** (view only) | Charges, receipts, running balance per lease. |
 | Delinquency report with aging | **Built** | Residential and commercial apart (the commercial balances dwarf the residential ones). |
 | Security deposits held | **Built** | Per lease; total checked against AppFolio. |
-| Taking payments online (eCheck, card), FolioSpace portal | Built, test mode | The resident portal (`TENANT_PORTAL.md`). Live payments need a Stripe account and approval. 99% of units pay online today, so this is required before AppFolio can be switched off. |
+| Taking payments online (eCheck, card), FolioSpace portal | **Built**, switched off for real residents | The resident portal (`TENANT_PORTAL.md`), with payouts matched to the bank. Real payments need a Stripe account and the CTO's approval. 99% of units pay online today, so this is required before AppFolio can be switched off. |
 | Recurring charges, late fees, utility reimbursement billing | **Built** (Billing; posting is by hand until switched on) | Rent on the 1st with proration, late fees, utility bill splits, one-off charges and credits, recurring extras (DECISIONS RE-30). The managers confirm the rules on Monday. Commercial recurring charges are entered per lease for now. |
 | Work orders: list by status, create, assign, change status | **Built** | |
 | Service requests from residents (portal) | Built, not open yet | Sent from the resident portal into Maintenance, with photos and messages. |
@@ -31,10 +31,10 @@ with the reason. The status of each built item is checked in PROGRESS.md.
 | Rental applications | **Built** (list, status, roommate groups, co-signers) | Screening and fee collection planned. |
 | Showings | **Built** (list) | Self-scheduling planned. |
 | Leases and e-signing (Out for Signing → Fully Executed) | Planned | Needs a document and e-signature decision (DocuSign is already connected to SAI's tools). |
-| Renewals | Planned | Students rarely renew in place; the data has 27 renewals in the current window. Ask. |
+| Adding leases, renewals, notice, move-in, move-out, roommate changes | **Built** | On the lease and unit pages. Leases also move from future to current to past by themselves (DECISIONS RE-38). |
 | Accounting: GL, journal entries, bank accounts, payables, bank transfers, diagnostics | Dropped from this module | SAI's accounting system of record should own the books; this module feeds it. To decide with Finance. |
 | Owner portal, owner statements, distributions, management fees | Dropped | One owner (SA). |
-| Letters, forms, bulk email/text, texting inbox | Planned | Customer emailing comes later, as in HHMC. |
+| Letters, forms, bulk email/text, texting inbox | Partly | Announcements and messages in the portal, with email once the mailbox is connected (`EMAIL.md`). No letters, forms or texts. |
 | Realm-X AI assistant | Dropped | The console has its own search; revisit later. |
 | Reports (~125) | Partly built | The dashboard and lists cover the reports the data shows in use; each list exports CSV later. |
 | Renters insurance tracking | Planned | 74 of 88 tenants have no insurance on file: ask if it is required. |

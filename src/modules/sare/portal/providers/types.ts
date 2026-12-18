@@ -1,7 +1,7 @@
 /**
  * What the portal needs from a payment processor, and nothing more. Two are built: `simulator`
- * (pretend money, no account anywhere) and `stripe` (Stripe's test mode). Going live with Stripe, or
- * with another processor, means one more file like those; nothing above this interface changes.
+ * (pretend money, no account anywhere) and `stripe`. Another processor means one more file like those;
+ * nothing above this interface changes.
  */
 import type { MethodKind, RentProviderName } from '../schema';
 

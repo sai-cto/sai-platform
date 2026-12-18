@@ -12,7 +12,6 @@ import { isUuid } from '@/core/ids';
 import { createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { P } from '../permissions';
-import { portalEnvironment } from './config';
 import { providerEventEntity } from './entities';
 import { recordReturn, settle, type RentPayment } from './payments';
 import { readEvent } from './providers/stripe';
@@ -22,11 +21,11 @@ import { sareProviderEvents, sareRentPayments, type RentProviderName } from './s
 export type WebhookAnswer = { status: number; body: string };
 
 export async function handleStripeWebhook(payload: string, signature: string | null): Promise<WebhookAnswer> {
-  const event = readEvent(payload, signature);
-  if (!event) return { status: 400, body: 'Signature not valid' };
-  const ctx = await accountPortalContext('sare', portalEnvironment(), 'Payment processor');
+  const read = readEvent(payload, signature);
+  if (!read) return { status: 400, body: 'Signature not valid' };
+  const ctx = await accountPortalContext('sare', read.environment, 'Payment processor');
   try {
-    return { status: 200, body: await handleProviderEvent(ctx, 'stripe', event) };
+    return { status: 200, body: await handleProviderEvent(ctx, 'stripe', read.event) };
   } catch (error) {
     // Anything but 200 makes the processor send it again later.
     await logServerError(error, { source: 'rent-webhook' });

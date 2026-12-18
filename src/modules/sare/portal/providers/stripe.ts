@@ -1,41 +1,53 @@
 /**
- * Stripe, in TEST MODE ONLY: it refuses to start with anything but a test key, so it cannot move
- * real money. Bank accounts and cards are typed or picked on Stripe's own page (Checkout in setup
- * mode, with Stripe Financial Connections for the bank sign-in), so no account or card number ever
- * reaches our server: what comes back is a token and the last four digits.
+ * Stripe. Test data uses the test key and real residents the live key, each from its own setting, and
+ * a key of the wrong kind is refused: test data can never move real money, and real rent is never
+ * "paid" with test money. Charging real money also needs livePaymentsOn() (config.ts).
  *
- * The keys come from the environment (STRIPE_RENT_SECRET_KEY, STRIPE_RENT_WEBHOOK_SECRET).
+ * Bank accounts and cards are typed or picked on Stripe's own page (Checkout in setup mode, with
+ * Stripe Financial Connections for the bank sign-in), so no account or card number ever reaches our
+ * server: what comes back is a token and the last four digits.
  */
 import Stripe from 'stripe';
 import { ValidationError } from '@/core/errors';
+import type { Environment } from '@/core/tenancy/context';
+import { LIVE_KEY, livePaymentsOn } from '../config';
 import type { MethodKind } from '../schema';
 import type { ChargeInput, ChargeOutcome, ProviderEvent, RentProvider, SavedMethod } from './types';
 
 const CLOCK_SLACK_SECONDS = 300;
 const TEST_KEY = /^(sk|rk)_test_/;
+const KEYS = {
+  sandbox: { name: 'STRIPE_RENT_SECRET_KEY', form: TEST_KEY, kind: 'TEST', webhook: 'STRIPE_RENT_WEBHOOK_SECRET' },
+  live: { name: 'STRIPE_RENT_LIVE_SECRET_KEY', form: LIVE_KEY, kind: 'LIVE', webhook: 'STRIPE_RENT_LIVE_WEBHOOK_SECRET' },
+} as const;
 
-export function assertTestKey(key: string | undefined): string {
-  if (!key) throw new ValidationError('Online payments are not set up yet: STRIPE_RENT_SECRET_KEY is missing.');
-  if (!TEST_KEY.test(key)) throw new Error('Refusing to start: STRIPE_RENT_SECRET_KEY is not a Stripe TEST key. Live payments need the owner’s approval first.');
+export function stripeKey(environment: Environment, env: NodeJS.ProcessEnv = process.env): string {
+  const { name, form, kind } = KEYS[environment];
+  const key = env[name];
+  if (!key) throw new ValidationError(`Stripe is not connected yet: ${name} is missing.`);
+  if (!form.test(key)) throw new Error(`Refusing to start: ${name} is not a Stripe ${kind} key.`);
   return key;
 }
 
-let client: Stripe | undefined;
+const clients = new Map<Environment, Stripe>();
 
-function stripe(): Stripe {
-  const host = process.env.STRIPE_API_HOST;
-  // STRIPE_API_HOST points at stripe-mock in tests ("localhost:12111").
-  const [hostname, port] = (host ?? '').split(':');
-  client ??= new Stripe(assertTestKey(process.env.STRIPE_RENT_SECRET_KEY), host ? { host: hostname, port: Number(port), protocol: 'http', maxNetworkRetries: 1 } : { maxNetworkRetries: 2, timeout: 20_000 });
+export function stripeFor(environment: Environment): Stripe {
+  const made = clients.get(environment);
+  if (made) return made;
+  // STRIPE_API_HOST points test mode at stripe-mock in tests ("localhost:12111"). Never the live key.
+  const [host, port] = (environment === 'sandbox' ? (process.env.STRIPE_API_HOST ?? '') : '').split(':');
+  const client = new Stripe(stripeKey(environment), host ? { host, port: Number(port), protocol: 'http', maxNetworkRetries: 1 } : { maxNetworkRetries: 2, timeout: 20_000 });
+  clients.set(environment, client);
   return client;
 }
 
 /** Tests pass a fake; `undefined` goes back to the real client. */
-export function setStripeForTests(fake: Stripe | undefined): void {
-  client = fake;
+export function setStripeForTests(fake: Stripe | undefined, environment: Environment = 'sandbox'): void {
+  if (fake) clients.set(environment, fake);
+  else clients.clear();
 }
 
-const idOf = (value: string | { id: string } | null | undefined): string | null => (typeof value === 'string' ? value : (value?.id ?? null));
+export const idOf = (value: string | { id: string } | null | undefined): string | null => (typeof value === 'string' ? value : (value?.id ?? null));
 const name = (brand: string) => brand.charAt(0).toUpperCase() + brand.slice(1);
 
 export function describeMethod(method: Stripe.PaymentMethod): SavedMethod {
@@ -50,14 +62,14 @@ export function describeMethod(method: Stripe.PaymentMethod): SavedMethod {
   throw new ValidationError('That kind of account can’t be used for rent.');
 }
 
-export async function createCustomer(input: { name: string; email: string; accountId: string }): Promise<string> {
-  const customer = await stripe().customers.create({ name: input.name, email: input.email, metadata: { accountId: input.accountId } }, { idempotencyKey: `resident-customer:${input.accountId}` });
+export async function createCustomer(environment: Environment, input: { name: string; email: string; accountId: string }): Promise<string> {
+  const customer = await stripeFor(environment).customers.create({ name: input.name, email: input.email, metadata: { accountId: input.accountId } }, { idempotencyKey: `resident-customer:${input.accountId}` });
   return customer.id;
 }
 
 /** Stripe's own page for adding a bank account or card. Nothing is charged there. */
-export async function methodSetupUrl(input: { customerRef: string; cards: boolean; returnUrl: string; cancelUrl: string }): Promise<string> {
-  const session = await stripe().checkout.sessions.create({
+export async function methodSetupUrl(environment: Environment, input: { customerRef: string; cards: boolean; returnUrl: string; cancelUrl: string }): Promise<string> {
+  const session = await stripeFor(environment).checkout.sessions.create({
     mode: 'setup',
     customer: input.customerRef,
     currency: 'usd',
@@ -72,8 +84,9 @@ export async function methodSetupUrl(input: { customerRef: string; cards: boolea
 export type SetupResult = { customerRef: string | null; method: SavedMethod | null };
 
 /** What the resident added there. The caller checks that the customer is theirs. */
-export async function finishedSetup(sessionId: string): Promise<SetupResult> {
-  const session = await stripe().checkout.sessions.retrieve(sessionId, { expand: ['setup_intent.payment_method'] });
+export async function finishedSetup(environment: Environment, sessionId: string): Promise<SetupResult> {
+  if (!sessionId.startsWith(environment === 'live' ? 'cs_live_' : 'cs_test_')) return { customerRef: null, method: null };
+  const session = await stripeFor(environment).checkout.sessions.retrieve(sessionId, { expand: ['setup_intent.payment_method'] });
   const intent = typeof session.setup_intent === 'object' ? session.setup_intent : null;
   const method = intent?.status === 'succeeded' && typeof intent.payment_method === 'object' ? intent.payment_method : null;
   return { customerRef: idOf(session.customer), method: method ? describeMethod(method) : null };
@@ -87,9 +100,12 @@ function outcomeOf(intent: Stripe.PaymentIntent): ChargeOutcome {
   return { status: 'failed', ref: intent.id, reason: intent.last_payment_error?.message ?? 'The payment did not go through.' };
 }
 
-async function charge(input: ChargeInput): Promise<ChargeOutcome> {
+async function charge(environment: Environment, input: ChargeInput): Promise<ChargeOutcome> {
+  // Switched off after the payment was written down but before it was sent. It ends here, so that it
+  // is not sent by surprise the day payments are switched on again.
+  if (environment === 'live' && !livePaymentsOn()) return { status: 'failed', ref: null, reason: 'Online payments were switched off before it was sent.' };
   try {
-    const intent = await stripe().paymentIntents.create(
+    const intent = await stripeFor(environment).paymentIntents.create(
       {
         amount: input.totalCents,
         currency: 'usd',
@@ -114,22 +130,22 @@ async function charge(input: ChargeInput): Promise<ChargeOutcome> {
   }
 }
 
-export const stripeProvider: RentProvider = {
+export const stripeProvider = (environment: Environment): RentProvider => ({
   name: 'stripe',
-  charge,
+  charge: (input) => charge(environment, input),
   async find({ paymentId, customerRef, since }) {
     const created = { gte: Math.floor(since.getTime() / 1000) - CLOCK_SLACK_SECONDS };
-    for await (const intent of stripe().paymentIntents.list({ customer: customerRef ?? undefined, created, limit: 100 })) {
+    for await (const intent of stripeFor(environment).paymentIntents.list({ customer: customerRef ?? undefined, created, limit: 100 })) {
       if (intent.metadata.paymentId === paymentId) return intent.id;
     }
     return null;
   },
   async check(ref) {
-    return outcomeOf(await stripe().paymentIntents.retrieve(ref));
+    return outcomeOf(await stripeFor(environment).paymentIntents.retrieve(ref));
   },
   async cancel(ref) {
     try {
-      return (await stripe().paymentIntents.cancel(ref)).status === 'canceled';
+      return (await stripeFor(environment).paymentIntents.cancel(ref)).status === 'canceled';
     } catch (error) {
       if (error instanceof Stripe.errors.StripeInvalidRequestError) return false;
       throw error;
@@ -137,7 +153,7 @@ export const stripeProvider: RentProvider = {
   },
   async refund({ ref, cents, key }) {
     try {
-      const refund = await stripe().refunds.create({ payment_intent: ref, amount: cents }, { idempotencyKey: key });
+      const refund = await stripeFor(environment).refunds.create({ payment_intent: ref, amount: cents }, { idempotencyKey: key });
       return refund.status === 'failed' || refund.status === 'canceled' ? { ok: false, reason: 'The processor refused the refund.' } : { ok: true };
     } catch (error) {
       if (error instanceof Stripe.errors.StripeInvalidRequestError) return { ok: false, reason: error.message };
@@ -147,25 +163,28 @@ export const stripeProvider: RentProvider = {
     }
   },
   async forget(methodRef) {
-    await stripe().paymentMethods.detach(methodRef);
+    await stripeFor(environment).paymentMethods.detach(methodRef);
   },
-};
+});
 
 /**
- * Checks the signature on a webhook and puts it in our words; null when it was not signed by Stripe
- * (or is older than five minutes: a replay).
+ * Checks the signature on a webhook and puts it in our words, with the data it is about: real or test.
+ * Null when Stripe did not sign it, when it is older than five minutes (a replay), or when a live event
+ * comes with the test secret or the other way round.
  */
-export function readEvent(payload: string, signature: string | null): ProviderEvent | null {
-  const secret = process.env.STRIPE_RENT_WEBHOOK_SECRET;
-  if (!secret || !signature) return null;
-  let event: Stripe.Event;
-  try {
-    event = Stripe.webhooks.constructEvent(payload, signature, secret);
-  } catch {
-    return null;
+export function readEvent(payload: string, signature: string | null): { environment: Environment; event: ProviderEvent } | null {
+  if (!signature) return null;
+  for (const environment of ['live', 'sandbox'] as const) {
+    const secret = process.env[KEYS[environment].webhook];
+    if (!secret) continue;
+    try {
+      const event = Stripe.webhooks.constructEvent(payload, signature, secret);
+      return event.livemode === (environment === 'live') ? { environment, event: normalize(event) } : null;
+    } catch {
+      continue; // signed with the other secret, or not by Stripe
+    }
   }
-  if (event.livemode) return null; // test mode only, whatever the secret says
-  return normalize(event);
+  return null;
 }
 
 function normalize(event: Stripe.Event): ProviderEvent {

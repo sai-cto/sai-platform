@@ -8,17 +8,17 @@ import { describe, expect, it } from 'vitest';
 import { withScope } from '@/core/db/scope';
 import { ForbiddenError, ValidationError } from '@/core/errors';
 import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
-import { coveredDays, monthOf, nextMonth } from '@/modules/sare/billing-rules';
+import { ACCOUNTS, coveredDays, lateCutoff, monthOf, nextMonth } from '@/modules/sare/billing-rules';
 import { leaseEntity, leasePartyEntity, ledgerEntryEntity } from '@/modules/sare/entities';
 import { P } from '@/modules/sare/permissions';
-import { billingPreview, postLateFees, postMonthlyCharges, runMonthlyBillingInScope } from '@/modules/sare/services/billing';
+import { billingPreview, lateFeesFor, postLateFees, postMonthlyCharges, runMonthlyBillingInScope } from '@/modules/sare/services/billing';
 import { addLeaseCharge, addRecurringCharge, endRecurringCharge, postUtilityBill, utilityPreview, voidLedgerLine } from '@/modules/sare/services/billing-adjustments';
 import { leaseLedger } from '@/modules/sare/services/money';
 import { loadPortfolio, today } from '@/modules/sare/services/portfolio';
 import { sareLeaseParties, sareLeases, sareLedgerEntries } from '@/modules/sare/schema';
 import { addDays } from '@/modules/sare/rules';
 import { settingsDefaults } from '@/modules/sare/settings';
-import { USERS, ctxFor } from './helpers';
+import { USERS, asOwner, ctxFor } from './helpers';
 
 const admin = () => ctxFor(USERS.sareAdmin, 'sare', 'sandbox');
 // Staff cannot open test mode at all; these checks write nothing, so they run in live mode.
@@ -111,7 +111,33 @@ describe('sare billing: leases that cannot be billed', () => {
 
 describe('sare billing: late fees', () => {
   it('none within the grace days', async () => {
-    expect((await preview(THIS_MONTH, `${THIS_MONTH}-05`)).lateFees).toEqual([]);
+    expect((await preview(THIS_MONTH, `${THIS_MONTH}-06`)).lateFees).toEqual([]);
+  });
+
+  it('roommates who are charged separately and both owe get one fee for the lease, not one each', async () => {
+    const ctx = await admin();
+    const lease = (await unitNamed('A202')).active!;
+    const parties = await read((s) => s.db.select().from(sareLeaseParties).where(and(s.where(sareLeaseParties), eq(sareLeaseParties.leaseId, lease.id), eq(sareLeaseParties.role, 'resident'))));
+    const lines = await withScope(ctx, P.billingWrite, async (s) => {
+      const made = [];
+      for (const p of parties) made.push(await createRecord(s, ledgerEntryEntity, { leaseId: lease.id, unitId: lease.unitId, personId: p.personId, day: `${THIS_MONTH}-01`, kind: 'charge', account: 'Residential Rent Revenue', description: 'Share', amountCents: 50000, paidCents: 0, billingKey: `manual:${crypto.randomUUID()}` }));
+      return made;
+    });
+    const fees = async () => (await preview(THIS_MONTH, `${THIS_MONTH}-07`)).lateFees.filter((l) => l.leaseId === lease.id);
+    try {
+      expect(await fees()).toHaveLength(1);
+      expect((await fees())[0]).toMatchObject({ amountCents: 5000, personId: parties.find((p) => p.isPrimary)!.personId });
+      // Only one of them owes: the fee is theirs.
+      const other = parties.find((p) => !p.isPrimary)!;
+      await voidLedgerLine(ctx, lines[parties.findIndex((p) => p.isPrimary)].id);
+      expect((await fees())[0].personId).toBe(other.personId);
+      // A fee posted (or waived) the old way, per person, counts as the lease's fee.
+      const old = await withScope(ctx, P.billingWrite, (s) => createRecord(s, ledgerEntryEntity, { leaseId: lease.id, unitId: lease.unitId, personId: other.personId, day: `${THIS_MONTH}-07`, kind: 'charge', account: 'Late Fee', amountCents: 5000, paidCents: 0, billingKey: `late:${lease.id}:${THIS_MONTH}:${other.personId}` }));
+      await voidLedgerLine(ctx, old.id);
+      expect(await fees()).toEqual([]);
+    } finally {
+      await voidLedgerLine(ctx, lines[parties.findIndex((p) => !p.isPrimary)].id);
+    }
   });
 
   it('after the grace days: one $50 fee for the lease whose rent is unpaid, posted once', async () => {
@@ -289,8 +315,25 @@ describe('sare billing: which leases are billed', () => {
     try {
       await postMonthlyCharges(ctx, THIS_MONTH);
       expect(await lateOn(`${THIS_MONTH}-10`)).toEqual([]);
-      expect(await lateOn(addDays(start, 4))).toEqual([]);
-      expect(await lateOn(addDays(start, 5))).toHaveLength(1);
+      expect(await lateOn(addDays(start, 5))).toEqual([]);
+      expect(await lateOn(addDays(start, 6))).toHaveLength(1);
+    } finally {
+      await drop(lease.id);
+    }
+  });
+
+  it('rent of a lease that started in a month’s last days is found by the next month’s run, and nothing older', async () => {
+    const start = `${THIS_MONTH}-28`;
+    const lease = await newLease({ status: 'current', startDate: start, endDate: null });
+    const charge = (day: string) => withScope(ctx, P.billingWrite, (s) => createRecord(s, ledgerEntryEntity, { leaseId: lease.id, unitId: lease.unitId, day, kind: 'charge', account: ACCOUNTS.commercialRent, amountCents: 10000, paidCents: 0 }));
+    const ctx = await admin();
+    const lateLines = (settings = { ...settingsDefaults, lateFeesOnCommercial: true }) => read((s) => lateFeesFor(s, THIS_MONTH, addDays(start, 6), settings, lateCutoff(addDays(`${NEXT_MONTH}-01`, -1), 5))).then((all) => all.filter((l) => l.leaseId === lease.id));
+    try {
+      const old = await charge(`${THIS_MONTH}-01`);
+      expect(await lateLines()).toEqual([]);
+      const fresh = await charge(start);
+      expect(await lateLines()).toHaveLength(1);
+      await asOwner((sql) => sql`delete from sare_ledger_entries where id = any(${[old.id, fresh.id]})`);
     } finally {
       await drop(lease.id);
     }

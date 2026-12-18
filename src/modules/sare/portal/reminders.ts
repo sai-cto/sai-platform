@@ -5,6 +5,7 @@ import { formatDay, formatMoney } from '@/ui/format';
 import { monthOf, nextMonth } from '../billing-rules';
 import { addDays, dayInZone, daysBetween } from '../rules';
 import { loadSettings } from '../settings';
+import { runHere } from '../switchover';
 import { residentForEmail } from './access';
 import { autopaysOn } from './autopay';
 import { nextRun } from './autopay-days';
@@ -19,13 +20,13 @@ export async function sendRentRemindersInScope(s: Scope, now: Date): Promise<str
   const first = `${nextMonth(monthOf(day))}-01`;
   const beforeRent = daysBetween(day, first) <= settings.rentReminderDays;
   // The last grace day: the fee comes tomorrow.
-  const lastChance = Number(day.slice(8)) === Math.max(1, settings.lateFeeGraceDays);
+  const lastChance = Number(day.slice(8)) === 1 + settings.lateFeeGraceDays;
   if (!beforeRent && !lastChance) return 'no reminders today';
   const accounts = await s.db.select().from(sarePortalAccounts).where(and(s.where(sarePortalAccounts), isNull(sarePortalAccounts.disabledAt)));
   let sent = 0;
   for (const account of accounts) {
     const found = await residentForEmail(s, account.email);
-    for (const lease of found?.leases.filter((l) => l.role === 'resident' && l.status !== 'past') ?? []) {
+    for (const lease of found?.leases.filter((l) => l.role === 'resident' && l.status !== 'past' && runHere(l)) ?? []) {
       const balance = await loadBalance(s, lease, settings, day);
       const autopay = (await autopaysOn(s, [lease.id])).find((a) => a.status === 'active');
       if (beforeRent) {

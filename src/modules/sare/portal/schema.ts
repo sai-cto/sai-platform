@@ -217,6 +217,54 @@ export const sareProviderEvents = tenantTable(
   (t) => [uniqueIndex('sare_provider_events_event').on(t.businessId, t.environment, t.eventId)],
 );
 
+/** Stripe's own words for a payout. "paid" means sent to the bank, which takes a day or so more. */
+export type PayoutStatus = 'pending' | 'in_transit' | 'paid' | 'failed' | 'canceled';
+
+/** One deposit from the processor into our bank account: many payments, less its fees. */
+export const sarePayouts = tenantTable(
+  'sare_payouts',
+  {
+    provider: text('provider').$type<RentProviderName>().notNull(),
+    payoutRef: text('payout_ref').notNull(),
+    amountCents: integer('amount_cents').notNull(),
+    status: text('status').$type<PayoutStatus>().notNull(),
+    /** Only a payout the processor makes by itself says which payments are in it. */
+    automatic: boolean('automatic').notNull().default(true),
+    sentAt: moment('sent_at').notNull(),
+    arrivesOn: date('arrives_on').notNull(),
+    failureReason: text('failure_reason'),
+    /** What a manager saw on the bank statement. */
+    bankSeenOn: date('bank_seen_on'),
+    bankAmountCents: integer('bank_amount_cents'),
+  },
+  (t) => [uniqueIndex('sare_payouts_ref').on(t.businessId, t.environment, t.provider, t.payoutRef), index('sare_payouts_sent_idx').on(t.businessId, t.environment, t.sentAt)],
+);
+
+export type PayoutItemKind = 'payment' | 'refund' | 'return' | 'fee' | 'other';
+
+/** One line inside a payout: a payment coming in, or a refund, a returned payment or a fee going out. */
+export const sarePayoutItems = tenantTable(
+  'sare_payout_items',
+  {
+    payoutId: uuid('payout_id').notNull(),
+    itemRef: text('item_ref').notNull(),
+    kind: text('kind').$type<PayoutItemKind>().notNull(),
+    grossCents: integer('gross_cents').notNull(),
+    feeCents: integer('fee_cents').notNull(),
+    netCents: integer('net_cents').notNull(),
+    /** The processor's reference of the payment it is about, and our payment with that reference. */
+    paymentRef: text('payment_ref'),
+    paymentId: uuid('payment_id'),
+    description: text('description'),
+  },
+  (t) => [
+    sameTenant('sare_payout_items_payout_fk', t, t.payoutId, sarePayouts),
+    sameTenant('sare_payout_items_payment_fk', t, t.paymentId, sareRentPayments),
+    uniqueIndex('sare_payout_items_ref').on(t.businessId, t.environment, t.payoutId, t.itemRef),
+    index('sare_payout_items_payment_idx').on(t.businessId, t.environment, t.paymentId),
+  ],
+);
+
 // ---- talking to residents ---------------------------------------------------------------------
 
 export type AnnouncementKind = 'general' | 'maintenance' | 'urgent' | 'event';

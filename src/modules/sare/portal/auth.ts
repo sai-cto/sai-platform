@@ -20,6 +20,7 @@ import { sarePeople } from '../schema';
 import { residentForEmail, type Account, type Resident } from './access';
 import { hashCode, hashPassword, hashToken, newCode, newToken, passwordMatches, sameHash } from './crypto';
 import { portalAccountEntity, portalCodeEntity, portalSessionEntity } from './entities';
+import { residentMailOptions } from './mail';
 import { sarePortalAccounts, sarePortalCodes, sarePortalSessions } from './schema';
 
 const MINUTE = 60_000;
@@ -83,7 +84,7 @@ async function emailCode(ctx: BusinessContext, email: string, firstName: string,
         body: `Hi ${firstName || 'there'},\n\nYour code for the Student Agencies resident portal is ${code}. It works once, for ${CODE_MINUTES} minutes.\n\nIf you didn’t ask for it, you can ignore this email. Nobody from our office will ever ask you for this code.\n\nStudent Agencies Real Estate`,
         subjectType: portalCodeEntity.key,
       },
-      { storedBody: 'A sign-in code for the resident portal (not kept here).', storedSubject: 'Resident portal sign-in code' },
+      { ...residentMailOptions(), storedBody: 'A sign-in code for the resident portal (not kept here).', storedSubject: 'Resident portal sign-in code' },
     ),
   );
 }
