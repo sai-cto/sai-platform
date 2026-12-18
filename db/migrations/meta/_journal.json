@@ -320,8 +320,15 @@
     {
       "idx": 45,
       "version": "7",
-      "when": 1797626849008,
-      "tag": "0045_cbb_mailroom",
+      "when": 1797627468671,
+      "tag": "0045_brss_customer_emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797630955865,
+      "tag": "0046_cbb_mailroom",
       "breakpoints": true
     }
   ]

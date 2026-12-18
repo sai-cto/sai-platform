@@ -88,6 +88,7 @@ secret value in a file in this repository.
 | `DATABASE_POOL_MAX` | service settings |
 | `EMAIL_PROVIDER` (`ses`), `EMAIL_FROM`, `EMAIL_ALLOWED_RECIPIENTS` | service settings (docs/hhmc-emails.md) |
 | `HHMC_MAIL_PROVIDER` (`graph`), `HHMC_MAIL_CLIENT_ID`, `HHMC_MAIL_FROM`; `HHMC_MAIL_CLIENT_SECRET` | service settings; secret `sai/console/hhmc-mail-client-secret` (HHMC customer emails through Microsoft 365: `scripts/aws/hhmc-mail-setup.sh <client-id>`, docs/hhmc-emails.md) |
+| `BRSS_MAIL_PROVIDER` (`graph`), `BRSS_MAIL_CLIENT_ID`, `BRSS_MAIL_FROM`, `BRSS_MAIL_TEST_TO`, `BRSS_MAIL_CUSTOMERS`; `BRSS_MAIL_CLIENT_SECRET` | service settings; secret `sai/console/brss-mail-client-secret` (BRSS customer emails through Microsoft 365 as brss@: `scripts/aws/brss-mail-setup.sh <client-id> <mailbox> <test inbox>`, docs/brss/emails.md). Customers are emailed only with `BRSS_MAIL_CUSTOMERS=on` in `.env.aws` (CTO) and the managers' Settings switch. |
 | `SARE_MAIL_CLIENT_ID`, `SARE_MAIL_FROM`; `SARE_MAIL_CLIENT_SECRET` | service settings; secret `sai/console/sare-mail-client-secret` (Real Estate's mailbox, docs/real-estate/EMAIL.md) |
 | `SARE_MAIL_RESIDENTS` | passed only when `.env.aws` has `SARE_MAIL_RESIDENTS=true` (CTO approval): emails real residents |
 | `STRIPE_RENT_SECRET_KEY`, `STRIPE_RENT_WEBHOOK_SECRET` | secrets `sai/console/rent-stripe-{secret-key,webhook-secret}`: Stripe's test mode (docs/real-estate/TENANT_PORTAL.md) |

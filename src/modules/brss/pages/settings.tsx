@@ -113,6 +113,14 @@ export async function SettingsPage({ ctx, basePath, searchParams }: PortalPagePr
                   <input id="set-alert" name="managerAlertEmail" defaultValue={s.managerAlertEmail} className={inputClass} />
                 </Field>
               </Section>
+              <Section title="Emails">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Test inbox" htmlFor="set-test-inbox" help="Every email goes here, marked [TEST], until customers are emailed (and always in Test mode). Empty: emails are held, nothing is sent.">
+                    <input id="set-test-inbox" name="testInboxEmail" type="email" defaultValue={s.testInboxEmail} className={inputClass} data-testid="test-inbox" />
+                  </Field>
+                  <NumberField s={s} k="emailDelayMinutes" label="Automatic emails wait (minutes)" help="Time to edit or skip an email in Emails before it goes." />
+                </div>
+              </Section>
               <Section title="Switches">
                 <ul className="space-y-3">
                   {SWITCHES.map((sw) => (

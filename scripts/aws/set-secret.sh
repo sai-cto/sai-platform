@@ -6,12 +6,14 @@
 set -eu
 . "$(dirname "$0")/lib.sh"
 # (No braces in the usage text: a "}" inside ${1:?…} ends the expansion and corrupts the name.)
-USAGE='usage: set-secret.sh (cbb|brm)-shopify-(client-id|client-secret)|microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret|sare-mail-client-secret|rent-stripe-(secret-key|webhook-secret|live-secret-key|live-webhook-secret)|cornellian-shopify-(client-id|client-secret|admin-token)|brss-stripe-test-(secret-key|webhook-secret)'
+USAGE='usage: set-secret.sh (cbb|brm)-shopify-(client-id|client-secret)|microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret|brss-mail-client-secret|sare-mail-client-secret|rent-stripe-(secret-key|webhook-secret|live-secret-key|live-webhook-secret)|cornellian-shopify-(client-id|client-secret|admin-token)|brss-stripe-test-(secret-key|webhook-secret)'
 NAME="${1:?$USAGE}"
 case "$NAME" in
   microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key) ;;
   # The client secret of the "SAI HHMC Mail" Entra app (sends as hiredhands@studentagencies.com only).
   hhmc-mail-client-secret) ;;
+  # The client secret of the "SAI BRSS Mail" Entra app (sends as the BRSS mailbox only).
+  brss-mail-client-secret) ;;
   # The client secret of the "SAI Real Estate Mail" Entra app (sends as the Real Estate mailbox only).
   sare-mail-client-secret) ;;
   # Stripe for rent, test and live apart. The live ones charge nothing until RENT_PAYMENTS_LIVE=true
@@ -44,7 +46,7 @@ case "$NAME:$VALUE" in
 esac
 FILE=$(mktemp); trap 'rm -f "$FILE"' EXIT; chmod 600 "$FILE"
 printf '%s' "$VALUE" > "$FILE"; unset VALUE
-# The Google Maps, Authorize.net, HHMC mail, Cornellian Shopify and BRSS Stripe keys are optional, so their secrets are created the first time a value is set.
+# The Google Maps, Authorize.net, HHMC and BRSS mail, Cornellian Shopify and BRSS Stripe keys are optional, so their secrets are created the first time a value is set.
 aws secretsmanager describe-secret --secret-id "sai/console/$NAME" >/dev/null 2>&1 || \
   aws secretsmanager create-secret --name "sai/console/$NAME" --tags Key=project,Value=sai-console \
     --description "SAI Console: $NAME" --query Name --output text >/dev/null

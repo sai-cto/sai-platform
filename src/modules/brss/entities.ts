@@ -347,7 +347,7 @@ export const issueEntity: EntityDef<typeof brssIssues> = {
 export const outboxEntity: EntityDef<typeof brssOutbox> = {
   key: 'brss.outbox',
   label: 'outbox message',
-  labelPlural: 'Outbox (emails and texts not sent yet)',
+  labelPlural: 'Emails and texts',
   table: brssOutbox,
   readPermission: P.ordersRead,
   writePermission: P.crewUse,

@@ -144,7 +144,7 @@ One row per capability BRSS managers and crews use in Salesforce today, with whe
 | ★ Daily error digest email | BRSS_ErrorDigestJob | Automatic | **Later-phase** | With emails (it was never scheduled in Salesforce). |
 | ★ Campus move requests | No object; website text only | Manager | **Built-differently** | New tracker: contact, from/to, date, quote, status. |
 | ★ Storage-end and overdue logic | BRSS_StorageEndJob | Manager | **Built-differently** | Storage ending report lists notice-due, grace and overdue orders with the fee that would apply. Switch OFF; no automatic email or charge. |
-| ★ Receipt preview | BRSS_ReceiptPreview | Manager | **Built-differently** | Every recorded payment saves the receipt to the outbox, where it can be read. |
+| ★ Receipt preview | BRSS_ReceiptPreview | Manager | **Built-differently** | Every recorded payment emails the receipt; it can be read in Emails. |
 | Refund fields on a payment | Payment__c.Refunded__c | Manager | **Built** | Record-only. |
 | Dashboard | Home dashboard (production only) | Manager | **Built-differently** | Today and this week, unconfirmed visits, unpaid balances, items missing locations, new move requests. |
 | Search by name, email, phone, order number, dorm | Global search | Manager | **Built** |  |
@@ -187,8 +187,8 @@ One row per capability BRSS managers and crews use in Salesforce today, with whe
 |---|---|---|---|---|
 | Card payments (Stripe today, Authorize.net planned), saved cards, $1 authorization | BRSS_PaymentManager | Customer, crew | **Later-phase** | Interface now: "Record payment" saves what was paid and how. Migrated payments keep amount, date, type and reference IDs. |
 | ★ Billing address validation; test-system charge guard | BRSS_BillingAddress, BRSS_StripeChargeManager | Automatic | **Later-phase** | Belongs to the payment gateway. |
-| ★ Itemised receipts | Payment__c.ReceiptItems__c | Customer | **Built-differently** | Each recorded payment snapshots its lines, subtotal, discount, tax and tip; the email is saved to the outbox. |
-| ★ Customer emails (order received, confirmations, calendar invites, reminders, storage end, receipts): 24 emails | Workflows, BRSS_* services | Customer | **Later-phase** | Interface now: 8 templates (booked, confirmed, moved, cancelled, no-show, reminder, receipt, storage ending) are rendered, previewed and saved to the outbox log; nothing is sent. The other emails come with the email phase. |
+| ★ Itemised receipts | Payment__c.ReceiptItems__c | Customer | **Built-differently** | Each recorded payment snapshots its lines, subtotal, discount, tax and tip; the receipt is emailed (Emails). |
+| ★ Customer emails (order received, confirmations, calendar invites, reminders, storage end, receipts): 24 emails | Workflows, BRSS_* services | Customer | **Built** | Sent from brss@ through Microsoft 365, to the test inbox (marked [TEST]) until Jai switches customers on. Managers see, change, skip and write emails in Emails. Calendar invites and the same-day reminder are not built; the full list is in docs/brss/emails.md. |
 | ★ URGENT manager emails for late changes and no-shows | BRSS_LateChangeService | Manager | **Later-phase** | Saved to the outbox; the dashboard and activity log show the event. |
 | ★ Text reminders (Twilio) | BRSS_TextMessages | Customer | **Later-phase** | Switch exists, OFF. |
 | Google Maps / route planning | — | Crew | **Later-phase** | Addresses are plain text today. |

@@ -1,6 +1,6 @@
 /**
- * MANAGER TOOLS: campus move requests, the issue and error log, the outbox (every email and
- * text the app would send, saved, never sent), the housing import, and reports with CSV.
+ * MANAGER TOOLS: campus move requests, the issue and error log, the housing import, and reports
+ * with CSV. (Emails: pages/emails.tsx.)
  */
 import type { PortalPageProps } from '@/core/modules/contract';
 import { can } from '@/core/rbac/permissions';
@@ -16,11 +16,10 @@ import { P } from '../permissions';
 import { addDays } from '../rules';
 import { PAGE_SIZE, pageOf, today } from '../services/common';
 import { getMoveRequest, listIssues, listMoveRequests } from '../services/manager';
-import { getOutboxMessage, listOutbox } from '../services/outbox';
 import { deliveriesByDorm, paidByYear, referrers, remindersSent, runReport, storageEnding, unpaidOrders } from '../services/reports';
 import { DialogButton } from './dialog-button';
 import { HousingImport } from './housing-import';
-import { activeFilters, Empty, ExportButton, Fact, Facts, FilterBar, FilterCheck, FilterField, hrefWith, Loadable, Note, PageLink, Pills, Section, Select } from './parts';
+import { activeFilters, Empty, ExportButton, Fact, Facts, FilterBar, FilterCheck, FilterField, hrefWith, Loadable, PageLink, Pills, Section, Select } from './parts';
 
 // ---- campus move requests --------------------------------------------------------------------
 
@@ -229,84 +228,6 @@ export function IssuesPage({ ctx, basePath, searchParams }: PortalPageProps) {
           </>
         )}
       </Loadable>
-    </div>
-  );
-}
-
-// ---- outbox ----------------------------------------------------------------------------------
-
-export function OutboxPage({ ctx, basePath, searchParams }: PortalPageProps) {
-  const page = pageOf(searchParams.page);
-  const here = `${basePath}/outbox`;
-  return (
-    <div className="space-y-4">
-      <PageHeader title="Outbox" description="Every email and text the app would send. In this phase they are saved here and NOT sent." />
-      <Note tone="blue" title="Customer emails and texts come in a later phase">
-        Open a message to preview it exactly as the customer would get it.
-      </Note>
-      <Section title="Messages" flush>
-        <Loadable load={() => listOutbox(ctx, { page, orderId: searchParams.orderId })} what="the outbox">
-          {({ rows, total }) =>
-            rows.length === 0 ? (
-              <Empty title="Nothing in the outbox" />
-            ) : (
-              <>
-                <Table>
-                  <thead>
-                    <tr>
-                      <Th className="max-sm:hidden">Saved</Th>
-                      <Th className="max-md:hidden">Channel</Th>
-                      <Th className="max-sm:hidden">To</Th>
-                      <Th>Subject</Th>
-                      <Th>Status</Th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((m) => (
-                      <tr key={m.id} data-testid="outbox-row">
-                        <Td className="whitespace-nowrap max-sm:hidden">{formatDateTime(m.createdAt)}</Td>
-                        <Td className="max-md:hidden">{m.channel === 'sms' ? 'Text' : 'Email'}</Td>
-                        <Td className="max-sm:hidden">{m.toAddress ?? '—'}</Td>
-                        <Td>
-                          <PageLink href={`${basePath}/outbox/${m.id}`}>{m.subject}</PageLink>
-                          <span className="block text-xs text-zinc-500 sm:hidden">{[m.toAddress, formatDateTime(m.createdAt)].filter(Boolean).join(' · ')}</span>
-                        </Td>
-                        <Td>
-                          <Badge>Saved, not sent</Badge>
-                        </Td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </Table>
-                <Pagination page={page} pageSize={PAGE_SIZE} total={total} hrefFor={(p) => hrefWith(here, searchParams, { page: String(p) })} />
-              </>
-            )
-          }
-        </Loadable>
-      </Section>
-    </div>
-  );
-}
-
-export async function OutboxMessagePage({ ctx, params, basePath }: PortalPageProps) {
-  const m = await getOutboxMessage(ctx, params.id ?? '');
-  if (!m) return <Empty title="That message no longer exists" />;
-  return (
-    <div className="max-w-2xl space-y-4">
-      <PageHeader title={m.subject} description={`${m.channel === 'sms' ? 'Text' : 'Email'} to ${m.toAddress ?? '(no address)'} · saved ${formatDateTime(m.createdAt)} · not sent`} />
-      <Section title="Preview">
-        <div className="rounded-md border border-zinc-200 bg-white p-4" data-testid="outbox-preview">
-          {/* eslint-disable-next-line @next/next/no-img-element -- a small static logo */}
-          <img src="/brss/BRSS_ReceiptLogo.png" alt="" width={48} height={50} className="mb-3" />
-          <p className="text-sm font-semibold">{m.subject}</p>
-          <pre className="mt-2 font-sans text-sm whitespace-pre-wrap text-zinc-800">{m.body}</pre>
-        </div>
-        {m.orderId ? (
-          <p className="mt-3 text-sm">
-            <PageLink href={`${basePath}/orders/${m.orderId}`}>Open the order</PageLink>
-          </p>
-        ) : null}
-      </Section>
     </div>
   );
 }
