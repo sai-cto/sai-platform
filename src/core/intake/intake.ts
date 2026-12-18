@@ -22,8 +22,9 @@ export async function runPublicIntake(input: {
   body: unknown;
 }): Promise<void> {
   const found = await findIntake(input.businessSlug, () => input.key);
-  // A webhook is only ever run after its own check of the request (runWebhookIntake).
-  if (found.intake.webhook) throw new NotFoundError();
+  // A webhook is only ever run after its own check of the request (runWebhookIntake), and a
+  // website form only through its own door (runFormIntake).
+  if (found.intake.webhook || found.intake.form) throw new NotFoundError();
   await found.intake.run(contextFor(found.row, found.intake, input.environment, 'Website (intake)'), input.body);
 }
 
@@ -42,6 +43,31 @@ export async function runWebhookIntake(input: { businessSlug: string; hook: stri
   if (body == null) return 'refused';
   await found.intake.run(contextFor(found.row, found.intake, webhook.environment, 'Webhook (intake)'), body);
   return 'done';
+}
+
+/**
+ * A form on a business's website (PublicIntakeDef.form), from /api/public/forms/<business>/<form>.
+ * `formDoor` says whether it is open and which sites may post to it: null (a plain "not found")
+ * when the business, the module, the form or its switch is missing or off.
+ */
+export async function formDoor(businessSlug: string, form: string): Promise<{ environment: Environment; origins: string[] } | null> {
+  const found = await findIntake(businessSlug, (moduleKey) => `${moduleKey}.${form}`).catch((error) => {
+    if (error instanceof NotFoundError) return null;
+    throw error;
+  });
+  const door = found?.intake.form;
+  if (!door || found.intake.webhook) return null;
+  const environment = door.environment();
+  const origins = door.origins().map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
+  return environment && origins.length > 0 ? { environment, origins } : null;
+}
+
+/** Runs a website form once the route has checked the door (formDoor) and the request. */
+export async function runFormIntake(input: { businessSlug: string; form: string; body: unknown }): Promise<void> {
+  const found = await findIntake(input.businessSlug, (moduleKey) => `${moduleKey}.${input.form}`);
+  const environment = found.intake.form && !found.intake.webhook ? found.intake.form.environment() : null;
+  if (!environment) throw new NotFoundError();
+  await found.intake.run(contextFor(found.row, found.intake, environment, 'Website (intake)'), input.body);
 }
 
 type IntakeRow = Awaited<ReturnType<typeof businessRow>>;

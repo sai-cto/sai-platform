@@ -104,6 +104,9 @@ const env = {
   ...(e.BRSS_STRIPE_KEY ? { BRSS_CARD_PROCESSOR: "stripe" } : {}),
   ...(brssMail ? { BRSS_MAIL_PROVIDER: "graph", BRSS_MAIL_CLIENT_ID: e.BRSS_MAIL_CLIENT_ID, BRSS_MAIL_FROM: e.BRSS_MAIL_FROM, BRSS_MAIL_TEST_TO: e.BRSS_MAIL_TEST_TO } : {}),
   ...(brssMail && e.BRSS_MAIL_CUSTOMERS === "on" ? { BRSS_MAIL_CUSTOMERS: "on" } : {}),
+  // The bigredboxes.com order form (docs/brss/website-orders.md): off unless .env.aws sets where its
+  // orders are saved (sandbox or live) and the site addresses allowed to post.
+  ...(e.BRSS_WEBSITE_ORDERS && e.BRSS_WEBSITE_ORDER_ORIGINS ? { BRSS_WEBSITE_ORDERS: e.BRSS_WEBSITE_ORDERS, BRSS_WEBSITE_ORDER_ORIGINS: e.BRSS_WEBSITE_ORDER_ORIGINS } : {}),
   ...(hhmcMail ? { HHMC_MAIL_PROVIDER: "graph", HHMC_MAIL_CLIENT_ID: e.HHMC_MAIL_CLIENT_ID, HHMC_MAIL_FROM: e.HHMC_MAIL_FROM || "hiredhands@studentagencies.com", HHMC_TEST_EMAIL_TO: e.HHMC_TEST_EMAIL_TO } : {}),
 };
 const secrets = [

@@ -9,6 +9,7 @@ import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'd
 import { takeLock } from '@/core/db/lock';
 import { withScope, type Scope } from '@/core/db/scope';
 import { customers } from '@/core/db/schema/tenant';
+import { authorize } from '@/core/rbac/permissions';
 import { NotFoundError, ValidationError } from '@/core/errors';
 import { customerEntity } from '@/core/records/core-entities';
 import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
@@ -489,51 +490,55 @@ async function syncInsuranceLine(s: Scope, order: Order, extraCoverCents: number
 }
 
 export function createOrder(ctx: BusinessContext, raw: OrderInput): Promise<Order> {
-  return withScope(ctx, P.ordersWrite, async (s) => {
-    const types = parseTypes(raw.types);
-    const customerId = await resolveCustomer(s, raw);
-    const storageTermMonths = termOf(raw.storageTermMonths, types);
-    const extra = types.includes('supplies') ? 0 : await insuranceExtraOf(s, raw.insuranceExtra);
-    const [profile] = await s.db.select({ netId: brssCustomerProfiles.netId }).from(brssCustomerProfiles).where(and(s.where(brssCustomerProfiles), eq(brssCustomerProfiles.customerId, customerId))).limit(1);
-    const catalog = await loadCatalog(s);
-    const settings = await loadSettings(s);
-    // Supplies: the delivery fee is added once, and the order must reach the minimum.
-    let supplyLines: NewLine[] = [];
-    if (types.includes('supplies')) {
-      const chosen = (raw.supplies ?? []).flatMap((entry) => {
-        const product = catalog.products.find((p) => p.id === entry.productId && p.family === 'Supplies' && p.isActive && p.role !== 'supplies_delivery');
-        return product && entry.quantity > 0 ? [{ product, quantity: Math.floor(entry.quantity) }] : [];
-      });
-      const check = suppliesOrder({ lines: chosen.map((c) => ({ priceCents: c.product.priceCents, quantity: c.quantity })), deliveryFeeCents: feeCents(catalog, 'supplies_delivery'), minimumCents: settings.suppliesMinimumCents });
-      if (check.error) throw new ValidationError(check.error);
-      supplyLines = chosen.map((c) => ({ productId: c.product.id, description: c.product.name, unitPriceCents: c.product.priceCents, quantityHundredths: c.quantity * 100, kind: 'supplies' as const }));
-      const delivery = catalog.byRole.supplies_delivery;
-      if (delivery && delivery.priceCents > 0) supplyLines.push({ productId: delivery.id, description: delivery.name.replace(/^\*\s*/, ''), unitPriceCents: delivery.priceCents, kind: 'supplies_delivery', automatic: true });
-    }
-    const order = await createRecord(s, orderEntity, {
-      orderNumber: await nextOrderNumber(s),
-      customerId,
-      types,
-      status: 'open',
-      orderDate: today(),
-      storageTermMonths,
-      insuranceExtraCoverCents: extra,
-      isTest: !!raw.isTest,
-      counter: !!raw.counter,
-      campusCategory: raw.counter ? 'Counter' : null,
-      netId: blankToNull(raw.netId, 40)?.toLowerCase() ?? profile?.netId ?? null,
-      notes: blankToNull(raw.notes, 2000),
-      ...(await shipHomeFields(s, raw, types)),
+  return withScope(ctx, P.ordersWrite, (s) => createOrderInScope(s, raw));
+}
+
+/** Creates an order inside an open scope (also used when a website order is accepted). */
+export async function createOrderInScope(s: Scope, raw: OrderInput): Promise<Order> {
+  authorize(s.ctx, P.ordersWrite);
+  const types = parseTypes(raw.types);
+  const customerId = await resolveCustomer(s, raw);
+  const storageTermMonths = termOf(raw.storageTermMonths, types);
+  const extra = types.includes('supplies') ? 0 : await insuranceExtraOf(s, raw.insuranceExtra);
+  const [profile] = await s.db.select({ netId: brssCustomerProfiles.netId }).from(brssCustomerProfiles).where(and(s.where(brssCustomerProfiles), eq(brssCustomerProfiles.customerId, customerId))).limit(1);
+  const catalog = await loadCatalog(s);
+  const settings = await loadSettings(s);
+  // Supplies: the delivery fee is added once, and the order must reach the minimum.
+  let supplyLines: NewLine[] = [];
+  if (types.includes('supplies')) {
+    const chosen = (raw.supplies ?? []).flatMap((entry) => {
+      const product = catalog.products.find((p) => p.id === entry.productId && p.family === 'Supplies' && p.isActive && p.role !== 'supplies_delivery');
+      return product && entry.quantity > 0 ? [{ product, quantity: Math.floor(entry.quantity) }] : [];
     });
-    for (const line of supplyLines) await addLine(s, order.id, line);
-    await syncInsuranceLine(s, order, extra);
-    const saved = await recalcOrder(s, order.id);
-    // "Order received" (Salesforce's Order Request and Order Receipt emails, in one).
-    const [customer] = await s.db.select({ email: customers.email, firstName: customers.firstName }).from(customers).where(and(s.where(customers, 'include'), eq(customers.id, customerId))).limit(1);
-    const lines = await activeLines(s, order.id);
-    await deliver(s, { channel: 'email', to: customer?.email ?? null, orderId: order.id, ...templates.orderReceived(saved.orderNumber, customer?.firstName ?? null, lines, saved.totalCents) });
-    return saved;
+    const check = suppliesOrder({ lines: chosen.map((c) => ({ priceCents: c.product.priceCents, quantity: c.quantity })), deliveryFeeCents: feeCents(catalog, 'supplies_delivery'), minimumCents: settings.suppliesMinimumCents });
+    if (check.error) throw new ValidationError(check.error);
+    supplyLines = chosen.map((c) => ({ productId: c.product.id, description: c.product.name, unitPriceCents: c.product.priceCents, quantityHundredths: c.quantity * 100, kind: 'supplies' as const }));
+    const delivery = catalog.byRole.supplies_delivery;
+    if (delivery && delivery.priceCents > 0) supplyLines.push({ productId: delivery.id, description: delivery.name.replace(/^\*\s*/, ''), unitPriceCents: delivery.priceCents, kind: 'supplies_delivery', automatic: true });
+  }
+  const order = await createRecord(s, orderEntity, {
+    orderNumber: await nextOrderNumber(s),
+    customerId,
+    types,
+    status: 'open',
+    orderDate: today(),
+    storageTermMonths,
+    insuranceExtraCoverCents: extra,
+    isTest: !!raw.isTest,
+    counter: !!raw.counter,
+    campusCategory: raw.counter ? 'Counter' : null,
+    netId: blankToNull(raw.netId, 40)?.toLowerCase() ?? profile?.netId ?? null,
+    notes: blankToNull(raw.notes, 2000),
+    ...(await shipHomeFields(s, raw, types)),
   });
+  for (const line of supplyLines) await addLine(s, order.id, line);
+  await syncInsuranceLine(s, order, extra);
+  const saved = await recalcOrder(s, order.id);
+  // "Order received" (Salesforce's Order Request and Order Receipt emails, in one).
+  const [customer] = await s.db.select({ email: customers.email, firstName: customers.firstName }).from(customers).where(and(s.where(customers, 'include'), eq(customers.id, customerId))).limit(1);
+  const lines = await activeLines(s, order.id);
+  await deliver(s, { channel: 'email', to: customer?.email ?? null, orderId: order.id, ...templates.orderReceived(saved.orderNumber, customer?.firstName ?? null, lines, saved.totalCents) });
+  return saved;
 }
 
 export type OrderEdit = OrderInput & { orderLocation?: string; warehouseNotes?: string; largeItems?: string; storageEffectiveDate?: string; deliveredOn?: string; itemsDiscardedOn?: string; prearrival?: boolean; currentBuilding?: string; currentRoom?: string; netId?: string };

@@ -234,7 +234,7 @@ test('crew see only Today and Find item; manager pages and exports are refused',
   const nav = page.locator('nav').filter({ hasText: 'Home' }).first();
   await expect(nav).not.toContainText('Orders');
   await expect(nav).not.toContainText('Settings');
-  for (const path of ['orders', 'orders/new', 'settings', 'prices', 'reports', 'performance', 'customers', 'calendar', 'housing', 'outbox', 'outbox/new']) {
+  for (const path of ['orders', 'orders/new', 'settings', 'prices', 'reports', 'performance', 'customers', 'calendar', 'housing', 'outbox', 'outbox/new', 'website-orders']) {
     const res = await page.goto(`${APP}/${path}`);
     expect(res?.status(), path).toBe(404);
   }
@@ -270,6 +270,20 @@ test('Emails: an automatic email waits; a manager changes it and sends it, to th
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByTestId('email-result')).toContainText('Sent.');
   await expect(page.getByRole('heading', { name: 'About your pickup' })).toBeVisible();
+});
+
+test('Website orders: the form is off; a manager makes the order and the visit from one sent in', async ({ page }) => {
+  await loginAs(page, SEED.brssAdmin);
+  await page.goto(`${APP}/website-orders`);
+  await expect(page.getByTestId('website-orders-state')).toContainText("The website's order form is off");
+  await page.getByTestId('website-order-row').filter({ hasText: 'Riley Webform' }).getByRole('link').click();
+  await expect(page.getByTestId('website-order')).toContainText('Can you come after 11?');
+  await page.screenshot({ path: `${SHOTS}/manager-website-order-1440.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Make the order' }).click();
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]+$/);
+  await expect(page.getByTestId('order-timeline')).toContainText('Pickup');
+  await page.goto(`${APP}/website-orders?filter=accepted`);
+  await expect(page.getByTestId('website-order-row').filter({ hasText: 'Riley Webform' })).toContainText('Order made');
 });
 
 test('one row of sections for the CTO and managers, as in HHMC', async ({ page }) => {
@@ -325,6 +339,7 @@ test('screenshots of the main screens (1440 and 390)', async ({ page }) => {
     ['reports-storage', 'reports?report=storage'],
     ['reports-paid', 'reports?report=paid'],
     ['emails', 'outbox'],
+    ['website-orders', 'website-orders'],
     ['email-compose', 'outbox/new'],
     ['issues', 'issues'],
     ['housing-import', 'housing'],

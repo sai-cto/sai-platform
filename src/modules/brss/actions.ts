@@ -25,6 +25,7 @@ import { P } from './permissions';
 import { appointmentStart } from './rules';
 import { composeEmail, editEmail, sendAgain, sendEmailNow, skipEmail } from './services/outbox';
 import { recalculateOrder } from './services/recalculate';
+import { acceptWebsiteOrder, turnDownWebsiteOrder } from './services/website-orders';
 import { saveSettings } from './services/settings';
 import { SWITCHES } from './settings';
 
@@ -539,6 +540,22 @@ export async function composeEmailAction(slug: string, mode: string, orderId: st
   return run(slug, mode, async (ctx, base) => {
     const made = await composeEmail(ctx, { ...emailFields(form), orderId, sendAt: sendAtOf(form) });
     redirect(`${base}/outbox/${made.id}?sent=${made.status}`);
+  });
+}
+
+// ---------------------------------------------------------------- website orders
+
+export async function acceptWebsiteOrderAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx, base) => {
+    const made = await acceptWebsiteOrder(ctx, id, { override: ticked(form, 'override') });
+    redirect(`${base}/orders/${made.orderId}`);
+  });
+}
+
+export async function turnDownWebsiteOrderAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    await turnDownWebsiteOrder(ctx, id, text(form, 'reason'));
+    return 'Turned down. Nothing was sent to the customer: call or email them.';
   });
 }
 

@@ -120,3 +120,12 @@ used it). It is still in git history on `main` (commit `eacd4e2`).
 | 64 | "Order Request" and "Order Receipt" are one email here ("We received your BRSS order", with the lines and total). | Salesforce sent both at the same moment. |
 | 65 | Reminders are queued once per visit and day (a dedupe key) and checked again when sent; a cancelled visit's waiting emails are skipped. | A reminder must never be sent twice or for a visit that moved. |
 | 66 | Staff "URGENT" alert emails, calendar invites and texts are not sent yet. | Alerts are already on the Issues page and Home; invites need calendar access; texts need a Twilio account. Listed in docs/brss/emails.md. |
+
+## Orders from the website (built, switched off)
+
+| # | Decision | Reason |
+|---|---|---|
+| 67 | The website's order form only sends an order in; it is saved in Website orders and a manager makes the order (and the visit, unconfirmed) or turns it down. Nothing is booked, charged or emailed by the website. | "Change nothing on the website or in how orders flow today. It stays off until managers test and approve it." A person checks every order while it is being tried. |
+| 68 | Off unless BOTH the server's `BRSS_WEBSITE_ORDERS` (sandbox or live: where orders land) with `BRSS_WEBSITE_ORDER_ORIGINS`, AND Settings › "Take orders from the website" are on; either off = 404. | Jai controls whether the address exists; the managers decide when they are ready. |
+| 69 | The form holds one permission, `brss.website_orders.submit`: it can add a website order and nothing else (no reading, no orders). | The open internet must not reach anything else (WEB-1). |
+| 70 | A repeated `requestId` saves nothing new; the customer is found by email when the order is made; problems (an open order, an unknown building or supply, a past date) are shown, not refused. | A retry must never make two orders, and the manager decides. |
