@@ -22,7 +22,7 @@ import { PAGE_SIZE, pageOf, today } from '../services/common';
 import { mondayOf } from '../services/manager';
 import { AppointmentFields } from './appointment-fields';
 import { DialogButton } from './dialog-button';
-import { AppointmentStatusBadge, Check, Empty, ExportButton, Fact, Facts, hrefWith, Loadable, Note, OrderTypes, PageLink, Section, Select, TestBadge, TypeDot } from './parts';
+import { activeFilters, AppointmentStatusBadge, Check, Empty, ExportButton, Fact, Facts, FilterBar, FilterField, hrefWith, Loadable, Note, OrderTypes, PageLink, Section, Select, TestBadge, TypeDot } from './parts';
 
 export function AppointmentsPage({ ctx, basePath, searchParams }: PortalPageProps) {
   const page = pageOf(searchParams.page);
@@ -31,35 +31,40 @@ export function AppointmentsPage({ ctx, basePath, searchParams }: PortalPageProp
   return (
     <div className="space-y-4">
       <PageHeader title="Appointments" description="Pickups, deliveries, supplies drop-offs and packing visits." actions={<ExportButton ctx={ctx} list="appointments" searchParams={searchParams} />} />
-      <form className="flex flex-wrap items-end gap-2" action={here}>
-        <input name="q" defaultValue={searchParams.q ?? ''} placeholder="Search: name, dorm, order, AP number" aria-label="Search appointments" className={`${inputClass} w-64`} />
-        <label className="text-xs text-zinc-600">
-          From
-          <input type="date" name="from" defaultValue={searchParams.from ?? ''} className={`${inputClass} w-40`} />
-        </label>
-        <label className="text-xs text-zinc-600">
-          To
-          <input type="date" name="to" defaultValue={searchParams.to ?? ''} className={`${inputClass} w-40`} />
-        </label>
-        <Select name="status" defaultValue={searchParams.status ?? ''} aria-label="Status" className="w-40">
-          <option value="">Any status</option>
-          <option value="open">Not finished</option>
-          {APPOINTMENT_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {APPOINTMENT_STATUS_LABELS[s]}
-            </option>
-          ))}
-        </Select>
-        <Select name="type" defaultValue={searchParams.type ?? ''} aria-label="Type" className="w-36">
-          <option value="">Any type</option>
-          {APPOINTMENT_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {APPOINTMENT_TYPE_LABELS[t]}
-            </option>
-          ))}
-        </Select>
-        <button className="inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm sm:h-9">Apply</button>
-      </form>
+      <FilterBar
+        action={here}
+        active={activeFilters(searchParams, ['from', 'to', 'status', 'type'])}
+        clearHref={here}
+        search={<input name="q" type="search" defaultValue={searchParams.q ?? ''} placeholder="Search: name, dorm, order or AP number" aria-label="Search appointments" className={inputClass} />}
+      >
+        <FilterField label="From" htmlFor="af-from" className="w-[calc(50%-0.375rem)] sm:w-40">
+          <input id="af-from" type="date" name="from" defaultValue={searchParams.from ?? ''} className={inputClass} />
+        </FilterField>
+        <FilterField label="To" htmlFor="af-to" className="w-[calc(50%-0.375rem)] sm:w-40">
+          <input id="af-to" type="date" name="to" defaultValue={searchParams.to ?? ''} className={inputClass} />
+        </FilterField>
+        <FilterField label="Status" htmlFor="af-status" className="w-[calc(50%-0.375rem)] sm:w-40">
+          <Select id="af-status" name="status" defaultValue={searchParams.status ?? ''}>
+            <option value="">Any status</option>
+            <option value="open">Not finished</option>
+            {APPOINTMENT_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {APPOINTMENT_STATUS_LABELS[s]}
+              </option>
+            ))}
+          </Select>
+        </FilterField>
+        <FilterField label="Type" htmlFor="af-type" className="w-[calc(50%-0.375rem)] sm:w-36">
+          <Select id="af-type" name="type" defaultValue={searchParams.type ?? ''}>
+            <option value="">Any type</option>
+            {APPOINTMENT_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {APPOINTMENT_TYPE_LABELS[t]}
+              </option>
+            ))}
+          </Select>
+        </FilterField>
+      </FilterBar>
       <Section title="Appointments" flush>
         <Loadable load={() => listAppointments(ctx, filters)} what="appointments">
           {({ rows, total }) =>
@@ -71,25 +76,29 @@ export function AppointmentsPage({ ctx, basePath, searchParams }: PortalPageProp
                   <thead>
                     <tr>
                       <Th>Day</Th>
-                      <Th>Window</Th>
+                      <Th className="max-sm:hidden">Window</Th>
                       <Th>Type</Th>
-                      <Th>Where</Th>
-                      <Th>Customer</Th>
-                      <Th>Order</Th>
+                      <Th className="max-md:hidden">Where</Th>
+                      <Th className="max-sm:hidden">Customer</Th>
+                      <Th className="max-lg:hidden">Order</Th>
                       <Th>Status</Th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map(({ appointment: a, orderNumber, firstName, lastName }) => (
                       <RowLink key={a.id} href={`${basePath}/appointments/${a.id}`} testId="appointment-row">
-                        <Td>{a.day ? formatDay(a.day) : '—'}</Td>
-                        <Td>{a.timeWindow ?? '—'}</Td>
+                        <Td className="whitespace-nowrap">
+                          {a.day ? formatDay(a.day) : '—'}
+                          <span className="block text-xs text-zinc-500 sm:hidden">{a.timeWindow ?? ''}</span>
+                        </Td>
+                        <Td className="whitespace-nowrap max-sm:hidden">{a.timeWindow ?? '—'}</Td>
                         <Td>
                           <TypeDot type={a.type} />
+                          <span className="block max-w-40 truncate text-xs text-zinc-500 md:hidden">{[a.building, a.room].filter(Boolean).join(' ') || a.address1 || ''}</span>
                         </Td>
-                        <Td>{[a.building, a.room].filter(Boolean).join(' ') || a.address1 || '—'}</Td>
-                        <Td>{a.contactName ?? (`${firstName ?? ''} ${lastName ?? ''}`.trim() || '—')}</Td>
-                        <Td>{orderNumber ?? '—'}</Td>
+                        <Td className="max-md:hidden">{[a.building, a.room].filter(Boolean).join(' ') || a.address1 || '—'}</Td>
+                        <Td className="max-sm:hidden">{a.contactName ?? (`${firstName ?? ''} ${lastName ?? ''}`.trim() || '—')}</Td>
+                        <Td className="tabular-nums max-lg:hidden">{orderNumber ?? '—'}</Td>
                         <Td>
                           <AppointmentStatusBadge status={a.status} />
                         </Td>
@@ -185,12 +194,17 @@ export async function AppointmentPage({ ctx, params, basePath }: PortalPageProps
             <Fact label="Region">{a.region}</Fact>
             <Fact label="Building">{a.building}</Fact>
             <Fact label="Room">{a.room}</Fact>
-            <Fact label="Address">{[a.address1, a.address2, a.city, a.state, a.zip].filter(Boolean).join(', ') || null}</Fact>
             <Fact label="Elevator">{a.elevator ? 'Yes' : 'No'}</Fact>
-            <Fact label="Campus">{a.region ? null : null}</Fact>
+            {a.address1 || a.city || a.zip ? (
+              <Fact label="Address" wide>
+                {[a.address1, a.address2, a.city, a.state, a.zip].filter(Boolean).join(', ')}
+              </Fact>
+            ) : null}
             <Fact label="Contact">{a.contactName}</Fact>
-            <Fact label="Phone">{formatPhone(a.contactPhone)}</Fact>
-            <Fact label="Email">{a.contactEmail}</Fact>
+            <Fact label="Phone">{a.contactPhone ? <a href={`tel:${a.contactPhone}`} className="hover:underline">{formatPhone(a.contactPhone)}</a> : null}</Fact>
+            <Fact label="Email" wide>
+              {a.contactEmail}
+            </Fact>
           </Facts>
         </Section>
         <Section title="Visit" tone="violet">
@@ -245,28 +259,30 @@ export function CalendarPage({ ctx, basePath, searchParams }: PortalPageProps) {
           </>
         }
       />
-      <form className="flex flex-wrap items-end gap-2" action={here}>
+      <FilterBar action={here} active={activeFilters(searchParams, ['type', 'region'])} clearHref={hrefWith(here, {}, { week: start })}>
         <input type="hidden" name="week" value={start} />
-        <Select name="type" defaultValue={searchParams.type ?? ''} aria-label="Type" className="w-36">
-          <option value="">All types</option>
-          {APPOINTMENT_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {APPOINTMENT_TYPE_LABELS[t]}
-            </option>
-          ))}
-        </Select>
-        <Select name="region" defaultValue={searchParams.region ?? ''} aria-label="Region" className="w-48">
-          <option value="">All regions</option>
-          {REGIONS.map((r) => (
-            <option key={r}>{r}</option>
-          ))}
-        </Select>
-        <label className="text-xs text-zinc-600">
-          Capacity per window
-          <input name="capacity" defaultValue={capacity} inputMode="numeric" className={`${inputClass} w-24`} />
-        </label>
-        <button className="inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm sm:h-9">Apply</button>
-      </form>
+        <FilterField label="Type" htmlFor="cf-type" className="w-[calc(50%-0.375rem)] sm:w-36">
+          <Select id="cf-type" name="type" defaultValue={searchParams.type ?? ''}>
+            <option value="">All types</option>
+            {APPOINTMENT_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {APPOINTMENT_TYPE_LABELS[t]}
+              </option>
+            ))}
+          </Select>
+        </FilterField>
+        <FilterField label="Region" htmlFor="cf-region" className="w-[calc(50%-0.375rem)] sm:w-48">
+          <Select id="cf-region" name="region" defaultValue={searchParams.region ?? ''}>
+            <option value="">All regions</option>
+            {REGIONS.map((r) => (
+              <option key={r}>{r}</option>
+            ))}
+          </Select>
+        </FilterField>
+        <FilterField label="Capacity per window" htmlFor="cf-cap" className="w-36">
+          <input id="cf-cap" name="capacity" defaultValue={capacity} inputMode="numeric" className={inputClass} />
+        </FilterField>
+      </FilterBar>
       <div className="flex flex-wrap gap-3 text-xs">
         {APPOINTMENT_TYPES.map((t) => (
           <span key={t} className="inline-flex items-center gap-1">

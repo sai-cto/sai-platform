@@ -14,7 +14,7 @@ import { locationText } from '../rules';
 import { PAGE_SIZE, pageOf } from '../services/common';
 import { getCustomer, listCustomers } from '../services/customers';
 import { DialogButton } from './dialog-button';
-import { Check, Empty, ExportButton, Fact, Facts, hrefWith, ItemStatusBadge, Loadable, OrderStatusBadge, OrderTypes, PageLink, Section, Select, TestBadge } from './parts';
+import { Check, Empty, ExportButton, Fact, Facts, hrefWith, ItemStatusBadge, Loadable, OrderStatusBadge, OrderTypes, PageLink, Section, Select, TestBadge, FilterBar } from './parts';
 
 export function CustomersPage({ ctx, basePath, searchParams }: PortalPageProps) {
   const page = pageOf(searchParams.page);
@@ -37,10 +37,7 @@ export function CustomersPage({ ctx, basePath, searchParams }: PortalPageProps) 
           </>
         }
       />
-      <form action={here} className="flex gap-2">
-        <input name="q" defaultValue={searchParams.q ?? ''} placeholder="Search customers" aria-label="Search customers" className={`${inputClass} w-72`} />
-        <button className="inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm sm:h-9">Search</button>
-      </form>
+      <FilterBar action={here} search={<input name="q" type="search" defaultValue={searchParams.q ?? ''} placeholder="Search customers" aria-label="Search customers" className={inputClass} />} />
       <Section title="Customers" flush>
         <Loadable load={() => listCustomers(ctx, { q: searchParams.q, page })} what="customers">
           {({ rows, total }) =>
@@ -52,10 +49,10 @@ export function CustomersPage({ ctx, basePath, searchParams }: PortalPageProps) 
                   <thead>
                     <tr>
                       <Th>Name</Th>
-                      <Th>Email</Th>
-                      <Th>Phone</Th>
-                      <Th>NetID</Th>
-                      <Th>Class</Th>
+                      <Th className="max-md:hidden">Email</Th>
+                      <Th className="max-sm:hidden">Phone</Th>
+                      <Th className="max-sm:hidden">NetID</Th>
+                      <Th className="max-lg:hidden">Class</Th>
                       <Th className="text-right">Orders</Th>
                     </tr>
                   </thead>
@@ -64,11 +61,12 @@ export function CustomersPage({ ctx, basePath, searchParams }: PortalPageProps) 
                       <RowLink key={customer.id} href={`${basePath}/customers/${customer.id}`} testId="customer-row">
                         <Td>
                           <PageLink href={`${basePath}/customers/${customer.id}`}>{`${customer.firstName} ${customer.lastName}`.trim() || 'Customer'}</PageLink>
+                          <span className="block max-w-56 truncate text-xs text-zinc-500 md:hidden">{[customer.email, profile?.netId].filter(Boolean).join(' · ')}</span>
                         </Td>
-                        <Td>{customer.email ?? '—'}</Td>
-                        <Td>{formatPhone(customer.phone) || '—'}</Td>
-                        <Td>{profile?.netId ?? '—'}</Td>
-                        <Td>{profile?.classYear ?? '—'}</Td>
+                        <Td className="max-md:hidden">{customer.email ?? '—'}</Td>
+                        <Td className="whitespace-nowrap max-sm:hidden">{formatPhone(customer.phone) || '—'}</Td>
+                        <Td className="max-sm:hidden">{profile?.netId ?? '—'}</Td>
+                        <Td className="max-lg:hidden">{profile?.classYear ?? '—'}</Td>
                         <Td className="text-right tabular-nums">{orders}</Td>
                       </RowLink>
                     ))}
@@ -186,7 +184,7 @@ export async function CustomerPage({ ctx, params, basePath }: PortalPageProps) {
       </Section>
       <Section title={`Orders (${orders.length})`} flush>
         {orders.length === 0 ? (
-          <Empty title="No orders yet" />
+          <Empty compact title="No orders yet" />
         ) : (
           <Table>
             <thead>
@@ -222,7 +220,7 @@ export async function CustomerPage({ ctx, params, basePath }: PortalPageProps) {
       </Section>
       <Section title={`Items (${items.length})`} flush>
         {items.length === 0 ? (
-          <Empty title="No items" />
+          <Empty compact title="No items" />
         ) : (
           <Table>
             <thead>

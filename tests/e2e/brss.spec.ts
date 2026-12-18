@@ -330,3 +330,35 @@ test('screenshots of the main screens (1440 and 390)', async ({ page }) => {
     await page.screenshot({ path: `${SHOTS}/crew-find-item-${width}.png`, fullPage: true });
   }
 });
+
+test('the section tabs never scroll sideways: they wrap onto a second row, every tab visible', async ({ page }) => {
+  await loginAs(page, SEED.brssAdmin);
+  for (const width of [1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${APP}/orders`);
+    const nav = page.getByTestId('app-sections');
+    await expect(nav).toBeVisible();
+    // Nothing hidden off to the side, and the row wraps (it is taller than one row of tabs).
+    const box = await nav.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth, overflowX: getComputedStyle(el).overflowX, wrap: getComputedStyle(el).flexWrap }));
+    expect(box.scroll, `width ${width}`).toBeLessThanOrEqual(box.client);
+    expect(box.wrap).toBe('wrap');
+    const navBox = await nav.boundingBox();
+    for (const link of await nav.getByRole('link').all()) {
+      const b = await link.boundingBox();
+      expect(b, `width ${width}`).not.toBeNull();
+      expect(b!.x + b!.width, `width ${width}: ${await link.innerText()}`).toBeLessThanOrEqual(navBox!.x + navBox!.width + 0.5);
+    }
+    await expect(nav.getByRole('link', { name: 'Settings', exact: true })).toBeInViewport();
+    // The page itself never scrolls sideways either.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `width ${width}`).toBeLessThanOrEqual(0);
+  }
+});
+
+test('lists keep their filters in one bar, with Clear once a filter is set', async ({ page }) => {
+  await loginAs(page, SEED.brssAdmin);
+  await page.goto(`${APP}/orders?status=open`);
+  await expect(page.getByTestId('clear-filters')).toBeVisible();
+  await page.getByTestId('clear-filters').click();
+  await expect(page).toHaveURL(new RegExp(`${APP}/orders$`));
+  await expect(page.getByTestId('clear-filters')).toHaveCount(0);
+});

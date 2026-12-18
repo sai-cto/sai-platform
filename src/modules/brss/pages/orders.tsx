@@ -38,7 +38,7 @@ import { getSettings } from '../services/settings';
 import { AppointmentFields } from './appointment-fields';
 import { AttemptKey } from './attempt-key';
 import { DialogButton } from './dialog-button';
-import { AppointmentStatusBadge, Check, Empty, ExportButton, Fact, Facts, hrefWith, ItemStatusBadge, LaterPhase, Loadable, Note, OrderStatusBadge, OrderTypes, PageLink, Section, Select, TestBadge, TypeDot } from './parts';
+import { activeFilters, AppointmentStatusBadge, Check, Empty, ExportButton, Fact, Facts, FilterBar, FilterCheck, FilterField, hrefWith, ItemStatusBadge, LaterPhase, Loadable, Note, OrderStatusBadge, OrderTypes, PageLink, RowAction, Section, Select, TestBadge, TypeDot } from './parts';
 
 // ---- list ------------------------------------------------------------------------------------
 
@@ -62,41 +62,42 @@ export function OrdersPage({ ctx, basePath, searchParams }: PortalPageProps) {
           </>
         }
       />
-      <form className="flex flex-wrap items-end gap-2" action={here}>
-        <input name="q" defaultValue={searchParams.q ?? ''} placeholder="Search orders" aria-label="Search orders" className={`${inputClass} w-64`} data-testid="orders-search" />
-        <Select name="status" defaultValue={searchParams.status ?? ''} aria-label="Status" className="w-36">
-          <option value="">Any status</option>
-          {ORDER_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {ORDER_STATUS_LABELS[s]}
-            </option>
-          ))}
-        </Select>
-        <Select name="type" defaultValue={searchParams.type ?? ''} aria-label="Type" className="w-40">
-          <option value="">Any type</option>
-          {ORDER_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {ORDER_TYPE_LABELS[t]}
-            </option>
-          ))}
-        </Select>
-        <label className="flex items-center gap-1 text-sm">
-          Placed from <input type="date" name="from" defaultValue={searchParams.from ?? ''} className={`${inputClass} w-40`} data-testid="orders-from" />
-        </label>
-        <label className="flex items-center gap-1 text-sm">
-          to <input type="date" name="to" defaultValue={searchParams.to ?? ''} className={`${inputClass} w-40`} data-testid="orders-to" />
-        </label>
-        <label className="flex items-center gap-1 text-sm">
-          <input type="checkbox" name="unpaid" value="1" defaultChecked={filters.unpaid} /> Unpaid
-        </label>
-        <label className="flex items-center gap-1 text-sm">
-          <input type="checkbox" name="stored" value="1" defaultChecked={filters.stored} /> In storage
-        </label>
-        <label className="flex items-center gap-1 text-sm">
-          <input type="checkbox" name="tests" value="1" defaultChecked={filters.tests} /> Include test orders
-        </label>
-        <button className="inline-flex h-11 items-center rounded-md border border-zinc-300 bg-white px-3 text-sm sm:h-9">Apply</button>
-      </form>
+      <FilterBar
+        action={here}
+        active={activeFilters(searchParams, ['status', 'type', 'from', 'to', 'unpaid', 'stored', 'tests'])}
+        clearHref={here}
+        search={<input name="q" type="search" defaultValue={searchParams.q ?? ''} placeholder="Search orders" aria-label="Search orders" className={inputClass} data-testid="orders-search" />}
+      >
+        <FilterField label="Status" htmlFor="of-status" className="w-[calc(50%-0.375rem)] sm:w-36">
+          <Select id="of-status" name="status" defaultValue={searchParams.status ?? ''}>
+            <option value="">Any status</option>
+            {ORDER_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {ORDER_STATUS_LABELS[s]}
+              </option>
+            ))}
+          </Select>
+        </FilterField>
+        <FilterField label="Type" htmlFor="of-type" className="w-[calc(50%-0.375rem)] sm:w-40">
+          <Select id="of-type" name="type" defaultValue={searchParams.type ?? ''}>
+            <option value="">Any type</option>
+            {ORDER_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {ORDER_TYPE_LABELS[t]}
+              </option>
+            ))}
+          </Select>
+        </FilterField>
+        <FilterField label="Placed from" htmlFor="of-from" className="w-[calc(50%-0.375rem)] sm:w-40">
+          <input id="of-from" type="date" name="from" defaultValue={searchParams.from ?? ''} className={inputClass} data-testid="orders-from" />
+        </FilterField>
+        <FilterField label="Placed to" htmlFor="of-to" className="w-[calc(50%-0.375rem)] sm:w-40">
+          <input id="of-to" type="date" name="to" defaultValue={searchParams.to ?? ''} className={inputClass} data-testid="orders-to" />
+        </FilterField>
+        <FilterCheck name="unpaid" label="Unpaid" checked={filters.unpaid} />
+        <FilterCheck name="stored" label="In storage" checked={filters.stored} />
+        <FilterCheck name="tests" label="Include test orders" checked={filters.tests} />
+      </FilterBar>
       <Section title="Orders" flush>
         <Loadable load={() => listOrders(ctx, filters)} what="orders">
           {({ rows, total }) =>
@@ -109,11 +110,11 @@ export function OrdersPage({ ctx, basePath, searchParams }: PortalPageProps) {
                     <tr>
                       <Th>Order</Th>
                       <Th>Customer</Th>
-                      <Th>Type</Th>
-                      <Th>Status</Th>
-                      <Th>Placed</Th>
-                      <Th className="text-right">Total</Th>
-                      <Th className="text-right">Paid</Th>
+                      <Th className="max-md:hidden">Type</Th>
+                      <Th className="max-sm:hidden">Status</Th>
+                      <Th className="max-sm:hidden">Placed</Th>
+                      <Th className="text-right max-sm:hidden">Total</Th>
+                      <Th className="text-right max-sm:hidden">Paid</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -121,20 +122,32 @@ export function OrdersPage({ ctx, basePath, searchParams }: PortalPageProps) {
                       <RowLink key={order.id} href={`${basePath}/orders/${order.id}`} testId="order-row">
                         <Td>
                           <PageLink href={`${basePath}/orders/${order.id}`}>{order.orderNumber}</PageLink> {order.isTest ? <TestBadge /> : null}
+                          <span className="block text-xs whitespace-nowrap text-zinc-500 sm:hidden">{formatDay(order.orderDate)}</span>
+                          <span className="mt-1 flex flex-wrap gap-1 sm:hidden">
+                            <OrderStatusBadge status={order.status} /> {order.unpaidItems > 0 ? <Badge tone="amber">Unpaid</Badge> : null}
+                          </span>
                         </Td>
-                        <Td>
-                          {`${firstName ?? ''} ${lastName ?? ''}`.trim() || '—'}
-                          <span className="block text-xs text-zinc-500">{email}</span>
+                        <Td className="max-w-40 sm:max-w-56">
+                          <span className="block truncate">{`${firstName ?? ''} ${lastName ?? ''}`.trim() || '—'}</span>
+                          <span className="block truncate text-xs text-zinc-500">{email}</span>
+                          <span className="block text-xs text-zinc-500 md:hidden">
+                            <OrderTypes types={order.types} />
+                          </span>
+                          <span className="block text-xs text-zinc-600 tabular-nums sm:hidden">
+                            {formatMoney(order.paidCents)} paid of {formatMoney(order.totalCents)}
+                          </span>
                         </Td>
-                        <Td>
+                        <Td className="max-md:hidden">
                           <OrderTypes types={order.types} />
                         </Td>
-                        <Td>
-                          <OrderStatusBadge status={order.status} /> {order.unpaidItems > 0 ? <Badge tone="amber">Unpaid</Badge> : null}
+                        <Td className="max-sm:hidden">
+                          <span className="flex flex-wrap gap-1">
+                            <OrderStatusBadge status={order.status} /> {order.unpaidItems > 0 ? <Badge tone="amber">Unpaid</Badge> : null}
+                          </span>
                         </Td>
-                        <Td>{formatDay(order.orderDate)}</Td>
-                        <Td className="text-right tabular-nums">{formatMoney(order.totalCents)}</Td>
-                        <Td className="text-right tabular-nums">{formatMoney(order.paidCents)}</Td>
+                        <Td className="whitespace-nowrap max-sm:hidden">{formatDay(order.orderDate)}</Td>
+                        <Td className="text-right tabular-nums max-sm:hidden">{formatMoney(order.totalCents)}</Td>
+                        <Td className="text-right tabular-nums max-sm:hidden">{formatMoney(order.paidCents)}</Td>
                       </RowLink>
                     ))}
                   </tbody>
@@ -433,8 +446,14 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
               <Fact label="Name">
                 <PageLink href={`${basePath}/customers/${customer.id}`}>{`${customer.firstName} ${customer.lastName}`.trim() || 'Customer'}</PageLink>
               </Fact>
-              <Fact label="Email">{customer.email}</Fact>
               <Fact label="Phone">{formatPhone(customer.phone)}</Fact>
+              <Fact label="Email" wide>
+                {customer.email ? (
+                  <a href={`mailto:${customer.email}`} className="hover:underline">
+                    {customer.email}
+                  </a>
+                ) : null}
+              </Fact>
               <Fact label="NetID">{order.netId ?? profile?.netId}</Fact>
               <Fact label="Class year">{profile?.classYear}</Fact>
               <Fact label="Found us">{profile?.referrer}</Fact>
@@ -443,24 +462,29 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
             <p className="text-sm text-zinc-600">No customer.</p>
           )}
         </Section>
-        <Section title="Storage and shipping" tone="violet">
+        <Section title={order.types.includes('storage') || order.types.includes('ship_to_home') || order.types.includes('ship_to_cornell') ? 'Storage and shipping' : 'Order details'} tone="violet">
           <Facts>
             <Fact label="Placed">{formatDay(order.orderDate)}</Fact>
-            <Fact label="Term">{order.storageTermMonths ? `${order.storageTermMonths} months` : null}</Fact>
-            <Fact label="Storage starts">{order.storageEffectiveDate ? formatDay(order.storageEffectiveDate) : order.types.includes('storage') ? 'At the first pickup' : null}</Fact>
-            <Fact label="Storage ends">{order.storageExpirationDate ? formatDay(order.storageExpirationDate) : null}</Fact>
-            <Fact label="Delivered">{order.deliveredOn ? formatDay(order.deliveredOn) : null}</Fact>
-            <Fact label="Items discarded">{order.itemsDiscardedOn ? formatDay(order.itemsDiscardedOn) : null}</Fact>
-            <Fact label="Warehouse">{order.warehouseNotes}</Fact>
-            <Fact label="Order location">{order.orderLocation}</Fact>
-            <Fact label="Large items">{order.largeItems}</Fact>
+            {/* Storage dates only for storage orders; the optional notes only when they are filled in. */}
+            {order.types.includes('storage') ? (
+              <>
+                <Fact label="Term">{order.storageTermMonths ? `${order.storageTermMonths} months` : null}</Fact>
+                <Fact label="Storage starts">{order.storageEffectiveDate ? formatDay(order.storageEffectiveDate) : 'At the first pickup'}</Fact>
+                <Fact label="Storage ends">{order.storageExpirationDate ? formatDay(order.storageExpirationDate) : null}</Fact>
+              </>
+            ) : null}
+            {order.deliveredOn ? <Fact label="Delivered">{formatDay(order.deliveredOn)}</Fact> : null}
+            {order.itemsDiscardedOn ? <Fact label="Items discarded">{formatDay(order.itemsDiscardedOn)}</Fact> : null}
+            {order.warehouseNotes ? <Fact label="Warehouse">{order.warehouseNotes}</Fact> : null}
+            {order.orderLocation ? <Fact label="Order location">{order.orderLocation}</Fact> : null}
+            {order.largeItems ? <Fact label="Large items">{order.largeItems}</Fact> : null}
             {order.types.includes('ship_to_home') ? (
               <>
                 <Fact label="Ships to">{[order.shipHomeCity, order.shipHomeState, order.shipHomeZip].filter(Boolean).join(', ')}</Fact>
                 <Fact label="FedEx zone">{order.shipHomeZone ?? <Badge tone="red">No zone</Badge>}</Fact>
               </>
             ) : null}
-            <Fact label="Housing now">{[order.currentBuilding, order.currentRoom].filter(Boolean).join(' ') || null}</Fact>
+            {order.currentBuilding || order.currentRoom ? <Fact label="Housing now">{[order.currentBuilding, order.currentRoom].filter(Boolean).join(' ')}</Fact> : null}
           </Facts>
           {canWrite && isOpen && order.types.includes('storage') && !order.itemsDiscardedOn ? (
             <div className="mt-3">
@@ -471,18 +495,28 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
           ) : null}
         </Section>
         <Section title="Money" tone="emerald">
-          <Facts>
-            <Fact label="Total">{formatMoney(order.totalCents)}</Fact>
-            <Fact label="Paid">{formatMoney(order.paidCents)}</Fact>
-            <Fact label="Balance">
-              <span className={balance > 0 ? 'font-semibold text-[#B31B1B]' : undefined} data-testid="order-balance">
+          <dl className="divide-y divide-zinc-100 text-sm tabular-nums">
+            <div className="flex justify-between py-1.5">
+              <dt className="text-zinc-600">Total</dt>
+              <dd>{formatMoney(order.totalCents)}</dd>
+            </div>
+            <div className="flex justify-between py-1.5">
+              <dt className="text-zinc-600">Paid</dt>
+              <dd>{formatMoney(order.paidCents)}</dd>
+            </div>
+            <div className="flex justify-between py-1.5">
+              <dt className="font-medium text-zinc-900">Balance</dt>
+              <dd className={balance > 0 ? 'font-semibold text-[#B31B1B]' : 'font-semibold text-emerald-700'} data-testid="order-balance">
                 {formatMoney(balance)}
-              </span>
-            </Fact>
-            <Fact label="Due now (unpaid lines + tax)">
-              <span data-testid="order-due">{formatMoney(due.totalCents)}</span>
-            </Fact>
-          </Facts>
+              </dd>
+            </div>
+            <div className="flex justify-between py-1.5">
+              <dt className="text-zinc-600">
+                Due now <span className="block text-xs text-zinc-500">unpaid charges with tax</span>
+              </dt>
+              <dd data-testid="order-due">{formatMoney(due.totalCents)}</dd>
+            </div>
+          </dl>
           {order.notes ? <p className="mt-3 rounded bg-zinc-50 p-2 text-sm whitespace-pre-line">{order.notes}</p> : null}
         </Section>
       </div>
@@ -501,7 +535,7 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
         flush
       >
         {appointments.length === 0 ? (
-          <Empty title="No visits yet">Book the pickup (or the supplies drop-off) from here.</Empty>
+          <Empty compact title="No visits yet">Book the pickup (or the supplies drop-off) from here.</Empty>
         ) : (
           <ol className="divide-y divide-zinc-100" data-testid="order-timeline">
             {appointments.map((a) => (
@@ -514,8 +548,8 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
                 </span>
                 <span className="flex items-center gap-2">
                   <AppointmentStatusBadge status={a.status} />
-                  <PageLink href={`${basePath}/appointments/${a.id}`}>Open</PageLink>
-                  <PageLink href={`${basePath}/visits/${a.id}`}>Crew view</PageLink>
+                  <RowAction href={`${basePath}/appointments/${a.id}`}>Open</RowAction>
+                  <RowAction href={`${basePath}/visits/${a.id}`}>Crew view</RowAction>
                 </span>
               </li>
             ))}
@@ -543,7 +577,7 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
         }
       >
         {articles.length === 0 ? (
-          <Empty title="No items yet">The crew adds items at pickup.</Empty>
+          <Empty compact title="No items yet">The crew adds items at pickup.</Empty>
         ) : (
           <Table>
             <thead>
@@ -614,7 +648,7 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
         }
       >
         {lines.length === 0 ? (
-          <Empty title="No charges yet" />
+          <Empty compact title="No charges yet" />
         ) : (
           <Table>
             <thead>
@@ -702,7 +736,7 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
         }
       >
         {payments.length === 0 ? (
-          <Empty title="No payments recorded" />
+          <Empty compact title="No payments recorded" />
         ) : (
           <Table>
             <thead>
@@ -755,7 +789,7 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
         <Loadable load={() => orderHistory(ctx, [order.id, ...appointments.map((a) => a.id), ...lines.map((l) => l.id), ...payments.map((p) => p.id), ...articles.map((a) => a.article.id)])} what="the history">
           {(rows) =>
             rows.length === 0 ? (
-              <Empty title="No changes recorded yet">Imported records start their history at the import.</Empty>
+              <Empty compact title="No changes recorded yet">Imported records start their history at the import.</Empty>
             ) : (
               <ol className="divide-y divide-zinc-100 text-sm" data-testid="order-history">
                 {rows.map((row) => (
