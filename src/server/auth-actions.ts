@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { loginWithDemoPassword, loginWithDev, logout } from '@/core/auth/login';
 import { UnauthenticatedError } from '@/core/errors';
 import { ACCESS_COOKIE, accessCookieValid, slowDown } from '@/core/demo/demo';
+import { safeReturnPath } from '@/core/auth/return-path';
 import { SESSION_COOKIE } from '@/core/auth/session';
 import { sessionCookieOptions } from './session-cookie';
 
@@ -12,7 +13,7 @@ import { sessionCookieOptions } from './session-cookie';
 export async function devLoginAction(formData: FormData): Promise<void> {
   const session = await loginWithDev(String(formData.get('userId') ?? ''));
   (await cookies()).set(SESSION_COOKIE, session.token, sessionCookieOptions(session.expiresAt));
-  redirect('/console');
+  redirect(safeReturnPath(formData.get('next') ?? '/console'));
 }
 
 export async function logoutAction(): Promise<void> {
@@ -37,5 +38,13 @@ export async function demoLoginAction(formData: FormData): Promise<void> {
     }
     throw error;
   }
-  redirect('/console');
+  redirect(safeReturnPath(formData.get('next') ?? '/console'));
+}
+
+/** Sign out from a field (crew) portal: back to that portal's own sign-in page. */
+export async function fieldLogoutAction(slug: string): Promise<void> {
+  const store = await cookies();
+  await logout(store.get(SESSION_COOKIE)?.value);
+  store.delete(SESSION_COOKIE);
+  redirect(`/field/${encodeURIComponent(slug)}/sign-in`);
 }

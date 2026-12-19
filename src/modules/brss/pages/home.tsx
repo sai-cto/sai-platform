@@ -1,6 +1,7 @@
 /**
- * HOME. Managers: the dashboard (today and this week, and what needs a person). Crew: Today,
- * the day's visits as big cards, nothing else.
+ * HOME. Managers (staff app): the dashboard (today and this week, and what needs a person).
+ * Crew (field portal, /field/brss): My visits, today's visits they are on as big cards, and
+ * the ones coming up.
  */
 import Link from 'next/link';
 import type { PortalPageProps } from '@/core/modules/contract';
@@ -11,6 +12,7 @@ import { APPOINTMENT_TYPE_LABELS, ORDER_TYPE_LABELS } from '../constants';
 import { addDays, formatLongDay } from '../rules';
 import { isManager, today } from '../services/common';
 import { visitsOn } from '../services/crew';
+import { myComingVisits } from '../services/crew-assignments';
 import { dashboard } from '../services/manager';
 import { AppointmentStatusBadge, BrssBanner, Empty, Loadable, Section, TestBadge, TypeDot } from './parts';
 
@@ -84,7 +86,50 @@ function Attention({ href, label, n, detail, testId }: { href: string; label: st
   );
 }
 
-/** Crew: today's visits, one big card each. Managers can look at another day with ?day=. */
+/**
+ * The crew app's home (field portal): today's visits this person is on, then the ones coming up
+ * in the next two weeks (opened on the day). A manager here sees all of today's visits.
+ */
+export async function CrewHome({ ctx, basePath }: PortalPageProps) {
+  const manager = isManager(ctx);
+  return (
+    <div className="mx-auto max-w-2xl space-y-4">
+      <BrssBanner title={manager ? 'Today: every visit' : 'My visits today'} subtitle={formatLongDay(today())} />
+      <VisitList ctx={ctx} basePath={basePath} day={today()} big />
+      {manager ? null : (
+        <Section title="Coming up (next two weeks)" flush>
+          <Loadable load={() => myComingVisits(ctx)} what="your coming visits">
+            {(rows) =>
+              rows.length === 0 ? (
+                <Empty title="Nothing else yet" compact>
+                  A manager adds you to visits; they show here.
+                </Empty>
+              ) : (
+                <ul className="divide-y divide-zinc-100" data-testid="coming-visits">
+                  {rows.map((a) => (
+                    <li key={a.id} className="px-4 py-3 text-sm" data-testid="coming-visit">
+                      <span className="block font-medium text-zinc-900">
+                        {a.day ? formatLongDay(a.day) : 'No date'} · {a.timeWindow ?? 'No time'} · <TypeDot type={a.type} />
+                      </span>
+                      <span className="block text-zinc-600">{[a.building, a.room ? `room ${a.room}` : null, a.address1].filter(Boolean).join(', ') || 'No address'}</span>
+                    </li>
+                  ))}
+                </ul>
+              )
+            }
+          </Loadable>
+        </Section>
+      )}
+      <p className="text-center text-sm text-zinc-500">
+        <Link href={`${basePath}/find-item`} className="inline-flex min-h-11 items-center underline" data-testid="find-item-link">
+          Find an item by number to set its location
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+/** Managers: the day's visits, one big card each, for any day (?day=). */
 export async function TodayVisits({ ctx, basePath, searchParams }: PortalPageProps) {
   const manager = isManager(ctx);
   const day = manager && searchParams.day ? searchParams.day : today();
@@ -117,11 +162,11 @@ function VisitList({ ctx, basePath, day, big = false }: { ctx: PortalPageProps['
       {({ rows }) =>
         rows.length === 0 ? (
           <Empty title="No visits on this day" compact={!big}>
-            {big ? 'Nothing is booked. Check with a manager if you expected visits.' : 'Nothing is booked for today.'}
+            {big ? (isManager(ctx) ? 'Nothing is booked.' : 'You are not on any visit today. Check with a manager if you expected one.') : 'Nothing is booked for today.'}
           </Empty>
         ) : (
           <ul className={cn(big ? 'space-y-3' : 'divide-y divide-zinc-100')} data-testid="visit-list">
-            {rows.map(({ appointment: a, orderNumber, orderTypes, isTest }) => (
+            {rows.map(({ appointment: a, orderNumber, orderTypes, isTest, crew }) => (
               <li key={a.id}>
                 <Link
                   href={`${basePath}/visits/${a.id}`}
@@ -142,6 +187,9 @@ function VisitList({ ctx, basePath, day, big = false }: { ctx: PortalPageProps['
                     <span className="block text-xs text-zinc-500">
                       Order {orderNumber ?? '—'} · {(orderTypes ?? []).map((t) => ORDER_TYPE_LABELS[t]).join(', ')}
                       {a.estimatedBoxes != null || a.estimatedNonBoxed != null ? ` · est. ${a.estimatedBoxes ?? 0} boxes, ${a.estimatedNonBoxed ?? 0} non-boxed` : ''}
+                    </span>
+                    <span className="block text-xs text-zinc-500" data-testid="visit-crew">
+                      Crew: {crew.length ? crew.join(', ') : 'nobody yet'}
                     </span>
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1">

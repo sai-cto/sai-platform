@@ -9,6 +9,7 @@ import { SESSION_COOKIE } from '@/core/auth/session';
 import { ForbiddenError, NotFoundError, UnauthenticatedError } from '@/core/errors';
 import { buildLinkContext } from '@/core/links/links';
 import { isPortalAvailable } from '@/core/modules/config';
+import { getModule } from '@/core/modules/registry';
 import {
   buildBusinessContext,
   buildPlatformContext,
@@ -81,6 +82,31 @@ export async function requireStaffPortalContext(
   const ctx = await requireBusinessContext(slug, environment);
   if (!ctx.permissions.has('business.app.use')) notFound();
   if (!(await isPortalAvailable(ctx.business.id, 'staff'))) notFound();
+  return ctx;
+}
+
+/**
+ * The context for a page or server action of a module's FIELD (crew) portal, /field/<business>.
+ * Signed out: to that portal's own sign-in page, which brings the person back. A business
+ * without a field portal, or with it switched off in Settings, is a plain "not found". What the
+ * person may see and do is then decided by the route's permission and the module's services.
+ */
+export async function requireFieldPortalContext(
+  slug: string,
+  environment: Environment = 'live',
+): Promise<BusinessContext> {
+  const principal = await currentPrincipal();
+  if (!principal) redirect(`/field/${encodeURIComponent(slug)}/sign-in${environment === 'sandbox' ? '?mode=test' : ''}`);
+  let ctx: BusinessContext;
+  try {
+    ctx = await buildBusinessContext(principal, slug, environment);
+  } catch (error) {
+    if (error instanceof UnauthenticatedError) redirect(`/field/${encodeURIComponent(slug)}/sign-in`);
+    if (error instanceof NotFoundError || error instanceof ForbiddenError) notFound();
+    throw error;
+  }
+  const mod = ctx.business.moduleKey ? getModule(ctx.business.moduleKey) : undefined;
+  if (!mod?.portals.field || !(await isPortalAvailable(ctx.business.id, 'field'))) notFound();
   return ctx;
 }
 

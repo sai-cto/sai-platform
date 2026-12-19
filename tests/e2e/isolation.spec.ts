@@ -107,7 +107,8 @@ test('customer and field portals are "not found" even for a super admin without 
   await loginAs(page, SEED.superAdmin);
   for (const slug of ALL_SLUGS) {
     expect((await page.request.get(`/portal/${slug}`)).status()).toBe(404);
-    expect((await page.request.get(`/field/${slug}`)).status()).toBe(404);
+    // BRSS has a crew app there (its own sign-in; tests/e2e/brss.spec.ts); no other business does.
+    if (slug !== 'brss') expect((await page.request.get(`/field/${slug}`)).status()).toBe(404);
   }
 });
 

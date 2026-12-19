@@ -2,7 +2,8 @@
  * The crew flow (BRSS Staff): today's visits and processing one pickup or delivery.
  *
  * What a crew member may do is decided HERE, on the server:
- *  - they see and work on TODAY's visits only (New York date); managers can open any visit;
+ *  - they see and work on the visits they are ON (a manager put them on its crew), on the
+ *    visit's day only (New York date); managers can open any visit;
  *  - a visit that is Completed, No Show or Cancelled is locked for them;
  *  - they see what is due on the visit in front of them, never an order's payment history.
  * Every write is safe to repeat: saving the same step twice changes nothing the second time,
@@ -34,6 +35,7 @@ import {
 } from '../rules';
 import { brssAppointments, brssArticles, brssIssues, brssOrderArticles, brssOrders, type ArticleType } from '../schema';
 import { afterCompleted, findAppointment, markNoShowInScope, type Appointment } from './appointments';
+import { crewIncludes, crewNames, isOnCrew, namesOf } from './crew-assignments';
 import { loadCatalog } from './catalog';
 import { blankToNull, dollarsToCents, isManager, isUuid, oneOf, optionalNumber, optionalOneOf, today } from './common';
 import { activeLines, addManualLine, findOrder, findPaymentByKey, manualProducts, recordPaymentInScope, removeLine, setOrderLocation, type Order, type PaymentInput } from './orders';
@@ -43,27 +45,35 @@ import { loadSettings } from './settings';
 
 export type Article = typeof brssArticles.$inferSelect;
 
-/** The day's visits, in window order, with what the crew needs at the door. */
+/** The day's visits, in window order, with what the crew needs at the door. Crew: only the ones they are on. */
 export function visitsOn(ctx: BusinessContext, rawDay?: string) {
   return withScope(ctx, P.crewUse, async (s) => {
+    const manager = isManager(ctx);
     // Crew always get today; a manager may look at another day.
-    const day = isManager(ctx) && rawDay && /^\d{4}-\d{2}-\d{2}$/.test(rawDay) ? rawDay : today();
+    const day = manager && rawDay && /^\d{4}-\d{2}-\d{2}$/.test(rawDay) ? rawDay : today();
     const rows = await s.db
       .select({ appointment: brssAppointments, orderNumber: brssOrders.orderNumber, orderTypes: brssOrders.types, warehouseNotes: brssOrders.warehouseNotes, orderLocation: brssOrders.orderLocation, isTest: brssOrders.isTest })
       .from(brssAppointments)
       .leftJoin(brssOrders, eq(brssOrders.id, brssAppointments.orderId))
-      .where(and(s.where(brssAppointments), eq(brssAppointments.day, day), ne(brssAppointments.status, 'cancelled'), sql`${brssOrders.awaitingPayment} is not true`))
+      .where(and(s.where(brssAppointments), eq(brssAppointments.day, day), ne(brssAppointments.status, 'cancelled'), sql`${brssOrders.awaitingPayment} is not true`, manager ? undefined : crewIncludes(ctx.actor.id)))
       .orderBy(asc(brssAppointments.appointmentNumber));
-    return { day, rows };
+    const names = await crewNames(ctx);
+    return { day, rows: rows.map((row) => ({ ...row, crew: namesOf(row.appointment.crewUserIds, names) })) };
   });
 }
 
-/** The visit a crew member is about to work on. Crew: today's only. */
+/**
+ * The visit a crew member is about to work on. Crew: only one they are on, on its day; any
+ * other visit is "not found" to them, so they cannot tell it exists.
+ */
 async function openVisit(s: Scope, id: string): Promise<{ appointment: Appointment; order: Order }> {
   const appointment = await findAppointment(s, id);
-  if (!isManager(s.ctx) && appointment.day !== today()) throw new NotFoundError();
+  if (!isManager(s.ctx) && (appointment.day !== today() || !isOnCrew(appointment, s.ctx.actor.id))) throw new NotFoundError();
   if (!appointment.orderId) throw new ValidationError('This visit has no order. Ask a manager.');
-  return { appointment, order: await findOrder(s, appointment.orderId) };
+  const order = await findOrder(s, appointment.orderId);
+  // A website order that is not paid yet is shown to nobody on the crew (orders.ts › awaitingPayment).
+  if (order.awaitingPayment && !isManager(s.ctx)) throw new NotFoundError();
+  return { appointment, order };
 }
 
 /** Refuses a change to a finished visit (crew). Managers can still correct it. */
@@ -93,8 +103,10 @@ export function getVisit(ctx: BusinessContext, id: string) {
     const subtotalCents = unpaid.reduce((sum, line) => sum + line.totalCents, 0);
     const [customer] = order.customerId ? await s.db.select({ firstName: customers.firstName, lastName: customers.lastName, phone: customers.phone, email: customers.email }).from(customers).where(and(s.where(customers, 'include'), eq(customers.id, order.customerId))).limit(1) : [];
     const stillHere = items.filter(({ article }) => article.status !== 'delivered' && article.status !== 'shipped');
+    const names = await crewNames(ctx);
     return {
       appointment,
+      crew: namesOf(appointment.crewUserIds, names),
       order: {
         id: order.id,
         orderNumber: order.orderNumber,

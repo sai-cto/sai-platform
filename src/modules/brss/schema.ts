@@ -424,6 +424,11 @@ export const brssAppointments = tenantTable(
     packingEstimateHours: doublePrecision('packing_estimate_hours'),
     notes: text('notes'),
     truckId: uuid('truck_id'),
+    /**
+     * The people (console accounts, members of this business) sent on this visit. A crew member
+     * sees and works on a visit only when they are on this list (docs/brss/field-crew.md).
+     */
+    crewUserIds: uuid('crew_user_ids').array().notNull().default(sql`'{}'::uuid[]`),
     /** Did the crew pack for the customer? Answered on the visit: 'yes' | 'no'. */
     packingAnswer: text('packing_answer').$type<'yes' | 'no'>(),
     packingHours: doublePrecision('packing_hours'),
@@ -441,6 +446,7 @@ export const brssAppointments = tenantTable(
     sameTenant('brss_appointments_truck_fk', t, t.truckId, brssTrucks),
     index('brss_appointments_day_idx').on(t.businessId, t.environment, t.day),
     index('brss_appointments_order_idx').on(t.businessId, t.environment, t.orderId),
+    index('brss_appointments_crew_idx').using('gin', t.crewUserIds),
   ],
 );
 

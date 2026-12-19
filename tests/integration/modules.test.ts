@@ -54,10 +54,14 @@ describe('the registered modules', () => {
     expect(report.problems).toEqual([]);
     expect(report.registered).toBe(SEED_BUSINESSES.length);
     expect(report.installed.every((row) => row.manifest && row.portals.staff.built && row.portals.staff.on)).toBe(true);
-    // A customer portal is built exactly where a module defines one (HHMC's customer links); no field portal yet.
-    for (const row of report.installed)
+    // A customer or field portal is built exactly where a module defines one (HHMC's customer
+    // links, BRSS's crew app), and a field portal starts switched on where it is built.
+    for (const row of report.installed) {
       expect(row.portals.customer.built).toBe(Boolean(getModule(row.moduleKey ?? "")?.portals.customer));
-    expect(report.installed.every((row) => !row.portals.field.built)).toBe(true);
+      expect(row.portals.field.built).toBe(Boolean(getModule(row.moduleKey ?? "")?.portals.field));
+      expect(row.portals.field.on).toBe(row.portals.field.built);
+    }
+    expect(report.installed.filter((row) => row.portals.field.built).map((row) => row.moduleKey)).toEqual(['brss']);
   });
 });
 

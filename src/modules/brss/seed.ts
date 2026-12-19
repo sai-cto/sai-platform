@@ -4,6 +4,7 @@
  * has work. Clearly fake people (example.com emails, 555 phones). Dates are relative to today.
  */
 import type { Scope } from '@/core/db/scope';
+import { activeMembers } from '@/core/people/member-names';
 import { customerEntity } from '@/core/records/core-entities';
 import { fakePerson, pick, seedRecords, seededRandom } from '@/core/sandbox/seeding';
 import { DEMO_PRODUCTS, DEMO_TERMS, DEMO_ZIP_ZONES } from './catalog-defaults';
@@ -40,6 +41,7 @@ import {
 } from './entities';
 import { addDays, addMonths, amountDescription, computeAmounts, dayInZone } from './rules';
 import type { AppointmentStatus, AppointmentType, ArticleStatus, OrderStatus, OrderType } from './schema';
+import { P } from './permissions';
 import { DEFAULT_SETTINGS } from './settings';
 import { hashToken, newToken } from './site/crypto';
 
@@ -48,6 +50,11 @@ const cents = (dollars: number) => Math.round(dollars * 100);
 export async function seedDemoData(s: Scope): Promise<void> {
   const random = seededRandom(`${s.ctx.business.code}:${s.ctx.environment}`);
   const today = dayInZone(new Date());
+  // The crew app shows a crew member only the visits they are on: put the staff on most of
+  // today's visits and the next two days' (two of today's are left for nobody, to show that).
+  const crewMembers = (await activeMembers(s.ctx, { role: 'business_staff', permission: P.crewUse })).slice(0, 8);
+  const crewFor = (index: number, offset: number): string[] =>
+    offset >= 0 && offset <= 2 && index !== 1 && index !== 3 ? crewMembers.map((m) => m.userId) : [];
 
   await seedRecords(s, settingsEntity, Object.entries(DEFAULT_SETTINGS).map(([key, value]) => ({ key, value })));
   const products = await seedRecords(s, productEntity, DEMO_PRODUCTS.map((p) => ({ name: p.name, family: p.family, priceCents: cents(p.price), nonBoxed: !!p.nonBoxed, role: p.role ?? null, description: p.description ?? null })));
@@ -199,6 +206,7 @@ export async function seedDemoData(s: Scope): Promise<void> {
       packingAnswer: visit.status === 'completed' && visit.type === 'pickup' ? ('no' as const) : null,
       lastReminderSentAt: visit.offset >= 0 && visit.offset <= 1 ? new Date(Date.now() - 86400000) : null,
       lastReminderType: visit.offset >= 0 && visit.offset <= 1 ? 'Email: tomorrow' : null,
+      crewUserIds: crewFor(index, visit.offset),
     })));
     const lines: { productId: string; articleId: string | null; description: string; unit: number; kind: 'storage' | 'ship_home' | 'manual' | 'supplies' | 'supplies_delivery' | 'no_show'; paid: boolean }[] = [];
     for (const item of plan.items) {

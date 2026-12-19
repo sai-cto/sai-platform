@@ -23,6 +23,7 @@ import { withScope, type Scope } from '@/core/db/scope';
 import { customers } from '@/core/db/schema/tenant';
 import { NotFoundError, ValidationError } from '@/core/errors';
 import { siteUrl } from '@/core/demo/pilot';
+import { fieldBasePath } from '@/core/modules/field-path';
 import { nextRecordNumber } from '@/core/records/numbering';
 import { archiveRecord, createRecord, restoreRecord, updateRecord } from '@/core/records/records';
 import { can } from '@/core/rbac/permissions';
@@ -212,9 +213,10 @@ async function ensureCardCustomer(ctx: BusinessContext, permission: string, proc
   return ref;
 }
 
-/** Where the processor's page sends the browser back to. */
+/** Where the processor's page sends the browser back to: the crew app for crew, the console for the office. */
 export function returnUrl(ctx: BusinessContext, attemptId: string, cancelled = false): string {
-  const base = `${siteUrl()}/console/${ctx.business.slug}/${ctx.environment}/app/card-return/${attemptId}`;
+  const app = can(ctx, P.ordersRead) ? `/console/${ctx.business.slug}/${ctx.environment}/app` : fieldBasePath(ctx.business.slug, ctx.environment);
+  const base = `${siteUrl()}${app}/card-return/${attemptId}`;
   return cancelled ? `${base}?cancelled=1` : `${base}?session_id={CHECKOUT_SESSION_ID}`;
 }
 

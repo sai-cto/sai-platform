@@ -10,7 +10,9 @@ import { redirect } from 'next/navigation';
 import { ValidationError } from '@/core/errors';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { act, text } from '@/server/actions';
-import { parseMode, requireStaffPortalContext } from '@/server/session';
+import { fieldBasePath } from '@/core/modules/field-path';
+import { parseMode, requireFieldPortalContext, requireStaffPortalContext } from '@/server/session';
+import { FIELD } from './pages/action-mode';
 import type { ActionResult } from '@/ui/action-form';
 import { formatMoney } from '@/ui/format';
 import { addBlockedDate, cancelAppointment, createAppointment, markNoShow, removeBlockedDate, rescheduleAppointment, saveTruck, setAppointmentStatus, updateAppointment, type AppointmentInput } from './services/appointments';
@@ -28,12 +30,22 @@ import { composeEmail, editEmail, sendAgain, sendEmailNow, skipEmail } from './s
 import { recalculateOrder } from './services/recalculate';
 import { acceptWebsiteOrder, turnDownWebsiteOrder } from './services/website-orders';
 import { saveSettings } from './services/settings';
+import { setAppointmentCrew } from './services/crew-assignments';
 import { SWITCHES } from './settings';
 
 type Form = ActionResult | null;
 
+/**
+ * `mode` is the staff app's mode ("live", "sandbox") or, for a form in the crew's field portal,
+ * "field:live" / "field:sandbox": the context then comes from the field portal (its own sign-in
+ * and switch). Either way the services decide what this person may do.
+ */
 function run(slug: string, mode: string, fn: (ctx: BusinessContext, base: string) => Promise<string | void>): Promise<ActionResult> {
   return act(async () => {
+    if (mode.startsWith(FIELD)) {
+      const ctx = await requireFieldPortalContext(slug, parseMode(mode.slice(FIELD.length)));
+      return fn(ctx, fieldBasePath(ctx.business.slug, ctx.environment));
+    }
     const ctx = await requireStaffPortalContext(slug, parseMode(mode));
     return fn(ctx, `/console/${ctx.business.slug}/${ctx.environment}/app`);
   });
@@ -655,4 +667,13 @@ export async function previewHousingAction(slug: string, mode: string, csv: stri
     rows = await previewHousing(ctx, csv);
   });
   return { ...result, rows };
+}
+
+// ---------------------------------------------------------------- crew on a visit (managers)
+
+export async function setCrewAction(slug: string, mode: string, id: string, _p: Form, form: FormData) {
+  return run(slug, mode, async (ctx) => {
+    const n = await setAppointmentCrew(ctx, id, all(form, 'crew'));
+    return n === 0 ? 'Nobody is on this visit now.' : `Saved: ${n} ${n === 1 ? 'person' : 'people'} on this visit.`;
+  });
 }
