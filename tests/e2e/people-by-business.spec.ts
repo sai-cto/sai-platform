@@ -77,6 +77,8 @@ test('a super admin acting as a crew member sees their crew app, and stops from 
   await page.goto(`/console/platform/users/${shay.id}`);
   await page.getByRole('button', { name: 'Act as this person' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Act as them' }).click();
+  // Acting has started once the console shows the bar; only then open the crew app.
+  await expect(page.getByTestId('acting-as-banner')).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/field/brss');
   const bar = page.getByTestId('acting-as-banner');
@@ -93,5 +95,5 @@ test('a super admin acting as a crew member sees their crew app, and stops from 
   await expect(page.getByTestId('acting-as-banner')).toHaveCount(0);
   await page.goto('/field/brss');
   await expect(page.getByTestId('acting-as-banner')).toHaveCount(0);
-  await expect(page.getByText('Today: every visit')).toBeVisible();
+  await expect(page.getByText('Today: every visit').first()).toBeVisible();
 });

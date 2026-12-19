@@ -284,6 +284,32 @@ test('crew see only the visits they are on, in their own app; the console sends 
   await expect(page).toHaveURL(new RegExp(`${FIELD}/sign-in$`));
 });
 
+test('a manager sees the crew app as one crew member; crew cannot', async ({ page }) => {
+  const [shay] = await asOwner((sql) => sql`select id from users where email = ${SEED.brssStaff}`);
+  await loginAs(page, SEED.brssAdmin);
+  await page.goto(FIELD);
+  await expect(page.getByText('Today: every visit').first()).toBeVisible();
+  await page.getByTestId('crew-preview-links').getByRole('link', { name: 'Shay BRSS-Staff' }).click();
+  await expect(page).toHaveURL(new RegExp(`${FIELD}/as/${shay.id}$`));
+  await expect(page.getByTestId('crew-preview-bar')).toContainText('You are seeing the crew app as Shay BRSS-Staff');
+  await expect(page.getByText('Shay BRSS-Staff: visits today').first()).toBeVisible();
+  await expect(page.getByTestId('visit-card').first()).toBeVisible();
+  for (const crew of await page.getByTestId('visit-crew').allInnerTexts()) expect(crew).toContain('Shay BRSS-Staff');
+  await expect(page.getByTestId('coming-visit').first()).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: `${SHOTS}/manager-sees-crew-app-as-390.png`, fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('link', { name: 'Back to every visit' }).click();
+  await expect(page.getByText('Today: every visit').first()).toBeVisible();
+
+  // Crew cannot look at a coworker's app, or open this page at all.
+  await loginAsCrew(page, SEED.brssStaff);
+  expect((await page.goto(`${FIELD}/as/${shay.id}`))?.status()).toBe(404);
+  await page.goto(FIELD);
+  await expect(page.getByTestId('visit-card').first()).toBeVisible();
+  await expect(page.getByTestId('crew-preview-links')).toHaveCount(0);
+});
+
 test('Emails: an automatic email waits; a manager changes it and sends it, to the test inbox only', async ({ page }) => {
   await loginAs(page, SEED.brssAdmin);
   await newOrder(page, { last: `Mailer${Date.now().toString(36)}`, types: ['storage'], term: '4' });

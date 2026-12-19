@@ -30,6 +30,7 @@ import {
   visitsOn,
 } from '@/modules/brss/services/crew';
 import { MAX_CREW, crewChoices, myComingVisits, setAppointmentCrew } from '@/modules/brss/services/crew-assignments';
+import { crewPreview } from '@/modules/brss/services/crew';
 import { createOrder } from '@/modules/brss/services/orders';
 import { returnUrl } from '@/modules/brss/services/payments';
 import { addDays } from '@/modules/brss/rules';
@@ -160,8 +161,11 @@ describe('BRSS crew have their own app; the console is for managers', () => {
     const mod = getModule('brss')!;
     for (const route of mod.portals.staff.routes) expect(me.permissions.has(route.permission), route.path || 'home').toBe(false);
     const field = mod.portals.field!;
-    expect(field.routes.map((r) => r.path).sort()).toEqual(['', 'card-return/:id', 'find-item', 'visits/:id']);
-    for (const route of field.routes) expect(me.permissions.has(route.permission), route.path || 'home').toBe(true);
+    expect(field.routes.map((r) => r.path).sort()).toEqual(['', 'as/:userId', 'card-return/:id', 'find-item', 'visits/:id']);
+    // Every crew page is open to crew, except a manager's look at the app as one crew member.
+    for (const route of field.routes)
+      expect(me.permissions.has(route.permission), route.path || 'home').toBe(route.path !== 'as/:userId');
+    expect((await admin()).permissions.has(field.routes.find((r) => r.path === 'as/:userId')!.permission)).toBe(true);
   });
 
   it('the console sends crew to their app, and nobody else', async () => {
@@ -183,5 +187,41 @@ describe('where to go after signing in', () => {
     expect(safeReturnPath('/console/hhmc')).toBe('/console/hhmc');
     for (const bad of ['https://evil.example/field/brss', '//evil.example', '/field/../admin', '/\\evil', '/elsewhere', '/field/brss?x=1', '', null, 42, `/field/${'a'.repeat(300)}`])
       expect(safeReturnPath(bad), String(bad)).toBe('/console');
+  });
+});
+
+describe('BRSS managers see the crew app as one crew member', () => {
+  it('shows exactly what that person sees: their visits today and coming up, nobody else’s', async () => {
+    const manager = await admin();
+    const me = await crew();
+    const mine = await booked(today());
+    const notMine = await booked(today());
+    const coming = await booked(addDays(today(), 3));
+    await setAppointmentCrew(manager, mine.id, [me.actor.id!]);
+    await setAppointmentCrew(manager, coming.id, [me.actor.id!]);
+
+    const view = await crewPreview(manager, me.actor.id!);
+    expect(view.member.name).toBe('Shay BRSS-Staff');
+    // The same lists the crew member gets themselves.
+    expect(view.rows.map((r) => r.appointment.id).sort()).toEqual((await visitsOn(me)).rows.map((r) => r.appointment.id).sort());
+    expect(view.coming.map((r) => r.id)).toEqual((await myComingVisits(me)).map((r) => r.id));
+    expect(view.rows.map((r) => r.appointment.id)).toContain(mine.id);
+    expect(view.rows.map((r) => r.appointment.id)).not.toContain(notMine.id);
+    expect(view.coming.map((r) => r.id)).toContain(coming.id);
+  });
+
+  it('is for managers only, and only for this business’s crew', async () => {
+    const me = await crew();
+    const manager = await admin();
+    // Crew cannot look at a coworker's app, or their own through this page.
+    await expect(crewPreview(me, me.actor.id!)).rejects.toThrow(ForbiddenError);
+    // Someone who cannot use the crew app, someone from another business, or nonsense: "not found".
+    const newHire = (await ctxFor(USERS.brssNewHire, 'brss')).actor.id!;
+    const hhmcStaff = (await ctxFor(USERS.hhmcStaff, 'hhmc')).actor.id!;
+    for (const id of [newHire, hhmcStaff, '00000000-0000-4000-8000-000000000000', 'not-an-id']) {
+      await expect(crewPreview(manager, id), id).rejects.toThrow(NotFoundError);
+    }
+    // People of another business cannot even open BRSS.
+    await expect(ctxFor(USERS.hhmcAdmin, 'brss')).rejects.toThrow(NotFoundError);
   });
 });

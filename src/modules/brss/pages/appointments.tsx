@@ -4,6 +4,7 @@
  */
 import Link from 'next/link';
 import type { PortalPageProps } from '@/core/modules/contract';
+import { fieldBasePath } from '@/core/modules/field-path';
 import { can } from '@/core/rbac/permissions';
 import { ActionForm } from '@/ui/action-form';
 import { Badge } from '@/ui/badge';
@@ -230,6 +231,17 @@ export async function AppointmentPage({ ctx, params, basePath }: PortalPageProps
         <p className="mb-3 text-sm text-zinc-600" data-testid="crew-names">
           {crew.length ? crew.join(', ') : 'Nobody yet.'} Crew see a visit in their app (on the day) only when they are on it.
         </p>
+        {canManage && people.some((p) => a.crewUserIds.includes(p.userId)) ? (
+          <p className="mb-3 flex flex-wrap gap-x-4 text-sm" data-testid="crew-preview">
+            {people
+              .filter((p) => a.crewUserIds.includes(p.userId))
+              .map((p) => (
+                <Link key={p.userId} href={`${fieldBasePath(slug, mode)}/as/${p.userId}`} className="inline-flex min-h-11 items-center text-[#B31B1B] underline sm:min-h-0">
+                  See {p.name}’s crew app
+                </Link>
+              ))}
+          </p>
+        ) : null}
         {canManage ? (
           <ActionForm action={setCrewAction.bind(null, slug, mode, a.id)} submitLabel="Save crew" resetOnSuccess={false}>
             <fieldset>

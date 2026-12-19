@@ -11,7 +11,7 @@ import { ENTITIES, orderEntity } from './entities';
 import { CardReturnPage } from './pages/card-return';
 import { AppointmentPage, AppointmentsPage, CalendarPage } from './pages/appointments';
 import { CustomerPage, CustomersPage } from './pages/customers';
-import { HomePage, TodayVisits, CrewHome } from './pages/home';
+import { HomePage, TodayVisits, CrewHome, CrewPreviewPage } from './pages/home';
 import { PerformancePage } from './pages/performance';
 import { FindItemPage, ItemPage, ItemsPage } from './pages/items';
 import { OutboxComposePage, OutboxMessagePage, OutboxPage } from './pages/emails';
@@ -121,6 +121,8 @@ export const brssModule = defineModule({
       // prettier-ignore
       routes: [
         { path: '', title: 'My visits', permission: P.crewUse, component: CrewHome },
+        // Managers: the app as one crew member sees it (read-only; services/crew.ts › crewPreview).
+        { path: 'as/:userId', title: 'Crew member’s view', permission: P.appointmentsManage, component: CrewPreviewPage },
         { path: 'visits/:id', title: 'Visit', permission: P.crewUse, component: VisitPage },
         { path: 'card-return/:id', title: 'Card payment', permission: P.crewUse, component: CardReturnPage },
         { path: 'find-item', title: 'Find item', permission: P.itemsWrite, component: FindItemPage },

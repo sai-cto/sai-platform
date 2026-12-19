@@ -35,7 +35,7 @@ import {
 } from '../rules';
 import { brssAppointments, brssArticles, brssIssues, brssOrderArticles, brssOrders, type ArticleType } from '../schema';
 import { afterCompleted, findAppointment, markNoShowInScope, type Appointment } from './appointments';
-import { crewIncludes, crewNames, isOnCrew, namesOf } from './crew-assignments';
+import { comingVisitsFor, crewChoices, crewIncludes, crewNames, isOnCrew, namesOf } from './crew-assignments';
 import { loadCatalog } from './catalog';
 import { blankToNull, dollarsToCents, isManager, isUuid, oneOf, optionalNumber, optionalOneOf, today } from './common';
 import { activeLines, addManualLine, findOrder, findPaymentByKey, manualProducts, recordPaymentInScope, removeLine, setOrderLocation, type Order, type PaymentInput } from './orders';
@@ -45,20 +45,42 @@ import { loadSettings } from './settings';
 
 export type Article = typeof brssArticles.$inferSelect;
 
-/** The day's visits, in window order, with what the crew needs at the door. Crew: only the ones they are on. */
+/** The day's visits, in window order, with what the crew needs at the door; `onlyFor`: only the ones that person is on. */
+async function visitRows(s: Scope, day: string, onlyFor: string | null | undefined) {
+  const rows = await s.db
+    .select({ appointment: brssAppointments, orderNumber: brssOrders.orderNumber, orderTypes: brssOrders.types, warehouseNotes: brssOrders.warehouseNotes, orderLocation: brssOrders.orderLocation, isTest: brssOrders.isTest })
+    .from(brssAppointments)
+    .leftJoin(brssOrders, eq(brssOrders.id, brssAppointments.orderId))
+    .where(and(s.where(brssAppointments), eq(brssAppointments.day, day), ne(brssAppointments.status, 'cancelled'), sql`${brssOrders.awaitingPayment} is not true`, onlyFor === undefined ? undefined : crewIncludes(onlyFor)))
+    .orderBy(asc(brssAppointments.appointmentNumber));
+  const names = await crewNames(s.ctx);
+  return rows.map((row) => ({ ...row, crew: namesOf(row.appointment.crewUserIds, names) }));
+}
+
+export type VisitRow = Awaited<ReturnType<typeof visitRows>>[number];
+
+/** The day's visits. Crew: only the ones they are on, today. A manager sees every visit, any day. */
 export function visitsOn(ctx: BusinessContext, rawDay?: string) {
   return withScope(ctx, P.crewUse, async (s) => {
     const manager = isManager(ctx);
     // Crew always get today; a manager may look at another day.
     const day = manager && rawDay && /^\d{4}-\d{2}-\d{2}$/.test(rawDay) ? rawDay : today();
-    const rows = await s.db
-      .select({ appointment: brssAppointments, orderNumber: brssOrders.orderNumber, orderTypes: brssOrders.types, warehouseNotes: brssOrders.warehouseNotes, orderLocation: brssOrders.orderLocation, isTest: brssOrders.isTest })
-      .from(brssAppointments)
-      .leftJoin(brssOrders, eq(brssOrders.id, brssAppointments.orderId))
-      .where(and(s.where(brssAppointments), eq(brssAppointments.day, day), ne(brssAppointments.status, 'cancelled'), sql`${brssOrders.awaitingPayment} is not true`, manager ? undefined : crewIncludes(ctx.actor.id)))
-      .orderBy(asc(brssAppointments.appointmentNumber));
-    const names = await crewNames(ctx);
-    return { day, rows: rows.map((row) => ({ ...row, crew: namesOf(row.appointment.crewUserIds, names) })) };
+    return { day, rows: await visitRows(s, day, manager ? undefined : ctx.actor.id) };
+  });
+}
+
+/**
+ * Managers: the crew app as one crew member sees it, to check what they see (read-only): today's
+ * visits they are on and the next two weeks'. Only a current member who can use the crew app; anyone
+ * else is "not found". Nothing is done as them: a visit opened from here opens as the manager.
+ */
+export function crewPreview(ctx: BusinessContext, userId: string) {
+  return withScope(ctx, P.appointmentsManage, async (s) => {
+    if (!isUuid(userId)) throw new NotFoundError();
+    const member = (await crewChoices(ctx)).find((m) => m.userId === userId);
+    if (!member) throw new NotFoundError();
+    const day = today();
+    return { member, day, rows: await visitRows(s, day, member.userId), coming: await comingVisitsFor(s, member.userId) };
   });
 }
 

@@ -7,7 +7,7 @@
  * the same whatever their name; someone who leaves the business drops off every list's names.
  */
 import { and, asc, eq, gt, lte, ne, sql } from 'drizzle-orm';
-import { withScope } from '@/core/db/scope';
+import { withScope, type Scope } from '@/core/db/scope';
 import { ValidationError } from '@/core/errors';
 import { activeMembers } from '@/core/people/member-names';
 import { authorize } from '@/core/rbac/permissions';
@@ -63,16 +63,19 @@ export function setAppointmentCrew(ctx: BusinessContext, appointmentId: string, 
   });
 }
 
-/** Crew: the visits they are on in the next two weeks, after today (to plan; opened on the day). */
+/** The visits this person is on in the next two weeks, after today (to plan; opened on the day). */
+export function comingVisitsFor(s: Scope, userId: string | null) {
+  const day = today();
+  return s.db
+    .select({ id: brssAppointments.id, day: brssAppointments.day, timeWindow: brssAppointments.timeWindow, type: brssAppointments.type, building: brssAppointments.building, room: brssAppointments.room, address1: brssAppointments.address1 })
+    .from(brssAppointments)
+    .leftJoin(brssOrders, eq(brssOrders.id, brssAppointments.orderId))
+    // A website order is shown to nobody until its card has gone through (orders.ts › awaitingPayment).
+    .where(and(s.where(brssAppointments), crewIncludes(userId), gt(brssAppointments.day, day), lte(brssAppointments.day, addDays(day, 14)), ne(brssAppointments.status, 'cancelled'), sql`${brssOrders.awaitingPayment} is not true`))
+    .orderBy(asc(brssAppointments.day), asc(brssAppointments.appointmentNumber));
+}
+
+/** Crew: the visits they are on in the next two weeks, after today. */
 export function myComingVisits(ctx: BusinessContext) {
-  return withScope(ctx, P.crewUse, async (s) => {
-    const day = today();
-    return s.db
-      .select({ id: brssAppointments.id, day: brssAppointments.day, timeWindow: brssAppointments.timeWindow, type: brssAppointments.type, building: brssAppointments.building, room: brssAppointments.room, address1: brssAppointments.address1 })
-      .from(brssAppointments)
-      .leftJoin(brssOrders, eq(brssOrders.id, brssAppointments.orderId))
-      // A website order is shown to nobody until its card has gone through (orders.ts › awaitingPayment).
-      .where(and(s.where(brssAppointments), crewIncludes(ctx.actor.id), gt(brssAppointments.day, day), lte(brssAppointments.day, addDays(day, 14)), ne(brssAppointments.status, 'cancelled'), sql`${brssOrders.awaitingPayment} is not true`))
-      .orderBy(asc(brssAppointments.day), asc(brssAppointments.appointmentNumber));
-  });
+  return withScope(ctx, P.crewUse, (s) => comingVisitsFor(s, ctx.actor.id));
 }
