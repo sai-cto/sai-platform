@@ -255,6 +255,12 @@ export type AccountPortalApp = {
   processorNews: (payload: string, headers: Headers) => Promise<{ status: number; body: string }>;
 };
 
+/** A public website where customers order from the business (src/core/sites/shop-site.ts). */
+export type ShopSiteApp = {
+  /** Answers every path of the site, as parts. `origin` is the site's own address. */
+  handle: (request: Request, path: string[], shop: { ctx: BusinessContext; origin: string }) => Promise<Response>;
+};
+
 /**
  * A business's public website with its customers' accounts (src/core/sites), served at its own
  * address. `handle` answers every request there; `path` is the address split at the slashes.
@@ -280,6 +286,11 @@ export type ModuleManifest = {
     /** Absent = this module has no field (mobile crew) portal yet. */
     field?: PortalDef;
   };
+  /**
+   * The business's public website where customers order, at its own address (SHOP_SITES) and nowhere
+   * else. Visitors get exactly `permissions`. Absent = no such site.
+   */
+  shopSite?: { permissions: string[]; load: () => Promise<ShopSiteApp> };
   /**
    * Work to run on a schedule (hosting's cron calls /api/cron/scheduled). Runs once per
    * business and per mode (live, test) as the system actor. `settingKey` names a boolean

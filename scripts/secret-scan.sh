@@ -10,6 +10,7 @@
 #     Other 555 numbers (555-1212, toll-free 800-555-xxxx) can be real, so they fail too.
 #   - HHMC's own public business contacts, printed on its website and in its emails:
 #     hiredhands@studentagencies.com and (607) 524-3150. Nothing else of the business's.
+#   - the two shops' own public emails, printed on every page of theirs (docs/shop-sites.md).
 #   - BRSS's own public business contacts, printed on every page of bigredboxes.com (its copy is
 #     src/modules/brss/site): brss@studentagencies.com and (607) 524-3130. Nothing else.
 # Anything else is treated as possibly real and fails the scan, including +1 E.164 numbers and,
@@ -46,8 +47,9 @@ SAFE_EMAIL='@([A-Za-z0-9-]+\.)*(example\.(com|org|net)|[A-Za-z0-9-]*\.?example|[
 PHONE='(\+1[-. ]?)?\(?\b[2-9][0-9]{2}\)?[-. ]?[0-9]{3}[-. ][0-9]{4}\b|(\([2-9][0-9]{2}\)[-. ]?|\b[2-9][0-9]{2}[-. ])[0-9]{3}[-. ]?[0-9]{4}\b|\+1[2-9][0-9]{9}\b'
 SAFE_PHONE='^(\+1[-. ]?)?\(?[2-9][0-9]{2}\)?[-. ]?555[-. ]?01[0-9]{2}$'
 BARE='(^|[^0-9])1?[2-9][0-9]{2}[2-9][0-9]{6}([^0-9]|$)'
-# HHMC's and BRSS's public business contacts (see the rule above).
-BUSINESS_EMAIL='^(hiredhands|brss)@studentagencies\.com$'
+# Businesses' own public contacts, printed on their websites (see the rule above): Hired Hands, BRSS, Big
+# Red Mailroom, Cornell Bigger Beds, and the address both shops' privacy policies name.
+BUSINESS_EMAIL='^(hiredhands|brss|bigredmailroom|biggerbeds|cornellian)@studentagencies\.com$'
 BUSINESS_DIGITS='60752431[35]0'
 PII=""
 while IFS= read -r line; do

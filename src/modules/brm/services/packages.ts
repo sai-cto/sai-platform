@@ -81,7 +81,7 @@ function searchWhere(query: string): SQL | undefined {
   if (!term) return undefined;
   const key = trackingKey(term);
   const digits = term.replace(/\D/g, '');
-  // Word by word, so "donlon 534" finds Mary Donlon Hall 534.
+  // Word by word, so "donlon 555" finds Mary Donlon Hall 555.
   const about = sql`concat_ws(' ', ${t.orderNumber}, ${t.recipient}, ${t.email}, ${t.building}, ${t.room}, ${t.shelf})`;
   return or(
     and(...term.split(/\s+/).map((word) => sql`${about} ilike ${containsPattern(word)}`)),

@@ -9,7 +9,8 @@ import type { Scope } from '@/core/db/scope';
 import { fakePerson, seedRecords, seededRandom } from '@/core/sandbox/seeding';
 import { addDays, localDay } from '../_shared/shop/days';
 import type { ShopLine } from '../_shared/shop/types';
-import { attemptEntity, noteEntity, orderEntity, packageEntity, runEntity, syncEntity } from './entities';
+import { seedMessages } from '../_shared/storefront/messages';
+import { attemptEntity, messageEntity, noteEntity, orderEntity, packageEntity, runEntity, syncEntity } from './entities';
 import { SIZES, carrierOf, trackingKey, type PackageSize, type PackageStatus } from './rules';
 
 type Seed = { ordered: number; size: PackageSize; place: [building: string, room: string | null]; status: PackageStatus; due?: number; shelf?: string; actual?: PackageSize; noNumber?: boolean; risk?: 'high'; refunded?: boolean; person?: number };
@@ -23,11 +24,11 @@ const TODAY: Seed[] = [
   { ordered: 1, size: 'medium', place: ['Clara Dickson Hall', null], status: 'here', due: 0, shelf: 'A3' },
   { ordered: 0, size: 'oversized', place: ['Ganędagǫ: Hall', '415'], status: 'here', due: 1, shelf: 'Floor' },
   { ordered: 0, size: 'medium', place: ['Alice Cook House', '109'], status: 'expected' },
-  { ordered: 1, size: 'small', place: ['Mary Donlon Hall', '534'], status: 'expected' },
+  { ordered: 1, size: 'small', place: ['Mary Donlon Hall', '555'], status: 'expected' },
   { ordered: 1, size: 'large', place: ['Jameson Hall', '7102'], status: 'expected', noNumber: true },
   { ordered: 6, size: 'medium', place: ['Balch Hall', '3214'], status: 'expected' },
   { ordered: 0, size: 'large', place: ['Carl Becker House', '231'], status: 'expected', risk: 'high' },
-  { ordered: 3, size: 'small', place: ['Low Rise 6', '6342'], status: 'expected', refunded: true },
+  { ordered: 3, size: 'small', place: ['Low Rise 6', '6001'], status: 'expected', refunded: true },
   { ordered: 30, size: 'medium', place: ['Risley Residential College', '212'], status: 'expected' },
   { ordered: 33, size: 'small', place: ['Schuyler House', '14'], status: 'expected' },
 ];
@@ -71,7 +72,7 @@ export async function seedDemoData(s: Scope): Promise<void> {
       deliveredAt: done ? at(addDays(day, i % 12 === 0 ? 1 : 0), '23:30') : null, deliveredBy: done ? runner : null, handover: done ? ((i % 2 ? 'door' : 'person') as 'door' | 'person') : null, runId: done ? (runs.find((r) => r.day === day)?.id ?? null) : null,
     };
   }));
-  await seedRecords(s, packageEntity, ['1Z999AA10123456784', '334010442113'].map((tracking, i) => ({ status: 'here' as const, recipient: i ? null : 'Sample Student', carrier: carrierOf(tracking), tracking, trackingKey: tracking, actualSize: 'medium' as const, shelf: 'Held', receivedAt: at(addDays(today, -i)), receivedBy: runner })));
+  await seedRecords(s, packageEntity, ['1Z999AA10123456784', '999900001111'].map((tracking, i) => ({ status: 'here' as const, recipient: i ? null : 'Sample Student', carrier: carrierOf(tracking), tracking, trackingKey: tracking, actualSize: 'medium' as const, shelf: 'Held', receivedAt: at(addDays(today, -i)), receivedBy: runner })));
   await seedRecords(s, attemptEntity, [
     { packageId: packages[3].id, runId: runs[0].id, at: at(addDays(today, -1), '23:40'), byName: runner, reason: 'Nobody home' },
     { packageId: packages[15].id, at: at(addDays(today, -4), '23:20'), byName: runner, reason: 'Could not get into the building' },
@@ -80,6 +81,7 @@ export async function seedDemoData(s: Scope): Promise<void> {
     { packageId: packages[4].id, body: 'Asked for the room number.', authorName: 'Example Manager' },
     { customerId: people[0].id, body: 'Roommate can take packages.', authorName: 'Example Manager' },
   ]);
+  await seedRecords(s, messageEntity, seedMessages);
   await seedRecords(s, syncEntity, [
     { kind: 'customers_file' as const, byName: 'Example Manager', rowsRead: people.length, created: people.length },
     { kind: 'orders_file' as const, byName: 'Example Manager', rowsRead: orders.length, created: orders.length },

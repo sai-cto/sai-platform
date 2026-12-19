@@ -73,11 +73,11 @@ afterEach(() => {
 });
 
 describe('orders become packages to expect', () => {
-  const first: Order = { number: '9001', packs: [{ tracking: '1Z 999 AA1 01 0000 0001' }, { tracking: '1Z999AA10100000002', dorm: 'Donlon', room: 'Rm 534', size: 'Small', price: 8 }], placed: new Date(Date.now() - 3 * 3_600_000) };
+  const first: Order = { number: '9001', packs: [{ tracking: '1Z 999 AA1 01 0000 0001' }, { tracking: '1Z999AA10100000002', dorm: 'Donlon', room: 'Rm 555', size: 'Small', price: 8 }], placed: new Date(Date.now() - 3 * 3_600_000) };
   test('two lines are two packages, with dorm, room and number from the product page', async () => {
     expect(await read(first)).toMatchObject({ read: 1, changed: 1 });
     const rows = await packagesOf('9001');
-    expect(rows.map((p) => [p.trackingKey, p.building, p.room, p.paidSize, p.status])).toEqual([['1Z999AA10100000001', 'Mews Hall', '312', 'medium', 'expected'], ['1Z999AA10100000002', 'Mary Donlon Hall', '534', 'small', 'expected']]);
+    expect(rows.map((p) => [p.trackingKey, p.building, p.room, p.paidSize, p.status])).toEqual([['1Z999AA10100000001', 'Mews Hall', '312', 'medium', 'expected'], ['1Z999AA10100000002', 'Mary Donlon Hall', '555', 'small', 'expected']]);
     expect(asked.every((q) => q.startsWith('query '))).toBe(true);
   });
   test('reading it again changes nothing', async () => {
@@ -284,5 +284,21 @@ describe('who may do what, and finding things', () => {
     const down = (async () => new Response('', { status: 500 })) as unknown as typeof fetch;
     expect(await withScope(manager, P.importsWrite, (s) => syncInScope(s, shop, down))).toBe('failed');
     expect((await withScope(manager, P.importsWrite, (s) => recentSyncs(s, shop))).some((x) => x.problems.some((y) => y.message.includes('500')))).toBe(true);
+  });
+});
+
+describe('Shopify’s own files', () => {
+  const PEOPLE = 'Customer ID,First Name,Last Name,Email,Phone\n990001,Quinn,Phoneonly,,(607) 555-0188\n';
+  const orders = (answers: string, heading = ',Lineitem properties') => `Name,Email,Financial Status,Total,Created at,Lineitem quantity,Lineitem name,Lineitem price,Billing Name,Phone${heading}\n#9801,,paid,10.00,2026-11-01 12:00:00 -0500,1,Same Day Package Delivery - Medium,10.00,Quinn Phoneonly,+16075550188${answers}\n`;
+
+  test('a buyer without an email is found by phone, and a later file never takes the dorm away', async () => {
+    await importFile(manager, shop, 'customers_file', PEOPLE);
+    await importFile(manager, shop, 'orders_file', orders(',"Carrier: UPS·Tracking number: 1Z999AA10188880001·Dorm / building: Balch·Room number: 212"'));
+    const [p] = await packagesOf('9801');
+    expect(p).toMatchObject({ building: 'Balch Hall', room: '212', trackingKey: '1Z999AA10188880001', carrier: 'UPS' });
+    expect(p.customerId).not.toBeNull();
+    // The same order again, in the file as Shopify writes it: no answers at all.
+    expect(await importFile(manager, shop, 'orders_file', orders('', ''))).toMatchObject({ created: 0, updated: 0, unchanged: 1 });
+    expect((await packagesOf('9801'))[0]).toMatchObject({ id: p.id, building: 'Balch Hall', room: '212', trackingKey: '1Z999AA10188880001' });
   });
 });

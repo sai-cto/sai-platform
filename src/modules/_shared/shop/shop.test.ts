@@ -1,7 +1,7 @@
 /** The shared Shopify code that needs no database: money, days, text, pairing, CSV files and the read-only connection. */
 import { describe, expect, test, vi } from 'vitest';
 import { connectionFor, fetchCustomers, fetchForCheck, fetchOrders, type Fetch } from './client';
-import { parseCustomersCsv, parseOrdersCsv, splitLineName } from './csv';
+import { parseCustomersCsv, parseOrdersCsv, readProperties, splitLineName } from './csv';
 import { addDays, dayDistance, isDay, isWeekend, localDay, localMinutes, weekStart } from './days';
 import { addUpMoney, compareOrders, inPeriod, keptCents, periodOf, unitsKept } from './money';
 import { pairUnits } from './pairing';
@@ -147,4 +147,10 @@ describe('the read-only connection', () => {
     const orders = json({ data: { orders: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ name: '#1001', legacyResourceId: '1', test: false, totalPriceSet: m('1.0'), totalRefundedSet: m('1.0') }] } } });
     expect(await fetchForCheck(connection, shopify(counts, orders).fetcher)).toEqual({ orders: [{ orderNumber: '1001', totalCents: 100, refundedCents: 100 }], customers: 25, seesAllOrders: false });
   });
+});
+
+test('a line’s answers, the way Shopify’s order page writes them', () => {
+  expect(readProperties('Carrier: UPS·Dorm / building: Balch Hall·Room number: 212')).toEqual([{ key: 'Carrier', value: 'UPS' }, { key: 'Dorm / building', value: 'Balch Hall' }, { key: 'Room number', value: '212' }]);
+  expect(readProperties('')).toEqual([]);
+  expect(readProperties('no answer here·: nothing·Empty:')).toEqual([]);
 });

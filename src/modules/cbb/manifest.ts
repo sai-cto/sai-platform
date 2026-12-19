@@ -23,6 +23,7 @@ import { RentalsPage } from './pages/rentals';
 import { SchedulePage, StopPage } from './pages/schedule';
 import { SETTINGS_AREAS, SettingsPage } from './pages/settings-page';
 import { TodayPage } from './pages/today';
+import { MessagesPage } from './pages/messages';
 import { P, permissions } from './permissions';
 import { cbbOrders } from './schema';
 import { seedDemoData } from './seed';
@@ -45,6 +46,9 @@ export const cbbModule = defineModule({
   permissions,
   entities: [...ENTITIES],
 
+  // The business's website (site/), at its own address. What a visitor does becomes orders and messages, in test mode.
+  shopSite: { permissions: [P.importsWrite, ...shop.writes, P.moneyRead], load: async () => (await import('./site')).app },
+
   portals: {
     staff: {
       nav: [
@@ -65,6 +69,7 @@ export const cbbModule = defineModule({
         { path: 'schedule/:id', title: 'Stop', permission: P.rentalsRead, component: StopPage },
         { path: 'inventory', title: 'Inventory', permission: P.stockRead, component: InventoryPage },
         { path: 'customers', title: 'Customers', permission: 'customers.read', component: CustomersPage },
+        { path: 'messages', title: 'Website messages', permission: 'customers.read', component: MessagesPage },
         { path: 'customers/:id', title: 'Customer', permission: 'customers.read', component: CustomerPage },
         { path: 'money', title: 'Money', permission: P.moneyRead, component: MoneyPage },
         { path: 'money/orders/:id', title: 'Order', permission: P.moneyRead, component: OrderPage },

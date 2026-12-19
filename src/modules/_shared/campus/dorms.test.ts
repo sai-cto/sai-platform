@@ -49,3 +49,11 @@ describe('reading a whole address', () => {
     [['123 Example Street', '4'], { building: null, room: null }],
   ])('%j', (lines, place) => expect(readPlace(lines)).toEqual(place));
 });
+
+test('the ways students write halls without their usual name', () => {
+  expect(readPlace(['8111 Low Rise 8'])).toEqual({ building: 'Holland International Living Center', room: '8111' });
+  expect(readPlace(['HILC/Low Rise 8', '8222'])).toEqual({ building: 'Holland International Living Center', room: '8222' });
+  expect(readPlace(['9111 LOW RISE 9, ITHACA NY 14853', '9111 LOW RISE 9'])).toMatchObject({ building: 'Low Rise 9' });
+  expect(readPlace(['148 Cradit Farm Dr., Court Residence Hall', 'Rm 111'])).toEqual({ building: 'Court-Kay-Bauer Hall', room: '111' });
+  expect(readDorm('TWHS H01A-1')).toBe('Townhouse Community');
+});

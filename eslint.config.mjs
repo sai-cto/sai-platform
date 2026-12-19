@@ -71,6 +71,8 @@ const eslintConfig = defineConfig([
     'public/brss/site/app/**',
     // Static Hired Hands site: plain browser JS, outside the Next.js app.
     'hiredhands-site/**',
+    // The shops' own scripts: plain browser JS, outside the Next.js app.
+    'public/shop/**',
   ]),
   {
     // Routes and UI: no direct database access, no system actor, no raw transaction.

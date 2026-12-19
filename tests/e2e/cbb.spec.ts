@@ -33,9 +33,9 @@ test('from a new order to a bed set up in the room, on a phone', async ({ page }
   await row(page, '#3019').getByRole('link').click();
   await page.getByRole('button', { name: 'Fill in the address' }).click();
   await page.getByLabel('Building').fill('donlon');
-  await page.getByLabel('Room').fill('534');
+  await page.getByLabel('Room').fill('555');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Mary Donlon Hall 534').first()).toBeVisible();
+  await expect(page.getByText('Mary Donlon Hall 555').first()).toBeVisible();
 
   // Plan two beds together for today.
   await page.goto(`${APP}/rentals?show=to-schedule`);

@@ -54,6 +54,8 @@ export default defineConfig({
       BRSS_MAIL_TEST_TO: 'brss.test.inbox@example.com',
       BRSS_MAIL_FROM: 'brss@example.com',
       BRSS_MAIL_CUSTOMERS: '',
+      // The two shops, each at an address of its own (shop-sites.spec.ts).
+      SHOP_SITES: `cbb=http://beds.localhost:${PORT},brm=http://mail.localhost:${PORT}`,
       // The BRSS customer website, on test data, at its own address (brss-site.spec.ts).
       CUSTOMER_SITE_URL: `http://brss.localhost:${PORT}`,
       BRSS_SITE_ENVIRONMENT: 'sandbox',
