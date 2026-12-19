@@ -28,6 +28,24 @@ Resources:
           return request;
         }
 
+  # Kept apart per address, which also passes X-Forwarded-Host on to the console. Without it the
+  # console does not see the site's address and sends these files' requests to its own sign-in address.
+  SiteFilesCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: sai-brss-site-files
+        Comment: The BRSS website's pictures, styles and scripts, per address
+        MinTTL: 0
+        DefaultTTL: 3600
+        MaxTTL: 86400
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
+          CookiesConfig: { CookieBehavior: none }
+          QueryStringsConfig: { QueryStringBehavior: none }
+          HeadersConfig: { HeaderBehavior: whitelist, Headers: [X-Forwarded-Host] }
+
   SiteDistribution:
     Type: AWS::CloudFront::Distribution
     Properties:
@@ -67,7 +85,7 @@ Resources:
             AllowedMethods: [GET, HEAD]
             CachedMethods: [GET, HEAD]
             Compress: true
-            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+            CachePolicyId: !Ref SiteFilesCachePolicy
             FunctionAssociations:
               - { EventType: viewer-request, FunctionARN: !GetAtt SiteHostFunction.FunctionMetadata.FunctionARN }
 
