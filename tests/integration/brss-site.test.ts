@@ -15,10 +15,11 @@ import Stripe from 'stripe';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { customers } from '@/core/db/schema/tenant';
+import { NotFoundError } from '@/core/errors';
 import { withScope } from '@/core/db/scope';
 import { createRecord, updateRecord } from '@/core/records/records';
 import { customerEntity } from '@/core/records/core-entities';
-import type { Environment } from '@/core/tenancy/context';
+import type { BusinessContext, Environment } from '@/core/tenancy/context';
 import { appointmentEntity, articleEntity, blockedDateEntity, orderArticleEntity, orderEntity, orderItemEntity, savedCardEntity } from '@/modules/brss/entities';
 import { setStripeForTests } from '@/modules/brss/payments/stripe';
 import { P } from '@/modules/brss/permissions';
@@ -28,6 +29,8 @@ import { today } from '@/modules/brss/services/common';
 import { fakeMailChannel, setMailChannelForTests } from '@/modules/brss/services/email/channel';
 import { createOrder, listOrders } from '@/modules/brss/services/orders';
 import { getCustomer } from '@/modules/brss/services/customers';
+import { getVisit, visitsOn } from '@/modules/brss/services/crew';
+import { myComingVisits, setAppointmentCrew } from '@/modules/brss/services/crew-assignments';
 import { catchUpCardAttempts } from '@/modules/brss/services/payments';
 import { saveSettings } from '@/modules/brss/services/settings';
 import { customerForToken, logIn, requestPasswordReset, requestSignUpCode, siteContext } from '@/modules/brss/site/accounts';
@@ -65,6 +68,11 @@ afterAll(() => {
 });
 
 const admin = (environment: Environment = 'sandbox') => ctxFor(USERS.brssAdmin, 'brss', environment);
+/** A crew member a manager has let into test mode, where the website's orders land in these tests. */
+async function crew(): Promise<BusinessContext> {
+  const live = await ctxFor(USERS.brssStaff, 'brss', 'live');
+  return { ...live, environment: 'sandbox', permissions: new Set([...live.permissions, 'business.sandbox.use']) };
+}
 let counter = 0;
 const tag = () => `${Date.now().toString(36)}w${(counter += 1)}`;
 const unescape = (text: string) => text.replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -589,6 +597,24 @@ describe('BRSS website: when Stripe does not answer', () => {
     const told = (await emailsTo(email)).find((e) => e.template === 'Website: payment not completed');
     expect(told?.body).toContain('What was charged has been refunded.');
   });
+  it('keeps a visit whose order is not paid yet away from the crew, even if they are put on it', async () => {
+    const { customerId, stripe } = await waitingBooking();
+    const [order] = await ordersOf(customerId);
+    expect(order.awaitingPayment).toBe(true);
+    const [visit] = await visitsOf(order.id);
+    const me = await crew();
+    await setAppointmentCrew(await admin(), visit.id, [me.actor.id!]);
+    expect((await myComingVisits(me)).map((r) => r.id)).not.toContain(visit.id);
+    await withScope(await admin(), P.appointmentsManage, (s) => updateRecord(s, appointmentEntity, visit.id, { day: today() }));
+    expect((await visitsOn(me)).rows.map((r) => r.appointment.id)).not.toContain(visit.id);
+    await expect(getVisit(me, visit.id)).rejects.toThrow(NotFoundError);
+
+    // Once the charge is found, it is an ordinary visit: the crew on it see it.
+    await sweep();
+    expect(stripe.state.intents.length).toBeGreaterThan(0);
+    expect((await visitsOn(me)).rows.map((r) => r.appointment.id)).toContain(visit.id);
+    expect((await getVisit(me, visit.id)).crew).toContain('Shay BRSS-Staff');
+  });
 });
 
 // ---- changing an order ---------------------------------------------------------------------------------------------
@@ -821,5 +847,31 @@ describe('BRSS website: what its records allow', () => {
     expect(open).toBe(0); // every checkout in this file was finished or undone
     const codes = await withScope(ctx, P.customersManage, (s) => s.db.select().from(brssSiteCodes).where(s.where(brssSiteCodes)));
     expect(codes.every((c) => /^[0-9a-f]{64}$/.test(c.codeHash))).toBe(true);
+  });
+});
+
+describe('BRSS website orders in the crew app', () => {
+  it('a visit booked on the website can be given a crew, and only that crew sees it', async () => {
+    const { v, email, customerId } = await signedUp();
+    await toPayment(v, { email });
+    expect((await v.pay(newCard)).answer.redirect).toBe('/BRSS_CompleteComplexOrder?orderType=1');
+    const [order] = await ordersOf(customerId);
+    const [visit] = await visitsOf(order.id);
+    expect(visit.crewUserIds).toEqual([]);
+
+    const me = await crew();
+    expect((await myComingVisits(me)).map((r) => r.id)).not.toContain(visit.id); // nobody on it yet
+    await setAppointmentCrew(await admin(), visit.id, [me.actor.id!]);
+    expect((await myComingVisits(me)).map((r) => r.id)).toContain(visit.id);
+
+    // On the day, it is in their list and they can open it.
+    await withScope(await admin(), P.appointmentsManage, (s) => updateRecord(s, appointmentEntity, visit.id, { day: today() }));
+    expect((await visitsOn(me)).rows.find((r) => r.appointment.id === visit.id)?.crew).toEqual(['Shay BRSS-Staff']);
+    expect((await getVisit(me, visit.id)).appointment.id).toBe(visit.id);
+
+    // Taken off it, they no longer see it.
+    await setAppointmentCrew(await admin(), visit.id, []);
+    expect((await visitsOn(me)).rows.map((r) => r.appointment.id)).not.toContain(visit.id);
+    await expect(getVisit(me, visit.id)).rejects.toThrow(NotFoundError);
   });
 });
