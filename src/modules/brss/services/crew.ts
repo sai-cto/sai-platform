@@ -9,7 +9,7 @@
  * Every write is safe to repeat: saving the same step twice changes nothing the second time,
  * and "Record payment" carries a one-time key so a retry on a weak connection records once.
  */
-import { and, asc, eq, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { takeLock } from '@/core/db/lock';
 import { withScope, type Scope } from '@/core/db/scope';
 import { customers } from '@/core/db/schema/tenant';
@@ -55,7 +55,7 @@ export function visitsOn(ctx: BusinessContext, rawDay?: string) {
       .select({ appointment: brssAppointments, orderNumber: brssOrders.orderNumber, orderTypes: brssOrders.types, warehouseNotes: brssOrders.warehouseNotes, orderLocation: brssOrders.orderLocation, isTest: brssOrders.isTest })
       .from(brssAppointments)
       .leftJoin(brssOrders, eq(brssOrders.id, brssAppointments.orderId))
-      .where(and(s.where(brssAppointments), eq(brssAppointments.day, day), ne(brssAppointments.status, 'cancelled'), manager ? undefined : crewIncludes(ctx.actor.id)))
+      .where(and(s.where(brssAppointments), eq(brssAppointments.day, day), ne(brssAppointments.status, 'cancelled'), sql`${brssOrders.awaitingPayment} is not true`, manager ? undefined : crewIncludes(ctx.actor.id)))
       .orderBy(asc(brssAppointments.appointmentNumber));
     const names = await crewNames(ctx);
     return { day, rows: rows.map((row) => ({ ...row, crew: namesOf(row.appointment.crewUserIds, names) })) };
@@ -70,7 +70,10 @@ async function openVisit(s: Scope, id: string): Promise<{ appointment: Appointme
   const appointment = await findAppointment(s, id);
   if (!isManager(s.ctx) && (appointment.day !== today() || !isOnCrew(appointment, s.ctx.actor.id))) throw new NotFoundError();
   if (!appointment.orderId) throw new ValidationError('This visit has no order. Ask a manager.');
-  return { appointment, order: await findOrder(s, appointment.orderId) };
+  const order = await findOrder(s, appointment.orderId);
+  // A website order that is not paid yet is shown to nobody on the crew (orders.ts › awaitingPayment).
+  if (order.awaitingPayment && !isManager(s.ctx)) throw new NotFoundError();
+  return { appointment, order };
 }
 
 /** Refuses a change to a finished visit (crew). Managers can still correct it. */

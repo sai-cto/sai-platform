@@ -94,7 +94,7 @@ export function CardPayForm({
       <Check name="saveCard" defaultChecked label="Save a new card for fees and later charges (the customer agrees)" testId="save-card" />
       {extra}
       <p className="text-xs text-zinc-500">
-        Due now {formatMoney(dueCents)} plus any tip, less any discount. {options.provider === 'simulator' ? 'Simulator: pretend money, no Stripe account.' : 'Stripe test mode: use a test card such as 4242 4242 4242 4242; no real money moves.'}
+        Due now {formatMoney(dueCents)} plus any tip, less any discount. {options.provider === 'simulator' ? 'Simulator: pretend money, no Stripe account.' : options.live ? 'The card is really charged.' : 'Stripe test mode: use a test card such as 4242 4242 4242 4242; no real money moves.'}
       </p>
     </ActionForm>
   );

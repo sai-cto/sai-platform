@@ -1,0 +1,34 @@
+/* Small additions for the customer pages, from the old page templates and components. */
+
+/* 48-hour policy: a small note, not a banner */
+.policy-note { font-size: 12px; line-height: 1.4; color: #6b7280; margin: 4px 0 10px; }
+.form-stretch input[type="email"] { width: 100%; box-sizing: border-box; border: 1px solid #666; padding: 4px 12px; height: 36px; font-size: 14px; }
+
+.payment_info { font-size: 1.3rem; border-bottom: solid 1px darkgray; margin-bottom: 2rem; padding-bottom: 2rem; }
+.supply_info { font-size: 1.3rem; }
+
+/* Insurance: the chosen text is shown in full over the closed dropdown, so it wraps on a phone */
+.insurance-select { position: relative; margin: 6px 0 10px; min-height: 46px; box-sizing: border-box; border: 2px solid #1A1614; background: #FFFFFF; padding: 11px 40px 11px 12px; }
+.insurance-select:focus-within { border-color: #B31B1B; }
+.insurance-select::after { content: ""; position: absolute; right: 16px; top: 50%; width: 8px; height: 8px; margin-top: -6px; border-right: 2px solid #1A1614; border-bottom: 2px solid #1A1614; transform: rotate(45deg); pointer-events: none; }
+.insurance-select-text { display: block; font-size: 16px; line-height: 1.35; white-space: normal; }
+.s26app .insurance-select .insurance-select-native { position: absolute; top: 0; left: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; font-size: 16px; }
+
+/* Estimated storage cost in the Order Summary */
+.order-summary .storage-estimate { margin-top: 18px; padding-top: 12px; border-top: 2px solid #1A1614; }
+.order-summary .storage-estimate-title { font-weight: 800; font-size: 16px; margin-bottom: 4px; }
+.order-summary .storage-estimate td.price { white-space: nowrap; }
+.order-summary .storage-estimate tr.estimate-total td { font-weight: 800; }
+.order-summary .storage-estimate p { margin: 8px 0 0; }
+.order-summary .storage-estimate-note { font-size: 14px; color: #3F3833; }
+
+/* The card processor's own fields, drawn like ours */
+.card-element { box-sizing: border-box; height: 46px; padding: 12px; border: 2px solid #1A1614; background: #FFFFFF; }
+.card-element.StripeElement--focus { border-color: #B31B1B; box-shadow: 0 0 0 3px rgba(179, 27, 27, 0.18); }
+.card-element.StripeElement--invalid { border-color: #B31B1B; }
+.s26app input[readonly] { background-color: #F3EADF; }
+
+.details .address span { width: 100% !important; }
+.s26app button.btn { cursor: pointer; }
+.s26app button.linklike { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; }
+.s26app button.order-section { display: block; width: 100%; text-align: left; font: inherit; cursor: pointer; padding: 0; position: relative; }

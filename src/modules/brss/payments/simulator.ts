@@ -2,7 +2,7 @@
  * Pretend money, for development and the automated tests: no account anywhere, nothing charged.
  * Its "Checkout page" is no page at all: it goes straight back to the console as if a test Visa
  * ending 4242 had been typed and paid. A saved card whose reference says "decline" is refused.
- * Never used in production (index.ts).
+ * In production only on test data, and only when the server asks for it by name (index.ts).
  */
 import type { CardOnFile, CardProcessor, CheckoutState } from './types';
 
@@ -25,6 +25,14 @@ export const simulatorProcessor: CardProcessor = {
   async startCardSetup(input) {
     const ref = `sim_cs_setup_${input.attemptId}`;
     return { ref, url: back(input.successUrl, ref) };
+  },
+  async startTypedCard({ customerRef }) {
+    const ref = `sim_seti_${customerRef}_${Math.random().toString(36).slice(2, 10)}`;
+    return { ref, clientSecret: ref };
+  },
+  async readTypedCard({ ref, customerRef }) {
+    if (!ref.startsWith(`sim_seti_${customerRef}_`)) return { ok: false, reason: 'That card could not be found. Please enter it again.' };
+    return { ok: true, card: visa(`sim_pm_${ref}`) };
   },
   async readCheckout(ref): Promise<CheckoutState> {
     if (expired.has(ref)) return { state: 'expired' };

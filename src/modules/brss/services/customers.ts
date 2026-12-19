@@ -25,7 +25,7 @@ export async function queryCustomers(s: Scope, f: CustomerFilters) {
   const where = and(...conditions);
   const limit = f.limit ?? PAGE_SIZE;
   const rows = await s.db
-    .select({ customer: customers, profile: brssCustomerProfiles, orders: sql<number>`(select count(*)::int from ${brssOrders} o where o.customer_id = ${customers.id} and o.archived_at is null)` })
+    .select({ customer: customers, profile: brssCustomerProfiles, orders: sql<number>`(select count(*)::int from ${brssOrders} o where o.customer_id = ${customers.id} and o.archived_at is null and not o.awaiting_payment)` })
     .from(customers)
     .leftJoin(brssCustomerProfiles, and(eq(brssCustomerProfiles.customerId, customers.id), sql`${brssCustomerProfiles.archivedAt} is null`))
     .where(where)
@@ -46,7 +46,7 @@ export function getCustomer(ctx: BusinessContext, id: string) {
     const [customer] = await s.db.select().from(customers).where(and(s.where(customers), eq(customers.id, id))).limit(1);
     if (!customer) throw new NotFoundError();
     const [profile] = await s.db.select().from(brssCustomerProfiles).where(and(s.where(brssCustomerProfiles), eq(brssCustomerProfiles.customerId, id))).limit(1);
-    const orders = await s.db.select().from(brssOrders).where(and(s.where(brssOrders), eq(brssOrders.customerId, id))).orderBy(desc(brssOrders.orderDate)).limit(200);
+    const orders = await s.db.select().from(brssOrders).where(and(s.where(brssOrders), eq(brssOrders.customerId, id), eq(brssOrders.awaitingPayment, false))).orderBy(desc(brssOrders.orderDate)).limit(200);
     const items = await s.db.select().from(brssArticles).where(and(s.where(brssArticles), eq(brssArticles.customerId, id))).orderBy(desc(brssArticles.articleNumber)).limit(300);
     return { customer, profile: profile ?? null, orders, items };
   });

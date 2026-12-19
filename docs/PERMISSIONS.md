@@ -165,6 +165,30 @@ tech, executive and business admin and 🔑 for staff; a `write` permission is t
 | See sales from Shopify | `corn.sales.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
 | Update data from the sheet, the form and Shopify | `corn.imports.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
 
+### Cornell Bigger Beds (`cbb`)
+
+| Action | Key | Type | Super admin | Tech team | Executive | Business admin | Business staff |
+|---|---|---|:-:|:-:|:-:|:-:|:-:|
+| See rentals, students, addresses and the schedule *(on by default for new staff)* | `cbb.rentals.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Schedule visits, fix addresses and correct rentals | `cbb.rentals.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Record deliveries and pickups, and write notes *(on by default for new staff)* | `cbb.visits.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See the bed inventory *(on by default for new staff)* | `cbb.stock.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Change inventory counts | `cbb.stock.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See orders, sales and charges | `cbb.money.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Add charges and mark them paid | `cbb.money.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Update orders and customers from Shopify | `cbb.imports.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+
+### Big Red Mailroom (`brm`)
+
+| Action | Key | Type | Super admin | Tech team | Executive | Business admin | Business staff |
+|---|---|---|:-:|:-:|:-:|:-:|:-:|
+| See packages, customers’ rooms and the route *(on by default for new staff)* | `brm.packages.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Check packages in, deliver them and write notes *(on by default for new staff)* | `brm.packages.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Correct packages and catch up on old ones | `brm.packages.correct` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| See orders and sales | `brm.money.read` | read | ✅ | ✅ | ✅ | ✅ | 🔑 |
+| Mark extra size charges paid or waived | `brm.money.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+| Update orders and customers from Shopify | `brm.imports.write` | write | ✅ | ✅ | — | ✅ | 🔑 |
+
 ### SAI Labs (`labs`)
 
 | Action | Key | Type | Super admin | Tech team | Executive | Business admin | Business staff |

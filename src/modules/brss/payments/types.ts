@@ -1,8 +1,7 @@
 /**
- * What BRSS needs from a card processor, and nothing more. Two are built: `stripe` (Stripe's TEST
- * mode only: it refuses a live key) and `simulator` (pretend money for development and the tests).
- * Going live means approving a live key and changing the rule in index.ts on purpose; nothing above
- * this interface changes.
+ * What BRSS needs from a card processor, and nothing more. Two are built: `stripe` (its test mode
+ * for the console's Test mode; its live mode for live data, behind the owner's switch: index.ts) and
+ * `simulator` (pretend money for development, the tests and test data).
  *
  * No card number ever passes through here: new cards are typed on the processor's own page
  * (Stripe Checkout), and what comes back is a reference and what is printed on the card.
@@ -44,6 +43,14 @@ export interface CardProcessor {
   startCheckout(input: CheckoutInput): Promise<{ ref: string; url: string }>;
   /** The processor's page where a card is saved without charging it. */
   startCardSetup(input: { attemptId: string; customerRef: string; successUrl: string; cancelUrl: string }): Promise<{ ref: string; url: string }>;
+  /**
+   * A card typed on the customer website, in the processor's own fields inside our page: the browser
+   * gives the card to the processor with `clientSecret` and we only hear the reference. Nothing is
+   * charged; the bank's security-code, zip and address checks run here.
+   */
+  startTypedCard(input: { customerRef: string }): Promise<{ ref: string; clientSecret: string }>;
+  /** The card that was typed, when it is good and belongs to this customer. */
+  readTypedCard(input: { ref: string; customerRef: string }): Promise<{ ok: true; card: CardOnFile } | { ok: false; reason: string }>;
   readCheckout(ref: string): Promise<CheckoutState>;
   /** Closes a page nobody finished; false when it was already finished. */
   expireCheckout(ref: string): Promise<boolean>;
