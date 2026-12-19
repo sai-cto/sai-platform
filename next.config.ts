@@ -42,6 +42,14 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // A customer site's own images, styles and scripts (src/core/sites).
+        source: '/:business/site/:file*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=3600' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+        ],
+      },
+      {
         source: '/pwa/:file*',
         headers: [
           { key: 'Cache-Control', value: 'public, max-age=86400' },

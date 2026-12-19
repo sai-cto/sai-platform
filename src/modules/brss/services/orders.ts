@@ -9,8 +9,8 @@ import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'd
 import { takeLock } from '@/core/db/lock';
 import { withScope, type Scope } from '@/core/db/scope';
 import { customers } from '@/core/db/schema/tenant';
-import { authorize } from '@/core/rbac/permissions';
 import { NotFoundError, ValidationError } from '@/core/errors';
+import { authorize } from '@/core/rbac/permissions';
 import { customerEntity } from '@/core/records/core-entities';
 import { archiveRecord, createRecord, updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
@@ -327,6 +327,7 @@ export async function applyPayment(s: Scope, order: Order, lines: OrderLine[], a
     discountCents: amounts.discountCents,
     taxCents: amounts.taxCents,
     tipCents: amounts.tipCents,
+    lineIds: lines.map((line) => line.id),
     ...details,
   });
   await recalcOrder(s, order.id);
@@ -430,6 +431,8 @@ export type OrderInput = CustomerInput & {
   insuranceExtra?: string;
   isTest?: boolean;
   counter?: boolean;
+  /** Living on campus next year: the items are in the room on arrival. */
+  prearrival?: boolean;
   notes?: string;
   /** Supplies orders: product id → quantity. */
   supplies?: { productId: string; quantity: number }[];
@@ -493,8 +496,11 @@ export function createOrder(ctx: BusinessContext, raw: OrderInput): Promise<Orde
   return withScope(ctx, P.ordersWrite, (s) => createOrderInScope(s, raw));
 }
 
-/** Creates an order inside an open scope (also used when a website order is accepted). */
-export async function createOrderInScope(s: Scope, raw: OrderInput): Promise<Order> {
+/** `awaitingPayment`: saved, but shown to nobody and emailed about only once it is paid (site/checkout.ts). */
+export type NewOrderOptions = { placedOnline?: boolean; awaitingPayment?: boolean };
+
+/** Creates an order inside an open scope (the office's form, the customer website, an accepted website order). */
+export async function createOrderInScope(s: Scope, raw: OrderInput, options: NewOrderOptions = {}): Promise<Order> {
   authorize(s.ctx, P.ordersWrite);
   const types = parseTypes(raw.types);
   const customerId = await resolveCustomer(s, raw);
@@ -524,24 +530,32 @@ export async function createOrderInScope(s: Scope, raw: OrderInput): Promise<Ord
     orderDate: today(),
     storageTermMonths,
     insuranceExtraCoverCents: extra,
-    isTest: !!raw.isTest,
+    isTest: !!raw.isTest || !!options.awaitingPayment,
     counter: !!raw.counter,
     campusCategory: raw.counter ? 'Counter' : null,
     netId: blankToNull(raw.netId, 40)?.toLowerCase() ?? profile?.netId ?? null,
     notes: blankToNull(raw.notes, 2000),
+    prearrival: !!raw.prearrival,
+    placedOnline: !!options.placedOnline,
+    // Hidden from every list until the card has gone through (schema.ts › awaitingPayment).
+    awaitingPayment: !!options.awaitingPayment,
     ...(await shipHomeFields(s, raw, types)),
   });
   for (const line of supplyLines) await addLine(s, order.id, line);
   await syncInsuranceLine(s, order, extra);
   const saved = await recalcOrder(s, order.id);
-  // "Order received" (Salesforce's Order Request and Order Receipt emails, in one).
-  const [customer] = await s.db.select({ email: customers.email, firstName: customers.firstName }).from(customers).where(and(s.where(customers, 'include'), eq(customers.id, customerId))).limit(1);
-  const lines = await activeLines(s, order.id);
-  await deliver(s, { channel: 'email', to: customer?.email ?? null, orderId: order.id, ...templates.orderReceived(saved.orderNumber, customer?.firstName ?? null, lines, saved.totalCents) });
+  if (!options.awaitingPayment) await announceOrder(s, saved);
   return saved;
 }
 
-export type OrderEdit = OrderInput & { orderLocation?: string; warehouseNotes?: string; largeItems?: string; storageEffectiveDate?: string; deliveredOn?: string; itemsDiscardedOn?: string; prearrival?: boolean; currentBuilding?: string; currentRoom?: string; netId?: string };
+/** "Order received" (Salesforce's Order Request and Order Receipt emails, in one). */
+export async function announceOrder(s: Scope, order: Order): Promise<void> {
+  const [customer] = order.customerId ? await s.db.select({ email: customers.email, firstName: customers.firstName }).from(customers).where(and(s.where(customers, 'include'), eq(customers.id, order.customerId))).limit(1) : [];
+  const lines = await activeLines(s, order.id);
+  await deliver(s, { channel: 'email', to: customer?.email ?? null, orderId: order.id, ...templates.orderReceived(order.orderNumber, customer?.firstName ?? null, lines, order.totalCents) });
+}
+
+export type OrderEdit = OrderInput & { orderLocation?: string; warehouseNotes?: string; largeItems?: string; storageEffectiveDate?: string; deliveredOn?: string; itemsDiscardedOn?: string; currentBuilding?: string; currentRoom?: string; netId?: string };
 
 export function updateOrder(ctx: BusinessContext, id: string, raw: OrderEdit): Promise<Order> {
   return withScope(ctx, P.ordersWrite, async (s) => {
@@ -586,20 +600,21 @@ export async function setOrderLocation(s: Scope, order: Order, raw: { warehouseN
  * Salesforce flow did); cancelling cancels its open appointments (no fee).
  */
 export function setOrderStatus(ctx: BusinessContext, id: string, rawStatus: string): Promise<Order> {
-  return withScope(ctx, P.ordersWrite, async (s) => {
-    const status = oneOf(rawStatus, ORDER_STATUSES, 'a status');
-    const order = await findOrder(s, id);
-    if (order.status === status) return order;
-    if (status === 'closed') {
-      const items = await s.db.select({ id: brssArticles.id, status: brssArticles.status }).from(brssOrderArticles).innerJoin(brssArticles, eq(brssArticles.id, brssOrderArticles.articleId)).where(and(s.where(brssOrderArticles), eq(brssOrderArticles.orderId, id), isNull(brssArticles.archivedAt)));
-      for (const item of items) if (item.status !== 'delivered' && item.status !== 'shipped') await updateRecord(s, articleEntity, item.id, { status: 'delivered' });
-    }
-    if (status === 'cancelled') {
-      const open = await s.db.select({ id: brssAppointments.id }).from(brssAppointments).where(and(s.where(brssAppointments), eq(brssAppointments.orderId, id), inArray(brssAppointments.status, ['unconfirmed', 'confirmed', 'truck_en_route'])));
-      for (const visit of open) await updateRecord(s, appointmentEntity, visit.id, { status: 'cancelled', lockedAt: new Date() });
-    }
-    return updateRecord(s, orderEntity, id, { status });
-  });
+  return withScope(ctx, P.ordersWrite, async (s) => setOrderStatusInScope(s, await findOrder(s, id), oneOf(rawStatus, ORDER_STATUSES, 'a status')));
+}
+
+export async function setOrderStatusInScope(s: Scope, order: Order, status: OrderStatus): Promise<Order> {
+  const { id } = order;
+  if (order.status === status) return order;
+  if (status === 'closed') {
+    const items = await s.db.select({ id: brssArticles.id, status: brssArticles.status }).from(brssOrderArticles).innerJoin(brssArticles, eq(brssArticles.id, brssOrderArticles.articleId)).where(and(s.where(brssOrderArticles), eq(brssOrderArticles.orderId, id), isNull(brssArticles.archivedAt)));
+    for (const item of items) if (item.status !== 'delivered' && item.status !== 'shipped') await updateRecord(s, articleEntity, item.id, { status: 'delivered' });
+  }
+  if (status === 'cancelled') {
+    const open = await s.db.select({ id: brssAppointments.id }).from(brssAppointments).where(and(s.where(brssAppointments), eq(brssAppointments.orderId, id), inArray(brssAppointments.status, ['unconfirmed', 'confirmed', 'truck_en_route'])));
+    for (const visit of open) await updateRecord(s, appointmentEntity, visit.id, { status: 'cancelled', lockedAt: new Date() });
+  }
+  return updateRecord(s, orderEntity, id, { status });
 }
 
 export function addOrderLine(ctx: BusinessContext, orderId: string, raw: { productId?: string; description?: string; price?: string; quantity?: string }) {

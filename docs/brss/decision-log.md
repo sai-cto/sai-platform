@@ -129,3 +129,16 @@ used it). It is still in git history on `main` (commit `eacd4e2`).
 | 68 | Off unless BOTH the server's `BRSS_WEBSITE_ORDERS` (sandbox or live: where orders land) with `BRSS_WEBSITE_ORDER_ORIGINS`, AND Settings › "Take orders from the website" are on; either off = 404. | Jai controls whether the address exists; the managers decide when they are ready. |
 | 69 | The form holds one permission, `brss.website_orders.submit`: it can add a website order and nothing else (no reading, no orders). | The open internet must not reach anything else (WEB-1). |
 | 70 | A repeated `requestId` saves nothing new; the customer is found by email when the order is made; problems (an open order, an unknown building or supply, a past date) are shown, not refused. | A retry must never make two orders, and the manager decides. |
+
+## The customer website (copy of bigredboxes.com)
+
+| # | Decision | Reason |
+|---|---|---|
+| 71 | The console app serves the website, at its own host only; on every other host its pages do not exist, and nothing of the console exists on its host. | One backend and one deploy, with customers' and staff's sessions on different addresses. |
+| 72 | Pages are whole HTML documents written by the module, reusing the old site's HTML, styles, scripts and pictures. | "Looks and works exactly like bigredboxes.com." Rebuilding the pages in the console's own components would look different. |
+| 73 | It starts on Test mode data, with pretend cards until BRSS's Stripe test key exists. | No live charges; and the console's live data is a copy of Salesforce until the last import, so a live order there would be missed. |
+| 74 | Customers from Salesforce set a new password through "Forgot your password?", by email. | Salesforce does not export passwords. The address on their record proves it is them. |
+| 75 | Each checkout is written down before the card is charged, then finished or undone; a sweep settles those nobody heard back about. An order is hidden until it is paid. | The old site could save an order and fail the charge, or the other way round. |
+| 76 | Cards are typed in Stripe's fields inside the page (a SetupIntent), saved, then charged from the server. | The number never reaches us, and late fees can be charged to the card "you booked with", as today. |
+| 77 | Live card payments have their own key, webhook and switch; the code no longer refuses them outright. | The CTO can switch on without a code change, and test and live can still never be mixed. |
+| 78 | The storage calculator, the checkout estimate and the campus move form are included though the old site does not show them yet. | The CTO asked for them by name. |

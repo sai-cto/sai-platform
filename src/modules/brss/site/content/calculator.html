@@ -1,0 +1,215 @@
+<script type="application/json" id="storage-calculator-prices"><!-- slot:prices --></script>
+<style type="text/css">
+.s26-term-note { margin: 0; color: #3F3833; max-width: 40rem; }
+.s26-term-note a, .s26-calc a { font-weight: 700; }
+.s26-calc { scroll-margin-top: 24px; margin-top: 24px; background: #FFFFFF; border: 2px solid #1A1614; box-shadow: 6px 6px 0 #1A1614; padding: 32px; display: flex; flex-direction: column; gap: 28px; }
+.s26-calc h3 { margin: 0; font-family: 'Big Shoulders Display', sans-serif; font-weight: 900; font-size: clamp(36px, 4vw, 52px); line-height: 0.9; text-transform: uppercase; }
+.s26-calc p { margin: 0; }
+.s26-calc-intro { color: #3F3833; max-width: 44rem; }
+.s26-calc-term { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 20px 40px; align-items: start; }
+.s26-calc-label { display: block; font-weight: 800; margin-bottom: 6px; }
+.s26-calc-select { position: relative; border: 2px solid #1A1614; background: #FFFFFF; min-height: 50px; }
+.s26-calc-select:focus-within { border-color: #B31B1B; }
+.s26-calc-select::after { content: ""; position: absolute; right: 18px; top: 50%; width: 8px; height: 8px; margin-top: -6px; border-right: 2px solid #1A1614; border-bottom: 2px solid #1A1614; transform: rotate(45deg); pointer-events: none; }
+.s26-calc-select select { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-height: 46px; margin: 0; padding: 10px 44px 10px 14px; border: 0; border-radius: 0; background: transparent; font: inherit; font-size: 16px; font-weight: 700; color: #1A1614; cursor: pointer; }
+.s26-calc-select select:focus { outline: none; }
+.s26-calc-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.s26-calc-table th { text-align: left; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: #5C534D; border-bottom: 2px solid #1A1614; padding: 6px 10px 6px 0; }
+.s26-calc-table td { border-bottom: 1px solid #CFC6BC; padding: 8px 10px 8px 0; }
+.s26-calc-table tr.on td { font-weight: 800; background: #FBF8F2; }
+.s26-calc-table tr.on td:first-child { box-shadow: inset 4px 0 0 #B31B1B; padding-left: 10px; }
+.s26-calc-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 32px 40px; align-items: start; }
+.s26-calc-group + .s26-calc-group { margin-top: 24px; }
+.s26-calc-group h4 { margin: 0 0 4px; font-size: 18px; font-weight: 800; }
+.s26-calc-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid #CFC6BC; }
+.s26-calc-group .s26-calc-row:first-of-type { border-top: 3px solid #1A1614; }
+.s26-calc-name { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; }
+.s26-calc-name b { font-weight: 800; }
+.s26-calc-name span { font-size: 14px; color: #5C534D; }
+.s26-calc-right { display: flex; align-items: center; gap: 16px; margin-left: auto; }
+.s26-calc-price { font-family: 'Big Shoulders Display', sans-serif; font-weight: 900; font-size: 26px; line-height: 1; white-space: nowrap; text-align: right; }
+.s26-calc-price small { display: block; font-family: 'Public Sans', Arial, sans-serif; font-weight: 600; font-size: 12px; color: #5C534D; }
+.s26-step { display: flex; align-items: stretch; border: 2px solid #1A1614; background: #FFFFFF; }
+.s26-step button { width: 44px; height: 44px; padding: 0; border: 0; background: #FBF8F2; color: #1A1614; font: inherit; font-size: 22px; font-weight: 800; line-height: 1; cursor: pointer; }
+.s26-step button:hover { background: #1A1614; color: #FBF8F2; }
+.s26-step button:disabled { color: #B9AEA4; background: #FBF8F2; cursor: default; }
+.s26-step input { width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-left: 2px solid #1A1614; border-right: 2px solid #1A1614; border-radius: 0; text-align: center; font: inherit; font-size: 17px; font-weight: 800; color: #1A1614; background: #FFFFFF; -moz-appearance: textfield; }
+.s26-step input::-webkit-outer-spin-button, .s26-step input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.s26-calc-result { position: sticky; top: 24px; border: 2px solid #1A1614; background: #FBF8F2; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+.s26-calc-result h4 { margin: 0; font-size: 18px; font-weight: 800; }
+.s26-calc-line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.s26-calc-line b { white-space: nowrap; }
+.s26-calc-total { border-top: 3px solid #1A1614; padding-top: 10px; align-items: flex-end; }
+.s26-calc-total span { font-weight: 800; }
+.s26-calc-total b { font-family: 'Big Shoulders Display', sans-serif; font-weight: 900; font-size: 40px; line-height: 1; white-space: normal; text-align: right; }
+.s26-calc-fine { font-size: 14px; color: #3F3833; }
+@media (max-width: 860px) {
+  .s26-calc { padding: 20px 16px; box-shadow: 4px 4px 0 #1A1614; }
+  .s26-calc-term { grid-template-columns: minmax(0, 1fr); }
+  .s26-calc-term-table { order: -1; }
+  .s26-calc-body { grid-template-columns: minmax(0, 1fr); }
+  .s26-calc-result { position: static; }
+}
+@media (max-width: 420px) {
+  .s26-calc-right { flex-wrap: wrap; width: 100%; justify-content: space-between; }
+  .s26-calc-price { text-align: left; }
+}
+</style>
+
+<div id="storage-calculator" class="s26-calc">
+<h3>Storage price calculator</h3>
+<p class="s26-calc-intro">Choose how long you are storing and how many of each item you have. Prices come from the same price list we use at pickup.</p>
+
+<div class="s26-calc-term">
+<div>
+<label class="s26-calc-label" for="s26-calc-term">Storage term</label>
+<div class="s26-calc-select">
+<select id="s26-calc-term"></select>
+</div>
+</div>
+<div class="s26-calc-term-table">
+<table class="s26-calc-table">
+<thead><tr><th>Time length</th><th>Term length</th><th>Example</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</div>
+
+<div class="s26-calc-body">
+<div>
+<div class="s26-calc-group" data-kind="box"><h4>Boxes and bags</h4></div>
+<div class="s26-calc-group" data-kind="item"><h4>Doesn't fit in a box?</h4></div>
+</div>
+<div class="s26-calc-result" aria-live="polite">
+<h4>Your estimate</h4>
+<div class="s26-calc-line"><span>Storage, <span data-out="term"></span></span><b data-out="subtotal">$0.00</b></div>
+<div class="s26-calc-line"><span>Estimated tax (<span data-out="taxPercent"></span>%)</span><b data-out="tax">$0.00</b></div>
+<div class="s26-calc-line s26-calc-total"><span>Estimated total</span><b data-out="total">$0.00</b></div>
+<p class="s26-calc-fine" data-out="giantNote" hidden="hidden">Giant boxes are priced by size, from 4 to 6 cu ft, so the estimate is a range.</p>
+<p class="s26-calc-fine">Estimate only. Your final price is set at pickup, when we count and size your items. Extra charges such as peak-day pickup or extra insurance may apply.</p>
+</div>
+</div>
+<p class="s26-calc-fine" data-out="unavailable" hidden="hidden">The calculator isn't available right now. The prices above are for one storage term (3 to 4 months).</p>
+</div>
+
+<script>
+(function () {
+  var root = document.getElementById('storage-calculator');
+  var data;
+  try { data = JSON.parse(document.getElementById('storage-calculator-prices').textContent); } catch (e) { data = {}; }
+  function out(name) { return root.querySelector('[data-out="' + name + '"]'); }
+  if (!data.items || !data.items.length || !data.terms || !data.terms.length) {
+    root.querySelector('.s26-calc-term').hidden = true;
+    root.querySelector('.s26-calc-body').hidden = true;
+    out('unavailable').hidden = false;
+    return;
+  }
+  var select = document.getElementById('s26-calc-term');
+  var counts = {};
+  /* the booking term options: the dropdown and the time / term / example table */
+  var tbody = root.querySelector('.s26-calc-table tbody');
+  data.terms.forEach(function (t) {
+    var opt = document.createElement('option');
+    opt.value = String(t.months);
+    opt.textContent = t.timeLength + ' (' + t.termLength + ')';
+    select.appendChild(opt);
+    var tr = document.createElement('tr');
+    tr.setAttribute('data-months', String(t.months));
+    [t.timeLength, t.termLength, t.example].forEach(function (text) {
+      var td = document.createElement('td'); td.textContent = text || ''; tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  var MAX_COUNT = 99;
+
+  /* amounts are kept in whole cents so adding never drifts */
+  function cents(value) { return Math.round(Number(value) * 100); }
+  function money(c) {
+    return '$' + (c / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  }
+  function shortMoney(c) {
+    return '$' + (c / 100).toLocaleString('en-US', {minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2});
+  }
+  function range(lo, hi, fmt) { return lo === hi ? fmt(lo) : fmt(lo) + '–' + fmt(hi); }
+  /* as BRSS_AmountInfo: subtotal x tax rate, rounded half-up to the cent */
+  function taxOf(c) { return Math.floor(c * Number(data.taxPercent) / 100 + 0.5 + 1e-9); }
+  function termOf(months) {
+    for (var i = 0; i < data.terms.length; i++) { if (String(data.terms[i].months) === String(months)) { return data.terms[i]; } }
+    return data.terms[0];
+  }
+
+  data.items.forEach(function (item) {
+    counts[item.key] = 0;
+    var row = document.createElement('div');
+    row.className = 's26-calc-row';
+    var name = document.createElement('div');
+    name.className = 's26-calc-name';
+    var b = document.createElement('b'); b.textContent = item.label;
+    var note = document.createElement('span'); note.textContent = item.note;
+    name.appendChild(b); name.appendChild(note);
+    var right = document.createElement('div');
+    right.className = 's26-calc-right';
+    var price = document.createElement('div');
+    price.className = 's26-calc-price';
+    price.setAttribute('data-price', item.key);
+    var step = document.createElement('div');
+    step.className = 's26-step';
+    var minus = document.createElement('button');
+    minus.type = 'button'; minus.textContent = '−';
+    minus.setAttribute('aria-label', 'One less: ' + item.label);
+    var input = document.createElement('input');
+    input.type = 'number'; input.min = '0'; input.max = String(MAX_COUNT); input.value = '0';
+    input.setAttribute('inputmode', 'numeric');
+    input.setAttribute('aria-label', 'How many: ' + item.label + (item.kind === 'item' ? ' non-boxed item' : ''));
+    var plus = document.createElement('button');
+    plus.type = 'button'; plus.textContent = '+';
+    plus.setAttribute('aria-label', 'One more: ' + item.label);
+    function set(n) {
+      n = Math.max(0, Math.min(MAX_COUNT, parseInt(n, 10) || 0));
+      counts[item.key] = n;
+      input.value = String(n);
+      minus.disabled = (n === 0);
+      plus.disabled = (n === MAX_COUNT);
+      update();
+    }
+    minus.addEventListener('click', function () { set(counts[item.key] - 1); });
+    plus.addEventListener('click', function () { set(counts[item.key] + 1); });
+    input.addEventListener('input', function () { if (input.value !== '') { set(input.value); } });
+    input.addEventListener('blur', function () { set(input.value); });
+    minus.disabled = true;
+    step.appendChild(minus); step.appendChild(input); step.appendChild(plus);
+    right.appendChild(price); right.appendChild(step);
+    row.appendChild(name); row.appendChild(right);
+    root.querySelector('.s26-calc-group[data-kind="' + item.kind + '"]').appendChild(row);
+  });
+
+  function update() {
+    var months = select.value;
+    var term = termOf(months);
+    var lo = 0, hi = 0, giant = false;
+    data.items.forEach(function (item) {
+      var p = item.prices[String(term.months)];
+      var pLo = cents(p[0]), pHi = cents(p[1]);
+      var priceBox = root.querySelector('[data-price="' + item.key + '"]');
+      priceBox.textContent = range(pLo, pHi, shortMoney);
+      var small = document.createElement('small'); small.textContent = 'each, ' + term.timeLength;
+      priceBox.appendChild(small);
+      lo += pLo * counts[item.key];
+      hi += pHi * counts[item.key];
+      if (pLo !== pHi && counts[item.key] > 0) { giant = true; }
+    });
+    out('term').textContent = term.label;
+    out('taxPercent').textContent = String(Number(data.taxPercent));
+    out('subtotal').textContent = range(lo, hi, money);
+    out('tax').textContent = range(taxOf(lo), taxOf(hi), money);
+    out('total').textContent = range(lo + taxOf(lo), hi + taxOf(hi), money);
+    out('giantNote').hidden = !giant;
+    var rows = root.querySelectorAll('.s26-calc-table tbody tr');
+    for (var i = 0; i < rows.length; i++) {
+      rows[i].className = (rows[i].getAttribute('data-months') === String(term.months) ? 'on' : '');
+    }
+  }
+  select.addEventListener('change', update);
+  update();
+})();
+</script>

@@ -19,6 +19,7 @@ import {
   contentEntity,
   customerProfileEntity,
   issueEntity,
+  messageEntity,
   moveRequestEntity,
   orderArticleEntity,
   orderEntity,
@@ -28,6 +29,10 @@ import {
   paymentEntity,
   productEntity,
   settingsEntity,
+  siteAccountEntity,
+  siteCheckoutEntity,
+  siteCodeEntity,
+  siteSessionEntity,
   storageTermProductEntity,
   truckEntity,
   zipZoneEntity,
@@ -36,6 +41,7 @@ import {
 import { addDays, addMonths, amountDescription, computeAmounts, dayInZone } from './rules';
 import type { AppointmentStatus, AppointmentType, ArticleStatus, OrderStatus, OrderType } from './schema';
 import { DEFAULT_SETTINGS } from './settings';
+import { hashToken, newToken } from './site/crypto';
 
 const cents = (dollars: number) => Math.round(dollars * 100);
 
@@ -245,6 +251,19 @@ export async function seedDemoData(s: Scope): Promise<void> {
     { requestNumber: 'MR-000001', contactName: `${people[0].firstName} ${people[0].lastName}`, contactEmail: people[0].email, contactPhone: people[0].phone, fromBuilding: 'Risley', toBuilding: 'Alice H. Cook House', moveDate: addDays(today, 9), whatIsMoving: '6 boxes, a mini fridge and a desk chair', status: 'new' },
     { requestNumber: 'MR-000002', contactName: `${people[1].firstName} ${people[1].lastName}`, contactEmail: people[1].email, contactPhone: people[1].phone, fromBuilding: 'Balch', toBuilding: 'Cascadilla Hall', moveDate: addDays(today, 15), whatIsMoving: 'Whole room', quoteCents: 18000, status: 'quoted' },
     { requestNumber: 'MR-000003', contactName: `${people[2].firstName} ${people[2].lastName}`, fromBuilding: 'Donlon', toBuilding: 'Hans Bethe', moveDate: addDays(today, -12), whatIsMoving: '10 boxes', quoteCents: 12000, status: 'done' },
+  ]);
+  // Two customers with a login on the website. No password is set (this code is public): "Forgot your
+  // password?" emails a link, which Test mode keeps readable on the Emails page.
+  for (const [i, person] of people.slice(0, 2).entries()) {
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    const [account] = await seedRecords(s, siteAccountEntity, [{ customerId: person.id, username: (person.email ?? `demo${i}@example.com`).toLowerCase(), lastSignInAt: hourAgo }]);
+    await seedRecords(s, siteSessionEntity, [{ accountId: account.id, tokenHash: hashToken(newToken()), expiresAt: hourAgo, lastSeenAt: hourAgo, revokedAt: hourAgo }]);
+    await seedRecords(s, siteCodeEntity, [{ purpose: 'reset', email: account.username, customerId: person.id, codeHash: hashToken(newToken()), expiresAt: hourAgo, usedAt: hourAgo }]);
+    await seedRecords(s, siteCheckoutEntity, [{ customerId: person.id, key: `demo-checkout-${s.ctx.environment}-${i + 1}`, kind: 'order', status: 'failed', charges: [], payload: { orderIds: [] }, reason: 'The card was declined.', finishedAt: hourAgo }]);
+  }
+  await seedRecords(s, messageEntity, [
+    { messageNumber: 'WM-000001', customerId: people[3].id, name: `${people[3].firstName} ${people[3].lastName}`, email: people[3].email ?? 'demo3@example.com', subject: 'Storing a bike', body: 'Hi, can you store my bike over the summer, and does it need a box?', status: 'new' },
+    { messageNumber: 'WM-000002', customerId: people[4].id, name: `${people[4].firstName} ${people[4].lastName}`, email: people[4].email ?? 'demo4@example.com', subject: 'Receipt for last fall', body: 'Could you send me a copy of my receipt, please?', status: 'answered', notes: 'Sent the receipt by email.' },
   ]);
   await seedRecords(s, issueEntity, [
     { issueNumber: 'IS-000001', area: 'Warehouse', message: 'Pallet C-12 label is torn: re-label before the next delivery run.', resolved: false },

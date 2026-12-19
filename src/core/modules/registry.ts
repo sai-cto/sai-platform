@@ -113,6 +113,11 @@ export function validateRegistry(): string[] {
       if (!permissionKeys.has(permission) && !linkCore.has(permission))
         problems.push(`The account portal of ${mod.key} may not hold "${permission}" (only ${mod.key} permissions and ${[...linkCore].join(', ')}).`);
     }
+    // A customer site: the same ceiling, and it may add the person who signs up.
+    for (const permission of mod.customerSite?.permissions ?? []) {
+      if (!permissionKeys.has(permission) && !linkCore.has(permission) && permission !== 'customers.write')
+        problems.push(`The customer site of ${mod.key} may not hold "${permission}" (only ${mod.key} permissions, customers.write and ${[...linkCore].join(', ')}).`);
+    }
     for (const task of mod.scheduledTasks ?? []) {
       if (!task.key.startsWith(`${mod.key}.`))
         problems.push(`Scheduled task "${task.key}" must start with "${mod.key}.".`);
