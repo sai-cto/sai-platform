@@ -8,9 +8,16 @@ import { RowLink } from '@/ui/row-link';
 import { keptCents } from '../shop/money';
 import { nameOf, type CustomerRow } from '../shop/read';
 import type { ShopOrder } from '../shop/tables';
-import { words } from '../shop/text';
+import { isWebsiteOrder, words } from '../shop/text';
+import { OutsideLink } from './kit';
 
-export function PaymentBadge({ order }: { order: Pick<ShopOrder, 'financialStatus' | 'canceledAt' | 'totalCents' | 'refundedCents'> }) {
+/** Where the order can be seen in full: in Shopify, or nowhere else when it came from the website. */
+export function OrderSource({ orderNumber, href, children, button }: { orderNumber: string | null; href: string; children: ReactNode; button?: boolean }) {
+  return isWebsiteOrder(orderNumber) ? <Badge tone="violet">Placed on the website</Badge> : <OutsideLink href={href} button={button}>{children}</OutsideLink>;
+}
+
+export function PaymentBadge({ order }: { order: Pick<ShopOrder, 'readFrom' | 'financialStatus' | 'canceledAt' | 'totalCents' | 'refundedCents'> }) {
+  if (order.readFrom === 'website') return <Badge tone="violet">Test payment</Badge>;
   if (order.canceledAt) return <Badge tone="red">Cancelled</Badge>;
   if (order.refundedCents > 0) return <Badge tone={order.refundedCents >= order.totalCents ? 'red' : 'amber'}>{order.refundedCents >= order.totalCents ? 'Refunded' : `${formatMoney(order.refundedCents)} refunded`}</Badge>;
   return <Badge tone={order.financialStatus === 'paid' ? 'green' : 'amber'}>{words(order.financialStatus)}</Badge>;

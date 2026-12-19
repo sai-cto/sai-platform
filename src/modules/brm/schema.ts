@@ -12,6 +12,7 @@ import { boolean, date, index, integer, text, timestamp, uniqueIndex, uuid } fro
 import { customers } from '@/core/db/schema/tenant';
 import { sameTenant, tenantTable } from '@/core/db/tenant-table';
 import { shopOrdersTable, shopSyncsTable } from '../_shared/shop/tables';
+import { websiteMessagesTable } from '../_shared/storefront/tables';
 import type { ExtraStatus, Handover, PackageSize, PackageStatus, Service } from './rules';
 
 export const brmOrders = shopOrdersTable('brm_orders');
@@ -115,3 +116,6 @@ export const brmNotes = tenantTable(
     index('brm_notes_customer_idx').on(t.businessId, t.environment, t.customerId),
   ],
 );
+
+/** Questions and email sign-ups from the website (site/). */
+export const brmMessages = websiteMessagesTable('brm_messages');

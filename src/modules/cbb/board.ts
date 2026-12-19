@@ -88,7 +88,7 @@ export function matches(bed: Bed, query: string): boolean {
   const phone = (r.phone ?? '').replace(/\D/g, '');
   const digits = typed.replace(/\D/g, '');
   if (digits.length >= 4 && phone.includes(digits)) return true;
-  // Word by word, so "donlon 534" finds Mary Donlon Hall 534.
+  // Word by word, so "donlon 555" finds Mary Donlon Hall 555.
   const about = [r.orderNumber, r.studentName, r.email, r.building, r.room].map(LOWER).join('\n');
   return typed.split(/\s+/).every((word) => about.includes(word.replace(/^#/, '')));
 }

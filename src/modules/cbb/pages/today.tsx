@@ -9,13 +9,14 @@ import { formatDay, formatMoney, formatNumber, formatWeekday } from '@/ui/format
 import { EmptyState, PageHeader } from '@/ui/layout';
 import { Notice, NumberCard, TodoItem, TodoList } from '../../_shared/kit/kit';
 import { unpaidOrders } from '../../_shared/shop/read';
+import { listMessages } from '../../_shared/storefront/messages';
 import { localDay } from '../../_shared/shop/days';
 import { syncStatus } from '../../_shared/shop/sync';
 import { plural } from '../../_shared/shop/text';
 import { countBeds, loadList, type Bed } from '../board';
 import { P } from '../permissions';
 import { CHARGE_LABELS, conditionLabel, visitNoun } from '../rules';
-import { cbbOrders } from '../schema';
+import { cbbMessages, cbbOrders } from '../schema';
 import { byDoor, loadBeds, todayIn } from '../services/beds';
 import { listCharges } from '../services/charges';
 import { listTerms } from '../services/rentals';
@@ -35,7 +36,7 @@ async function load({ ctx }: PortalPageProps) {
       counts: countBeds(beds),
       stock: can(ctx, P.stockRead) ? await loadStock(s, beds) : null,
       charges: can(ctx, P.moneyRead) ? await listCharges(s, 'owed') : [],
-      unpaid: can(ctx, P.moneyRead) ? await unpaidOrders(s, cbbOrders) : [],
+      unpaid: can(ctx, P.moneyRead) ? await unpaidOrders(s, cbbOrders) : [], messages: can(ctx, 'customers.read') ? await listMessages(s, cbbMessages, 'open') : [],
       terms: await listTerms(s),
       shopify: can(ctx, P.importsWrite) ? await syncStatus(s, shop) : null,
     };
@@ -60,7 +61,7 @@ function Setup({ data, base, live }: { data: Awaited<ReturnType<typeof load>>; b
 export async function TodayPage(props: PortalPageProps) {
   const { ctx, basePath } = props;
   const data = await load(props);
-  const { today, beds, counts, stock, charges, unpaid } = data;
+  const { today, beds, counts, stock, charges, unpaid, messages } = data;
   const live = ctx.environment === 'live';
   const canPlan = can(ctx, P.rentalsWrite);
 
@@ -82,7 +83,7 @@ export async function TodayPage(props: PortalPageProps) {
   const free = stock?.sizes.every((x) => x.free !== null) ? stock.sizes.reduce((sum, x) => sum + x.free!, 0) : null;
   const rentals = (filter: string) => `${basePath}/rentals?show=${filter}`;
   const open = (b: Bed) => `${basePath}/rentals/${b.rental.id}`;
-  const quiet = !stops.length && !late.length && !back.length && !toPlan.length && !noAddress.length && !counts['no-record'] && !damaged.length && !charges.length && !unpaid.length;
+  const quiet = !stops.length && !late.length && !back.length && !toPlan.length && !noAddress.length && !counts['no-record'] && !damaged.length && !charges.length && !unpaid.length && !messages.length;
 
   return (
     <div className="space-y-5">
@@ -133,6 +134,7 @@ export async function TodayPage(props: PortalPageProps) {
             {damaged.slice(0, FEW).map((b) => <TodoItem key={b.rental.id} href={open(b)} title={conditionLabel(b.rental.condition)} detail={`${bedLine(b)} · from ${bedName(b)}${b.rental.returnedOn ? `, picked up ${formatDay(b.rental.returnedOn)}` : ''}`} />)}
           </TodoList>
         ) : null}
+        {messages.length ? <TodoList id="messages" title="Website messages" tone="blue" total={messages.length} help="Questions from the website’s contact form." seeAll={`${basePath}/messages`}>{messages.slice(0, FEW).map((m) => <TodoItem key={m.id} href={`${basePath}/messages`} title={m.name ?? m.email} detail={<span className="line-clamp-2">{m.body}</span>} />)}</TodoList> : null}
         {unpaid.length ? (
           <TodoList id="unpaid" title="Waiting for payment" tone="neutral" total={unpaid.length} help="Ordered, but Shopify has no payment yet. The beds show up here once it is paid.">
             {unpaid.slice(0, FEW).map((o) => <TodoItem key={o.id} href={`${basePath}/money/orders/${o.id}`} title={`#${o.orderNumber} · ${o.buyerName ?? 'No name'}`} detail={`${formatMoney(o.totalCents)} · ordered ${formatDay(localDay(o.placedAt, ctx.business.timeZone))}`} />)}

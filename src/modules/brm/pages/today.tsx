@@ -9,13 +9,14 @@ import { EmptyState, PageHeader } from '@/ui/layout';
 import { Notice, NumberCard, TodoItem, TodoList } from '../../_shared/kit/kit';
 import { localDay } from '../../_shared/shop/days';
 import { unpaidOrders } from '../../_shared/shop/read';
+import { listMessages } from '../../_shared/storefront/messages';
 import { syncStatus } from '../../_shared/shop/sync';
 import { plural } from '../../_shared/shop/text';
 import { byDoor, doorsOf, placeOf, type Read } from '../board';
 import { P } from '../permissions';
 import { cutoffFor, minutesToCutoff, sizeLabel } from '../rules';
 import { activePackages, countFilters, deliveredSince, todayIn } from '../services/packages';
-import { brmOrders } from '../schema';
+import { brmMessages, brmOrders } from '../schema';
 import { openRuns } from '../services/route';
 import { admin, shop } from '../services/shopify';
 import { riskyOrders } from '../services/sales';
@@ -29,10 +30,10 @@ export async function TodayPage({ ctx, basePath }: PortalPageProps) {
   const now = new Date();
   const zone = ctx.business.timeZone;
   const cutoffs = cutoffsOf(await loadSettings(ctx));
-  const { today, active, counts, runs, deliveredToday, shopify, risky, unpaid } = await withScope(ctx, P.packagesRead, async (s) => {
+  const { today, active, counts, runs, deliveredToday, shopify, risky, unpaid, messages } = await withScope(ctx, P.packagesRead, async (s) => {
     const day = todayIn(s, now);
     const recent = await deliveredSince(s, new Date(now.getTime() - 36 * 3_600_000));
-    return { today: day, active: await activePackages(s), counts: await countFilters(s, now), runs: await openRuns(s), deliveredToday: recent.filter((d) => localDay(d.deliveredAt!, zone) === day).length, shopify: can(ctx, P.importsWrite) ? await syncStatus(s, shop) : null, risky: can(ctx, P.moneyRead) ? await riskyOrders(s) : [], unpaid: can(ctx, P.moneyRead) ? await unpaidOrders(s, brmOrders) : [] };
+    return { today: day, active: await activePackages(s), counts: await countFilters(s, now), runs: await openRuns(s), deliveredToday: recent.filter((d) => localDay(d.deliveredAt!, zone) === day).length, shopify: can(ctx, P.importsWrite) ? await syncStatus(s, shop) : null, risky: can(ctx, P.moneyRead) ? await riskyOrders(s) : [], unpaid: can(ctx, P.moneyRead) ? await unpaidOrders(s, brmOrders) : [], messages: can(ctx, 'customers.read') ? await listMessages(s, brmMessages, 'open') : [] };
   });
   const live = ctx.environment === 'live';
   const canWork = can(ctx, P.packagesWrite);
@@ -58,7 +59,7 @@ export async function TodayPage({ ctx, basePath }: PortalPageProps) {
   const left = minutesToCutoff(now, cutoffs, zone);
   const failure = live ? shopify?.live?.problems[0]?.message : undefined;
   const open = (p: Read) => `${basePath}/packages/${p.id}`;
-  const quiet = !ready.length && !out && !held.length && !noPlace.length && !refunded.length && !slow.length && !counts.old && !counts.owed && !risky.length && !unpaid.length;
+  const quiet = !ready.length && !out && !held.length && !noPlace.length && !refunded.length && !slow.length && !counts.old && !counts.owed && !risky.length && !unpaid.length && !messages.length;
   const mine = runs.find((r) => r.run.runner === ctx.actor.name) ?? runs[0];
   const item = (p: Read, detail: string, isLate = false) => <TodoItem key={p.id} href={open(p)} late={isLate} title={nameOfPackage(p)} tag={<PackageBadges p={p} today={today} />} detail={detail} />;
 
@@ -88,6 +89,7 @@ export async function TodayPage({ ctx, basePath }: PortalPageProps) {
         {refunded.length ? <TodoList id="refunded" title="Refunded, but here" tone="red" total={refunded.length} help="Do not deliver these. Ask the customer what they want.">{refunded.slice(0, FEW).map((p) => item(p, `${sizeOf(p)} · ${whenLine(p, zone)}`, true))}</TodoList> : null}
         {slow.length ? <TodoList id="slow" title="Ordered, still not here" tone="neutral" total={slow.length} help="Check the tracking number, or ask the customer." seeAll={`${basePath}/packages?show=expected`}>{slow.slice(0, FEW).map((p) => item(p, [p.carrier, p.tracking ?? 'No tracking number', whenLine(p, zone)].filter(Boolean).join(' · ')))}</TodoList> : null}
         {risky.length ? <TodoList id="risk" title="Fraud warnings" tone="red" total={risky.length} help="Shopify’s check is worried about the payment. Look before you deliver.">{risky.slice(0, FEW).map((o) => <TodoItem key={o.id} href={`${basePath}/sales/orders/${o.id}`} title={`#${o.orderNumber} · ${o.buyerName ?? 'No name'}`} detail={`${formatMoney(o.totalCents)} · ${o.financialStatus}`}><a href={admin.order(o.shopifyId, o.orderNumber)} target="_blank" rel="noopener noreferrer" className={buttonClass({ variant: 'secondary', size: 'sm' })}>Open in Shopify</a></TodoItem>)}</TodoList> : null}
+        {messages.length ? <TodoList id="messages" title="Website messages" tone="blue" total={messages.length} help="Questions from the website’s contact form." seeAll={`${basePath}/messages`}>{messages.slice(0, FEW).map((m) => <TodoItem key={m.id} href={`${basePath}/messages`} title={m.name ?? m.email} detail={<span className="line-clamp-2">{m.body}</span>} />)}</TodoList> : null}
         {unpaid.length ? <TodoList id="unpaid" title="Waiting for payment" tone="neutral" total={unpaid.length} help="Ordered, but Shopify has no payment yet. The packages show up here once it is paid.">{unpaid.slice(0, FEW).map((o) => <TodoItem key={o.id} href={`${basePath}/sales/orders/${o.id}`} title={`#${o.orderNumber} · ${o.buyerName ?? 'No name'}`} detail={formatMoney(o.totalCents)} />)}</TodoList> : null}
         {counts.owed && can(ctx, P.moneyRead) ? <TodoList id="owed" title="Bigger than paid for" tone="violet" total={counts.owed} help="Collect the difference in Shopify, then mark it paid." seeAll={`${basePath}/packages?show=owed`}>{owed.slice(0, FEW).map((p) => <TodoItem key={p.id} href={open(p)} title={`${formatMoney(p.extraCents)} · ${nameOfPackage(p)}`} detail={`Paid for ${sizeLabel(p.paidSize).toLowerCase()}, came as ${sizeLabel(p.actualSize).toLowerCase()}`} />)}</TodoList> : null}
       </div>

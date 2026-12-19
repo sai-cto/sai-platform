@@ -48,7 +48,8 @@ export type SourceOrder = {
   lines: ShopLine[];
 };
 
-export type ReadFrom = 'shopify' | 'file';
+/** 'website': placed on the business's own website (_shared/storefront), never in Shopify. */
+export type ReadFrom = 'shopify' | 'file' | 'website';
 export type SyncKind = 'shopify' | 'orders_file' | 'customers_file';
 export type SyncProblem = { row: number; message: string };
 export type Outcome = 'created' | 'updated' | 'unchanged';

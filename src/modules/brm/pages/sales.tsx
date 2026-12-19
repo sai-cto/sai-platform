@@ -8,9 +8,9 @@ import { BarList } from '@/ui/charts';
 import { formatDateTime, formatMoney, formatMonth, formatNumber } from '@/ui/format';
 import { Card, EmptyState, PageHeader, Table, Td, Th } from '@/ui/layout';
 import { Pagination } from '@/ui/pagination';
-import { BackLink, Chips, EmailLink, Fact, Facts, NumberCard, OutsideLink, PageLink, PhoneLink, SearchBar, hrefWith } from '../../_shared/kit/kit';
+import { BackLink, Chips, EmailLink, Fact, Facts, NumberCard, PageLink, PhoneLink, SearchBar, hrefWith } from '../../_shared/kit/kit';
 import { PAGE_SIZE, pageOf } from '../../_shared/kit/services';
-import { OrdersTable, PaymentBadge } from '../../_shared/kit/shop-tables';
+import { OrdersTable, PaymentBadge, OrderSource } from '../../_shared/kit/shop-tables';
 import { PERIODS, addUpMoney, keptCents, periodKey, periodOf } from '../../_shared/shop/money';
 import { ORDER_FILTERS, getOrder, listOrders, orderFilter } from '../../_shared/shop/read';
 import type { ShopOrder } from '../../_shared/shop/tables';
@@ -96,7 +96,7 @@ export async function OrderPage({ ctx, params, basePath }: PortalPageProps) {
   return (
     <div className="space-y-4">
       <BackLink href={`${basePath}/sales?view=orders`}>Orders</BackLink>
-      <PageHeader title={`Order #${o.orderNumber}`} description={`${o.buyerName ?? 'No name'}, ${formatDateTime(o.placedAt)}`} actions={<OutsideLink button href={admin.order(o.shopifyId, o.orderNumber)}>Open in Shopify</OutsideLink>} />
+      <PageHeader title={`Order #${o.orderNumber}`} description={`${o.buyerName ?? 'No name'}, ${formatDateTime(o.placedAt)}`} actions={<OrderSource button orderNumber={o.orderNumber} href={admin.order(o.shopifyId, o.orderNumber)}>Open in Shopify</OrderSource>} />
       {packages.length ? <Section title="Packages"><PackageList>{packages.map((p) => <PackageRow key={p.id} p={p} base={basePath} today={today} timeZone={ctx.business.timeZone} />)}</PackageList></Section> : null}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Card title="What was bought" tone="sky">

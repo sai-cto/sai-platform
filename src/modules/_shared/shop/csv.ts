@@ -5,7 +5,7 @@
 import Papa from 'papaparse';
 import { ValidationError } from '@/core/errors';
 import { orderKey } from './text';
-import type { RiskLevel, ShopLine, SourceCustomer, SourceOrder, SyncProblem } from './types';
+import type { RiskLevel, ShopLine, ShopProperty, SourceCustomer, SourceOrder, SyncProblem } from './types';
 
 type Read<T> = { rows: T[]; problems: SyncProblem[] };
 type Cells = { row: number; get: (heading: string) => string };
@@ -51,11 +51,22 @@ export function splitLineName(name: string): { title: string; variant: string | 
   return at === -1 ? { title: name, variant: null } : { title: name.slice(0, at), variant: name.slice(at + 3) };
 }
 
+/**
+ * "Carrier: UPS·Room number: 212", the way Shopify's order page writes a line's answers. Shopify's own
+ * export leaves them out; a "Lineitem properties" column added to it is read here.
+ */
+export const readProperties = (text: string): ShopProperty[] =>
+  text.split('·').flatMap((part) => {
+    const at = part.indexOf(':');
+    const [key, value] = [part.slice(0, at).trim(), part.slice(at + 1).trim()];
+    return at > 0 && key && value ? [{ key, value }] : [];
+  });
+
 function toLine(c: Cells): ShopLine | null {
   const name = c.get('Lineitem name');
   if (!name) return null;
   const quantity = Math.max(0, Math.trunc(Number(c.get('Lineitem quantity')) || 0));
-  return { lineId: null, ...splitLineName(name), quantity, currentQuantity: quantity, netCents: toCents(c.get('Lineitem price')) * quantity - toCents(c.get('Lineitem discount')), properties: [] };
+  return { lineId: null, ...splitLineName(name), quantity, currentQuantity: quantity, netCents: toCents(c.get('Lineitem price')) * quantity - toCents(c.get('Lineitem discount')), properties: readProperties(c.get('Lineitem properties')) };
 }
 
 function toOrder(c: Cells, orderNumber: string, placedAt: Date): SourceOrder {

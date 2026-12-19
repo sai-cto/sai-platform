@@ -8,6 +8,9 @@ export function orderKey(text: string | null | undefined): string | null {
   return value.replace(/^#/, '').replace(/\s+/g, '').toUpperCase() || null;
 }
 
+/** Orders placed on the business's own website are W1001, W1002, …; Shopify's are only digits. */
+export const isWebsiteOrder = (orderNumber: string | null): boolean => /^W\d+$/.test(orderNumber ?? '');
+
 /** "partially_refunded" → "Partially refunded". */
 export const words = (key: string): string => (key.charAt(0).toUpperCase() + key.slice(1)).replace(/_/g, ' ');
 

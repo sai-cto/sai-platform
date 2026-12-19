@@ -41,6 +41,7 @@
     "hhmc:numbers": "tsx scripts/hhmc-numbers.ts",
     "hhmc:sync-to-pilot": "tsx scripts/hhmc-sync/index.ts",
     "sare:import": "tsx scripts/sare-import/index.ts",
+    "shops:import": "tsx scripts/shop-import/index.ts",
     "sare:verify": "tsx scripts/sare-import/verify.ts",
     "sare:scrub": "python3 -I scripts/sare-import/scrub.py data/appfolio-raw",
     "portal:demo": "tsx scripts/portal-demo.ts"

@@ -1,0 +1,101 @@
+/* Shared by both shops: cart, checkout, thank you, find my order. Each site.css sets the colors, fonts and buttons. */
+:root { --ink: #121212; --soft: rgba(18, 18, 18, .75); --line: rgba(18, 18, 18, .1); --head: inherit; --radius: 0; --btn: #121212 }
+*, *::before, *::after { box-sizing: border-box }
+body { margin: 0; background: #fff; color: var(--soft); -webkit-text-size-adjust: 100% }
+img { max-width: 100%; height: auto; display: block }
+button, input, textarea, select { font: inherit; letter-spacing: inherit; color: inherit }
+button, summary { cursor: pointer }
+summary { list-style: none }
+summary::-webkit-details-marker { display: none }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px }
+input[type=number] { appearance: textfield; -moz-appearance: textfield }
+input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; margin: 0 }
+.sf-skip { position: absolute; left: -9999px; top: 0; z-index: 9; background: var(--ink); color: #fff; padding: 12px 20px }
+.sf-skip:focus { left: 0 }
+.sf-wrap { max-width: 1200px; margin: 0 auto; padding: 36px 50px 60px }
+.sf-narrow { max-width: 760px }
+.sf-h1 { font-family: var(--head); color: var(--ink); font-size: 40px; line-height: 1.3; font-weight: var(--head-weight, 400); margin: 0 0 20px }
+.sf-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 47px; padding: 0 30px; border: 0; border-radius: var(--radius); background: var(--btn); color: #fff; text-decoration: none; font-size: 15px }
+.sf-btn:hover { opacity: .88 }
+.sf-link, .sf-remove { color: inherit; text-underline-offset: 3px; text-decoration: underline; background: none; border: 0; padding: 0 }
+.sf-carthead { display: flex; align-items: baseline; justify-content: space-between; gap: 20px }
+.sf-lines { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line) }
+.sf-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 24px; padding: 28px 0; border-bottom: 1px solid var(--line) }
+.sf-pic { width: 100px; height: 100px; object-fit: cover; background: rgba(0, 0, 0, .05); flex: none }
+.sf-what { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 3px }
+.sf-name { color: var(--ink); text-decoration: none; font-size: 16px }
+a.sf-name:hover { text-decoration: underline }
+.sf-answer { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere }
+.sf-qty { display: flex; align-items: center; gap: 4px }
+.sf-qty button:not(.sf-remove) { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; font-size: 18px }
+.sf-qty button:disabled { opacity: .35 }
+.sf-qty span { min-width: 36px; text-align: center }
+.sf-remove { font-size: 13px; min-height: 44px; margin-left: 10px }
+.sf-price { min-width: 90px; text-align: right; color: var(--ink) }
+.sf-total { text-align: right; padding-top: 28px }
+.sf-total p { margin: 0 0 8px }
+.sf-total strong { font-size: 18px; font-weight: 400; color: var(--ink); margin-left: 12px }
+.sf-total .sf-btn { margin-top: 14px; min-width: min(300px, 100%) }
+.sf-small { font-size: 13px; margin: 0 0 6px }
+.sf-note, .sf-alert { border: 1px solid #b7dfc3; background: #f1faf4; color: #14532d; padding: 12px 16px; font-size: 15px; line-height: 1.5; margin: 0 0 20px; border-radius: 4px }
+.sf-alert { border-color: #f1b8b8; background: #fdf3f3; color: #8f1d1d }
+.sf-sum { display: flex; justify-content: flex-end; gap: 16px; color: var(--ink); font-size: 18px; margin: 20px 0 }
+.sf-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 24px 0 32px; font-size: 14px; line-height: 1.6 }
+.sf-facts dt { color: var(--ink); font-weight: 700 }
+.sf-facts dd { margin: 0; overflow-wrap: anywhere }
+.sf-form { display: flex; flex-direction: column; gap: 16px; align-items: flex-start }
+.sf-form label { width: 100%; font-size: 14px }
+.sf-form input { display: block; width: 100%; height: 47px; margin-top: 6px; padding: 0 15px; border: 1px solid rgba(0, 0, 0, .35); border-radius: 4px; background: #fff; font-size: 16px }
+.sf-search { max-width: 560px; margin-bottom: 20px }
+
+/* ---- checkout: the same for both, whatever the site looks like ---- */
+.ck { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #333; --ink: #111; --soft: #555 }
+.ck h2 { font-size: 20px; line-height: 1.3; margin: 28px 0 12px; color: #111 }
+.ck-head { display: flex; align-items: center; justify-content: space-between; max-width: 1100px; margin: 0 auto; padding: 16px 38px; min-height: 88px }
+.ck-cart { color: #1a56c4 }
+.ck-main { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid #e3e3e3; min-height: calc(100vh - 89px) }
+.ck-form { justify-self: end; width: 100%; max-width: 580px; padding: 30px 38px 60px }
+.ck-side { background: #f5f5f5; border-left: 1px solid #e3e3e3; padding: 38px }
+.ck-side > * { max-width: 450px }
+.ck-side ul { list-style: none; margin: 0 0 20px; padding: 0; display: grid; gap: 16px }
+.ck-side li { display: flex; gap: 14px; align-items: flex-start }
+.ck-side .sf-what { flex: 1 }
+.ck-side strong { font-weight: 500; color: #111 }
+.ck-pic { position: relative; flex: none }
+.ck-pic .sf-pic { display: block; width: 64px; height: 64px; border-radius: 8px; border: 1px solid #ddd }
+.ck-pic b { position: absolute; top: -8px; right: -8px; min-width: 21px; padding: 0 5px; border-radius: 8px; background: #111; color: #fff; font-size: 12px; line-height: 21px; text-align: center }
+.ck-side dl { margin: 0 }
+.ck-side dl div { display: flex; justify-content: space-between; padding: 4px 0 }
+.ck-side dd { margin: 0 }
+.ck-sum { font-size: 19px; font-weight: 600; color: #111 }
+.ck-sum small { font-size: 12px; font-weight: 400; color: #666 }
+.ck-row { display: flex; gap: 14px }
+.ck-row > * { flex: 1; min-width: 0 }
+.ck-field { display: block; margin-bottom: 14px }
+.ck-field span { display: block; font-size: 13px; color: #555; margin-bottom: 4px }
+.ck-field input { width: 100%; height: 48px; padding: 0 12px; border: 1px solid #b5b5b5; border-radius: 8px; background: #fff; font-size: 16px }
+.ck-field input:focus { outline: 2px solid #1a56c4; outline-offset: 0; border-color: transparent }
+.ck-box { display: flex; justify-content: space-between; border: 1px solid #1a56c4; background: #f0f5ff; border-radius: 8px; padding: 14px 16px; margin: 0 }
+.ck-pay { width: 100%; min-height: 54px; margin-top: 28px; border: 0; border-radius: 8px; background: #1a56c4; color: #fff; font-size: 17px; font-weight: 600 }
+.ck-pay:hover { background: #15479f }
+.ck-test { border: 1px solid #f0cf74; background: #fff8e1; color: #5c4300; border-radius: 8px; padding: 12px 16px; margin: 0 0 14px }
+.ck-foot { border-top: 1px solid #e3e3e3; margin-top: 40px; padding-top: 14px }
+.ck-foot a { color: #1a56c4 }
+
+@media (max-width: 989px) {
+  .ck-main { display: flex; flex-direction: column-reverse; justify-content: flex-end }
+  .ck-form { justify-self: auto; max-width: none; padding: 22px 20px 40px }
+  .ck-side { border: 0; border-bottom: 1px solid #e3e3e3; padding: 20px }
+  .ck-side > * { max-width: none }
+  .ck-head { padding: 10px 20px }
+}
+@media (max-width: 749px) {
+  .sf-wrap { padding: 27px 15px 45px }
+  .sf-h1 { font-size: 30px }
+  .sf-line { gap: 12px 16px }
+  .sf-what { flex-basis: 160px }
+  .sf-qty { order: 3; flex: 1 }
+  .sf-price { order: 4 }
+  .sf-total, .sf-total .sf-btn { text-align: center; width: 100% }
+  .sf-facts { grid-template-columns: 1fr }
+}

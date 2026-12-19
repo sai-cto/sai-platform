@@ -16,6 +16,7 @@ import { getOrder } from '../../_shared/shop/read';
 import { keptCents } from '../../_shared/shop/money';
 import { addChargeAction, addNoteAction, cancelVisitAction, correctRentalAction, scheduleOneAction, settleChargeAction, settleConditionAction, updatePlaceAction } from '../actions';
 import type { Bed, Visit } from '../board';
+import { OrderSource } from '../../_shared/kit/shop-tables';
 import { P } from '../permissions';
 import { CHARGE_LABELS, CONDITIONS, STAGES, conditionLabel, refundUntil, sizeLabel, visitNoun, type ChargeKind } from '../rules';
 import { cbbOrders } from '../schema';
@@ -186,7 +187,7 @@ export async function RentalPage({ ctx, params, basePath }: PortalPageProps) {
             {refund ? <Fact label="May return it for a refund until">{formatDay(refund)}</Fact> : null}
           </Facts>
         </Card>
-        <Card title="Order" tone="neutral" actions={<OutsideLink href={admin.order(order.shopifyId, order.orderNumber)}>Open in Shopify</OutsideLink>}>
+        <Card title="Order" tone="neutral" actions={<OrderSource orderNumber={order.orderNumber} href={admin.order(order.shopifyId, order.orderNumber)}>Open in Shopify</OrderSource>}>
           <Facts half>
             <Fact label="Ordered">{formatDay(r.placedOn)}</Fact>
             <Fact label="Customer">{r.customerId && can(ctx, 'customers.read') ? <PageLink href={`${basePath}/customers/${r.customerId}`}>{order.buyerName ?? 'Open'}</PageLink> : order.buyerName}</Fact>
