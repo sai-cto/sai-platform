@@ -4,7 +4,7 @@
  * the platform role gets the pages. Screenshots go to docs/screenshots/platform/.
  */
 import { expect, test } from '@playwright/test';
-import { SEED, loginAs } from './helpers';
+import { SEED, asOwner, loginAs } from './helpers';
 
 const SHOTS = 'docs/screenshots/platform';
 const INDEX = '/console/platform/users/by-business';
@@ -69,4 +69,29 @@ test('the pages are "not found" to executives and business people', async ({ pag
 test('an unknown business is "not found"', async ({ page }) => {
   await loginAs(page, SEED.tech);
   expect((await page.request.get(`${INDEX}/no-such-business`, { maxRedirects: 0 })).status()).toBe(404);
+});
+
+test('a super admin acting as a crew member sees their crew app, and stops from there', async ({ page }) => {
+  await loginAs(page, SEED.superAdmin);
+  const [shay] = await asOwner((sql) => sql`select id, name from users where email = ${SEED.brssStaff}`);
+  await page.goto(`/console/platform/users/${shay.id}`);
+  await page.getByRole('button', { name: 'Act as this person' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Act as them' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/field/brss');
+  const bar = page.getByTestId('acting-as-banner');
+  await expect(bar).toContainText(`you are acting as ${shay.name} (crew)`);
+  // Their own view: "My visits today", not the managers' "every visit".
+  await expect(page.getByText('My visits today')).toBeVisible();
+  await expect(page.getByTestId('field-header')).toContainText(`Crew · ${shay.name}`);
+  await expect(page.getByTestId('visit-card').first()).toBeVisible(); // the seed puts them on today's visits
+  await expect(page.getByTestId('coming-visit').first()).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/acting-as-crew-390.png` });
+
+  await bar.getByRole('button', { name: 'Stop acting' }).click();
+  await expect(page).toHaveURL(/\/console\/platform\/users$/);
+  await expect(page.getByTestId('acting-as-banner')).toHaveCount(0);
+  await page.goto('/field/brss');
+  await expect(page.getByTestId('acting-as-banner')).toHaveCount(0);
+  await expect(page.getByText('Today: every visit')).toBeVisible();
 });

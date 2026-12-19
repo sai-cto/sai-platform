@@ -4,11 +4,13 @@ import { getModule } from '@/core/modules/registry';
 import type { Environment } from '@/core/tenancy/context';
 import { fieldLogoutAction } from '@/server/auth-actions';
 import { PortalHost } from '@/server/portal-host';
+import { ActingAsBar } from '../../_components/acting-as-bar';
 import { requireFieldPortalContext } from '@/server/session';
 
 /**
  * A page of a business's field (crew) portal: a phone-first frame of its own (no console
- * sidebar), with who is signed in, test mode when it is on, and Sign out.
+ * sidebar), with who is signed in, test mode when it is on, and Sign out. While a super admin acts as
+ * someone, the acting bar is on top, with Stop.
  */
 export async function FieldPage({
   slug,
@@ -24,8 +26,10 @@ export async function FieldPage({
   const ctx = await requireFieldPortalContext(slug, environment);
   const portal = getModule(ctx.business.moduleKey ?? '')!.portals.field!;
   const test = ctx.environment === 'sandbox';
+  const acting = ctx.actor.actingBy;
   return (
     <div className="min-h-screen bg-zinc-50">
+      {acting ? <ActingAsBar by={acting.name} as={ctx.actor.name} role="crew" /> : null}
       <header className="border-b border-zinc-200 bg-white" data-testid="field-header">
         {test ? (
           <div
