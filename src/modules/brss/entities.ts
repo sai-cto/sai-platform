@@ -20,6 +20,7 @@ import {
   brssContent,
   brssCustomerProfiles,
   brssIssues,
+  brssMessages,
   brssMoveRequests,
   brssOrderArticles,
   brssOrderItems,
@@ -30,6 +31,10 @@ import {
   brssProducts,
   brssSavedCards,
   brssSettings,
+  brssSiteAccounts,
+  brssSiteCheckouts,
+  brssSiteCodes,
+  brssSiteSessions,
   brssStorageTermProducts,
   brssTrucks,
   brssZipZones,
@@ -441,6 +446,92 @@ export const cardEventEntity: EntityDef<typeof brssCardEvents> = {
 };
 
 /** Parents before children. */
+/** What the website's accounts need to read and write is the customers permission: the office's. */
+const siteAccess = { readPermission: P.customersManage, writePermission: P.customersManage };
+
+export const siteAccountEntity: EntityDef<typeof brssSiteAccounts> = {
+  key: 'brss.site_account',
+  label: 'website login',
+  labelPlural: 'Website logins',
+  table: brssSiteAccounts,
+  ...siteAccess,
+  ownPage: 'customers',
+  logHiddenFields: ['passwordHash'],
+  titleOf: (row) => text(row.username, 'Login'),
+  listColumns: [
+    { key: 'username', label: 'Username' },
+    { key: 'lastSignInAt', label: 'Last log-in', format: 'datetime' },
+  ],
+  searchColumns: ['username'],
+};
+
+export const siteCodeEntity: EntityDef<typeof brssSiteCodes> = {
+  key: 'brss.site_code',
+  label: 'website code',
+  labelPlural: 'Website codes',
+  table: brssSiteCodes,
+  ...siteAccess,
+  ownPage: 'customers',
+  logHiddenFields: ['codeHash'],
+  titleOf: (row) => `Code for ${text(row.email, 'someone')}`,
+  listColumns: [
+    { key: 'email', label: 'Email' },
+    { key: 'purpose', label: 'For' },
+    { key: 'createdAt', label: 'Sent', format: 'datetime' },
+  ],
+  searchColumns: ['email'],
+};
+
+export const siteSessionEntity: EntityDef<typeof brssSiteSessions> = {
+  key: 'brss.site_session',
+  label: 'website session',
+  labelPlural: 'Website sessions',
+  table: brssSiteSessions,
+  ...siteAccess,
+  ownPage: 'customers',
+  logHiddenFields: ['tokenHash'],
+  titleOf: () => 'Session',
+  listColumns: [{ key: 'lastSeenAt', label: 'Last seen', format: 'datetime' }],
+  searchColumns: [],
+};
+
+export const siteCheckoutEntity: EntityDef<typeof brssSiteCheckouts> = {
+  key: 'brss.site_checkout',
+  label: 'website checkout',
+  labelPlural: 'Website checkouts',
+  table: brssSiteCheckouts,
+  readPermission: P.ordersRead,
+  writePermission: P.ordersWrite,
+  titleOf: (row) => text(row.kind, 'Checkout'),
+  listColumns: [
+    { key: 'kind', label: 'What' },
+    { key: 'status', label: 'Status' },
+    { key: 'reason', label: 'Reason' },
+    { key: 'createdAt', label: 'Started', format: 'datetime' },
+  ],
+  searchColumns: ['kind', 'status'],
+  archiveGuard: async (_s, row) => (row.status === 'open' ? 'This checkout is still waiting for the card: it is finished or undone by itself.' : null),
+};
+
+export const messageEntity: EntityDef<typeof brssMessages> = {
+  key: 'brss.message',
+  label: 'message',
+  labelPlural: 'Website messages',
+  table: brssMessages,
+  readPermission: P.ordersRead,
+  writePermission: P.movesManage,
+  titleOf: (row) => text(row.messageNumber, 'Message'),
+  listColumns: [
+    { key: 'messageNumber', label: 'Message' },
+    { key: 'name', label: 'From' },
+    { key: 'subject', label: 'Subject' },
+    { key: 'status', label: 'Status' },
+    { key: 'createdAt', label: 'Sent', format: 'datetime' },
+  ],
+  searchColumns: ['messageNumber', 'name', 'email', 'subject'],
+  ownPage: 'messages',
+};
+
 /** Orders sent in by the website's order form, waiting for a manager (docs/brss/website-orders.md). */
 export const websiteOrderEntity: EntityDef<typeof brssWebsiteOrders> = {
   key: 'brss.website_order',
@@ -485,6 +576,11 @@ export const ENTITIES = [
   moveRequestEntity,
   issueEntity,
   outboxEntity,
+  siteAccountEntity,
+  siteCodeEntity,
+  siteSessionEntity,
+  siteCheckoutEntity,
+  messageEntity,
   websiteOrderEntity,
 ];
 

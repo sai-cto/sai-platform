@@ -122,6 +122,8 @@ export type AppointmentInput = {
   contactName?: string;
   contactEmail?: string;
   contactPhone?: string;
+  netId?: string;
+  classYear?: string;
   estimatedBoxes?: string;
   estimatedNonBoxed?: string;
   packingEstimateHours?: string;
@@ -143,7 +145,7 @@ function placeFields(raw: AppointmentInput) {
 }
 
 /** The date rules for a visit on this day. Managers can override the first two, never the third. */
-async function checkDateRules(s: Scope, input: { order: Order | null; id: string | null; type: AppointmentType; status: AppointmentStatus; day: string | null; timeWindow: string | null; building: string | null; override: boolean }): Promise<void> {
+export async function checkDateRules(s: Scope, input: { order: Order | null; id: string | null; type: AppointmentType; status: AppointmentStatus; day: string | null; timeWindow: string | null; building: string | null; override: boolean }): Promise<void> {
   if (!input.day) return;
   const settings = await loadSettings(s);
   const canOverride = input.override && isManager(s.ctx);
@@ -164,7 +166,8 @@ async function checkDateRules(s: Scope, input: { order: Order | null; id: string
   }
 }
 
-export async function createAppointmentInScope(s: Scope, order: Order, raw: AppointmentInput): Promise<Appointment> {
+/** `quiet`: no email yet (a website order still waiting for its card). */
+export async function createAppointmentInScope(s: Scope, order: Order, raw: AppointmentInput, options: { quiet?: boolean } = {}): Promise<Appointment> {
   if (order.status === 'cancelled' || order.status === 'closed') throw new ValidationError(`Order ${order.orderNumber} is ${order.status}: reopen it to book a visit.`);
   const type = oneOf(raw.type, APPOINTMENT_TYPES, 'the kind of visit');
   const day = optionalDay(raw.day, 'The date');
@@ -190,7 +193,8 @@ export async function createAppointmentInScope(s: Scope, order: Order, raw: Appo
     contactName: blankToNull(raw.contactName, 120) ?? (customer ? `${customer.firstName} ${customer.lastName}`.trim() : null),
     contactEmail: blankToNull(raw.contactEmail, 200) ?? customer?.email ?? null,
     contactPhone: blankToNull(raw.contactPhone, 40) ?? customer?.phone ?? null,
-    netId: order.netId,
+    netId: blankToNull(raw.netId, 40)?.toLowerCase() ?? order.netId,
+    classYear: blankToNull(raw.classYear, 10),
     estimatedBoxes: boxes,
     estimatedNonBoxed: nonBoxed,
     packingEstimateHours: optionalNumber(raw.packingEstimateHours, 'Packing estimate'),
@@ -202,8 +206,13 @@ export async function createAppointmentInScope(s: Scope, order: Order, raw: Appo
     const category = campusCategory(place.building, place.region);
     if (category) await updateRecord(s, orderEntity, order.id, { campusCategory: category });
   }
-  await deliver(s, { channel: 'email', to: appointment.contactEmail, orderId: order.id, appointmentId: appointment.id, ...templates.appointmentBooked(appointment, order.orderNumber) });
+  if (!options.quiet) await announceAppointment(s, appointment, order.orderNumber);
   return appointment;
+}
+
+/** "We received your request": sent when a visit is booked (or, on the website, once it is paid). */
+export async function announceAppointment(s: Scope, appointment: Appointment, orderNumber: string): Promise<void> {
+  await deliver(s, { channel: 'email', to: appointment.contactEmail, orderId: appointment.orderId, appointmentId: appointment.id, ...templates.appointmentBooked(appointment, orderNumber) });
 }
 
 export function createAppointment(ctx: BusinessContext, orderId: string, raw: AppointmentInput) {

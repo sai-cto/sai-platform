@@ -53,8 +53,24 @@ BRSS_MAIL_SECRET=$(secret_arn brss-mail-client-secret)
 SARE_MAIL_SECRET=$(secret_arn sare-mail-client-secret)
 # The Cornellian's read-only Shopify connection (docs/cornellian.md): on once its secrets exist.
 SHOPIFY_ID=$(secret_arn cornellian-shopify-client-id); SHOPIFY_SECRET=$(secret_arn cornellian-shopify-client-secret); SHOPIFY_TOKEN=$(secret_arn cornellian-shopify-admin-token)
+# Cornell Bigger Beds' and Big Red Mailroom's read-only Shopify connections (docs/shopify-stores.md), each on once its two secrets exist.
+CBB_SHOPIFY_ID=$(secret_arn cbb-shopify-client-id); CBB_SHOPIFY_SECRET=$(secret_arn cbb-shopify-client-secret)
+BRM_SHOPIFY_ID=$(secret_arn brm-shopify-client-id); BRM_SHOPIFY_SECRET=$(secret_arn brm-shopify-client-secret)
 # BRSS card payments (docs/brss/payments.md): Stripe TEST mode, on test data only, once the key exists.
 BRSS_STRIPE_KEY=$(secret_arn brss-stripe-test-secret-key); BRSS_STRIPE_WH=$(secret_arn brss-stripe-test-webhook-secret)
+# Real cards on live data: only with BRSS_PAYMENTS_LIVE=true in .env.aws AND both live secrets (CTO approval).
+BRSS_STRIPE_LV_KEY=$(secret_arn brss-stripe-live-secret-key); BRSS_STRIPE_LV_WH=$(secret_arn brss-stripe-live-webhook-secret)
+# The BRSS customer website (docs/brss/customer-site.md), once scripts/aws/brss-site.sh has made its
+# address; at its own domain once DNS points there. Its switches come from .env.aws.
+brss_site() { v=$(aws cloudformation describe-stacks --stack-name sai-brss-site --query "Stacks[0].$1[?$2Key=='$3'].$2Value | [0]" --output text 2>/dev/null || true); [ "$v" = None ] && v=; printf '%s' "$v"; }
+BRSS_SITE_HOST=$(brss_site Outputs Output CloudFrontHost); BRSS_SITE_DOMAIN=$(brss_site Parameters Parameter SiteDomain)
+CUSTOMER_SITE_URL=""; CUSTOMER_SITE_ALSO=""
+if [ -n "$BRSS_SITE_HOST" ]; then
+  CUSTOMER_SITE_URL="https://$BRSS_SITE_HOST"
+  if [ -n "$BRSS_SITE_DOMAIN" ] && [ "$(dig +short CNAME "$BRSS_SITE_DOMAIN" | sed 's/\.$//')" = "$BRSS_SITE_HOST" ]; then
+    CUSTOMER_SITE_URL="https://$BRSS_SITE_DOMAIN"; CUSTOMER_SITE_ALSO="$BRSS_SITE_HOST"
+  fi
+fi
 # Rent payments through Stripe (docs/real-estate/TENANT_PORTAL.md): test mode uses Stripe once its two
 # TEST secrets exist. Real money only with RENT_PAYMENTS_LIVE=true in .env.aws AND the two live
 # secrets (CTO approval), and only once the portal itself is live.
@@ -63,7 +79,7 @@ RENT_LV_SK=$(secret_arn rent-stripe-live-secret-key); RENT_LV_WH=$(secret_arn re
 ANET_SB_LOGIN=$(secret_arn authorizenet-sandbox-api-login-id); ANET_SB_KEY=$(secret_arn authorizenet-sandbox-transaction-key); ANET_SB_SIG=$(secret_arn authorizenet-sandbox-signature-key)
 ANET_LV_LOGIN=$(secret_arn authorizenet-live-api-login-id); ANET_LV_KEY=$(secret_arn authorizenet-live-transaction-key); ANET_LV_SIG=$(secret_arn authorizenet-live-signature-key)
 
-CONTAINER=$(BRSS_MAIL_SECRET="$BRSS_MAIL_SECRET" BRSS_STRIPE_KEY="$BRSS_STRIPE_KEY" BRSS_STRIPE_WH="$BRSS_STRIPE_WH" SARE_MAIL_SECRET="$SARE_MAIL_SECRET" RENT_SK="$RENT_SK" RENT_WH="$RENT_WH" RENT_LV_SK="$RENT_LV_SK" RENT_LV_WH="$RENT_LV_WH" RENT_PAYMENTS_LIVE="${RENT_PAYMENTS_LIVE:-}" RESIDENT_PORTAL_URL="$RESIDENT_PORTAL_URL" SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
+CONTAINER=$(CBB_SHOPIFY_ID="$CBB_SHOPIFY_ID" CBB_SHOPIFY_SECRET="$CBB_SHOPIFY_SECRET" BRM_SHOPIFY_ID="$BRM_SHOPIFY_ID" BRM_SHOPIFY_SECRET="$BRM_SHOPIFY_SECRET" CUSTOMER_SITE_URL="$CUSTOMER_SITE_URL" CUSTOMER_SITE_ALSO="$CUSTOMER_SITE_ALSO" BRSS_STRIPE_LV_KEY="$BRSS_STRIPE_LV_KEY" BRSS_STRIPE_LV_WH="$BRSS_STRIPE_LV_WH" BRSS_MAIL_SECRET="$BRSS_MAIL_SECRET" BRSS_STRIPE_KEY="$BRSS_STRIPE_KEY" BRSS_STRIPE_WH="$BRSS_STRIPE_WH" SARE_MAIL_SECRET="$SARE_MAIL_SECRET" RENT_SK="$RENT_SK" RENT_WH="$RENT_WH" RENT_LV_SK="$RENT_LV_SK" RENT_LV_WH="$RENT_LV_WH" RENT_PAYMENTS_LIVE="${RENT_PAYMENTS_LIVE:-}" RESIDENT_PORTAL_URL="$RESIDENT_PORTAL_URL" SHOPIFY_ID="$SHOPIFY_ID" SHOPIFY_SECRET="$SHOPIFY_SECRET" SHOPIFY_TOKEN="$SHOPIFY_TOKEN" HHMC_MAIL_SECRET="$HHMC_MAIL_SECRET" ANET_SB_LOGIN="$ANET_SB_LOGIN" ANET_SB_KEY="$ANET_SB_KEY" ANET_SB_SIG="$ANET_SB_SIG" ANET_LV_LOGIN="$ANET_LV_LOGIN" ANET_LV_KEY="$ANET_LV_KEY" ANET_LV_SIG="$ANET_LV_SIG" AUTHORIZENET_LIVE="${AUTHORIZENET_LIVE:-}" MAPS_SERVER="$MAPS_SERVER" MAPS_BROWSER="$MAPS_BROWSER" ORIGINS="$ORIGINS" IMAGE="$IMAGE" APP_URL="$APP_URL" REDIRECT_FROM="$REDIRECT_FROM" DB_HOST="$(out DatabaseHost)" BUCKET="$(out UploadsBucketName)" \
   DB_SECRET="$(out DatabaseOwnerSecretArn)" LINK_SECRET="$(out LinkSigningSecretArn)" CRON_SECRET_ARN="$(out CronSecretArn)" \
   MS_SECRET="$(out MicrosoftClientSecretArn)" LOG_GROUP="$(out LogGroupName)" node -e '
 const e = process.env;
@@ -73,6 +89,7 @@ const sareMail = Boolean(e.SARE_MAIL_SECRET && e.SARE_MAIL_CLIENT_ID && e.SARE_M
 const rent = Boolean(e.RENT_SK && e.RENT_WH);
 const rentLiveKeys = Boolean(e.RENT_LV_SK && e.RENT_LV_WH);
 const hhmcMail = Boolean(e.HHMC_MAIL_SECRET && e.HHMC_MAIL_CLIENT_ID);
+const brssLive = Boolean(e.BRSS_STRIPE_LV_KEY && e.BRSS_STRIPE_LV_WH);
 const brssMail = Boolean(e.BRSS_MAIL_SECRET && e.BRSS_MAIL_CLIENT_ID && e.BRSS_MAIL_FROM);
 const env = {
   NODE_ENV: "production", AWS_REGION: e.AWS_REGION,
@@ -101,7 +118,13 @@ const env = {
   ...(anet ? { PAYMENT_PROVIDER: "authorizenet" } : {}),
   ...(anetLive ? { AUTHORIZENET_LIVE_ENABLED: "true" } : {}),
   // BRSS cards: Stripe test mode once its key exists (the app refuses a live key and live data).
-  ...(e.BRSS_STRIPE_KEY ? { BRSS_CARD_PROCESSOR: "stripe" } : {}),
+  ...(e.BRSS_STRIPE_KEY ? { BRSS_CARD_PROCESSOR: "stripe" } : e.CUSTOMER_SITE_URL ? { BRSS_CARD_PROCESSOR: "simulator" } : {}),
+  ...(e.BRSS_STRIPE_PUBLISHABLE_KEY ? { BRSS_STRIPE_PUBLISHABLE_KEY: e.BRSS_STRIPE_PUBLISHABLE_KEY } : {}),
+  ...(e.BRSS_STRIPE_LIVE_PUBLISHABLE_KEY ? { BRSS_STRIPE_LIVE_PUBLISHABLE_KEY: e.BRSS_STRIPE_LIVE_PUBLISHABLE_KEY } : {}),
+  ...(brssLive && e.BRSS_PAYMENTS_LIVE === "true" ? { BRSS_PAYMENTS_LIVE: "true" } : {}),
+  // The BRSS customer website: Test mode data until BRSS_SITE_ENVIRONMENT=live (CTO approval).
+  ...(e.CUSTOMER_SITE_URL ? { CUSTOMER_SITE_URL: e.CUSTOMER_SITE_URL, CUSTOMER_SITE_ALSO: e.CUSTOMER_SITE_ALSO } : {}),
+  ...(e.CUSTOMER_SITE_URL && e.BRSS_SITE_ENVIRONMENT === "live" ? { BRSS_SITE_ENVIRONMENT: "live", BRSS_SITE_ANALYTICS: e.BRSS_SITE_ANALYTICS } : {}),
   ...(brssMail ? { BRSS_MAIL_PROVIDER: "graph", BRSS_MAIL_CLIENT_ID: e.BRSS_MAIL_CLIENT_ID, BRSS_MAIL_FROM: e.BRSS_MAIL_FROM, BRSS_MAIL_TEST_TO: e.BRSS_MAIL_TEST_TO } : {}),
   ...(brssMail && e.BRSS_MAIL_CUSTOMERS === "on" ? { BRSS_MAIL_CUSTOMERS: "on" } : {}),
   // The bigredboxes.com order form (docs/brss/website-orders.md): off unless .env.aws sets where its
@@ -118,6 +141,7 @@ const secrets = [
   ...(e.MAPS_BROWSER ? [["GOOGLE_MAPS_EMBED_KEY", e.MAPS_BROWSER]] : []),
   ...(hhmcMail ? [["HHMC_MAIL_CLIENT_SECRET", e.HHMC_MAIL_SECRET]] : []),
   ...(brssMail ? [["BRSS_MAIL_CLIENT_SECRET", e.BRSS_MAIL_SECRET]] : []),
+  ...["CBB", "BRM"].flatMap((m) => { const id = e[m + "_SHOPIFY_ID"], secret = e[m + "_SHOPIFY_SECRET"]; return id && secret ? [[m + "_SHOPIFY_CLIENT_ID", id], [m + "_SHOPIFY_CLIENT_SECRET", secret]] : []; }),
   ...(e.SHOPIFY_ID && e.SHOPIFY_SECRET ? [["CORNELLIAN_SHOPIFY_CLIENT_ID", e.SHOPIFY_ID], ["CORNELLIAN_SHOPIFY_CLIENT_SECRET", e.SHOPIFY_SECRET]] : []),
   ...(e.SHOPIFY_TOKEN ? [["CORNELLIAN_SHOPIFY_ADMIN_TOKEN", e.SHOPIFY_TOKEN]] : []),
   ...(sareMail ? [["SARE_MAIL_CLIENT_SECRET", e.SARE_MAIL_SECRET]] : []),
@@ -125,6 +149,7 @@ const secrets = [
   ...(rentLiveKeys ? [["STRIPE_RENT_LIVE_SECRET_KEY", e.RENT_LV_SK], ["STRIPE_RENT_LIVE_WEBHOOK_SECRET", e.RENT_LV_WH]] : []),
   ...(e.BRSS_STRIPE_KEY ? [["BRSS_STRIPE_SECRET_KEY", e.BRSS_STRIPE_KEY]] : []),
   ...(e.BRSS_STRIPE_WH ? [["BRSS_STRIPE_WEBHOOK_SECRET", e.BRSS_STRIPE_WH]] : []),
+  ...(brssLive ? [["BRSS_STRIPE_LIVE_SECRET_KEY", e.BRSS_STRIPE_LV_KEY], ["BRSS_STRIPE_LIVE_WEBHOOK_SECRET", e.BRSS_STRIPE_LV_WH]] : []),
   ...(anet ? [["AUTHORIZENET_SANDBOX_API_LOGIN_ID", e.ANET_SB_LOGIN], ["AUTHORIZENET_SANDBOX_TRANSACTION_KEY", e.ANET_SB_KEY], ["AUTHORIZENET_SANDBOX_SIGNATURE_KEY", e.ANET_SB_SIG]] : []),
   ...(anetLive ? [["AUTHORIZENET_LIVE_API_LOGIN_ID", e.ANET_LV_LOGIN], ["AUTHORIZENET_LIVE_TRANSACTION_KEY", e.ANET_LV_KEY], ["AUTHORIZENET_LIVE_SIGNATURE_KEY", e.ANET_LV_SIG]] : []),
 ];

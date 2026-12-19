@@ -6,7 +6,7 @@
  * server for every page and every change). The list holds console account ids, so a person is
  * the same whatever their name; someone who leaves the business drops off every list's names.
  */
-import { and, asc, gt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, lte, ne, sql } from 'drizzle-orm';
 import { withScope } from '@/core/db/scope';
 import { ValidationError } from '@/core/errors';
 import { activeMembers } from '@/core/people/member-names';
@@ -15,7 +15,7 @@ import { updateRecord } from '@/core/records/records';
 import type { BusinessContext } from '@/core/tenancy/context';
 import { appointmentEntity } from '../entities';
 import { P } from '../permissions';
-import { brssAppointments } from '../schema';
+import { brssAppointments, brssOrders } from '../schema';
 import { findAppointment, type Appointment } from './appointments';
 import { addDays } from '../rules';
 import { isUuid, today } from './common';
@@ -70,7 +70,9 @@ export function myComingVisits(ctx: BusinessContext) {
     return s.db
       .select({ id: brssAppointments.id, day: brssAppointments.day, timeWindow: brssAppointments.timeWindow, type: brssAppointments.type, building: brssAppointments.building, room: brssAppointments.room, address1: brssAppointments.address1 })
       .from(brssAppointments)
-      .where(and(s.where(brssAppointments), crewIncludes(ctx.actor.id), gt(brssAppointments.day, day), lte(brssAppointments.day, addDays(day, 14)), ne(brssAppointments.status, 'cancelled')))
+      .leftJoin(brssOrders, eq(brssOrders.id, brssAppointments.orderId))
+      // A website order is shown to nobody until its card has gone through (orders.ts › awaitingPayment).
+      .where(and(s.where(brssAppointments), crewIncludes(ctx.actor.id), gt(brssAppointments.day, day), lte(brssAppointments.day, addDays(day, 14)), ne(brssAppointments.status, 'cancelled'), sql`${brssOrders.awaitingPayment} is not true`))
       .orderBy(asc(brssAppointments.day), asc(brssAppointments.appointmentNumber));
   });
 }

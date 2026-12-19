@@ -5,6 +5,9 @@ in Salesforce. **Nothing about that changes.** This builds the other end: a way 
 form to send orders to the console, and a **Website orders** screen where managers review them.
 It stays off until the managers have tested it and approve it.
 
+The copy of the website that runs on the console itself (docs/brss/customer-site.md) does not use
+this: its customers log in and their orders are made, and paid, directly.
+
 ## What managers see
 
 **Website orders** (manager section) lists the orders sent in: Waiting, Made into orders, Turned

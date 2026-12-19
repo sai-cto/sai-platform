@@ -14,6 +14,8 @@ export const SEED = {
   sareStaff: 'sare.staff@sai.example',
   cornAdmin: 'corn.admin@sai.example',
   cornStaff: 'corn.staff@sai.example',
+  cbbAdmin: 'cbb.admin@sai.example',
+  brmAdmin: 'brm.admin@sai.example',
   multi: 'multi@sai.example',
 } as const;
 
@@ -28,6 +30,14 @@ export async function loginAs(page: Page, email: string): Promise<void> {
   // Generous: the very first page after the test server starts can take a while to build.
   // Crew whose app is a field portal (BRSS) land there instead of the console.
   await expect(page).toHaveURL(/\/(console|field)(\/|$)/, { timeout: 30_000 });
+}
+
+/** A one-pixel photo, for the places that ask for one. */
+export const TINY_PHOTO = { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') };
+
+/** Nothing on the page is wider than the screen (phones would scroll sideways). */
+export async function expectNoSidewaysScroll(page: Page): Promise<void> {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 }
 
 /** The tabs shown in a business's header, in order. */

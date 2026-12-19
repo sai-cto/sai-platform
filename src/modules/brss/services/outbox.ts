@@ -222,6 +222,49 @@ export async function sendDueEmails(ctx: BusinessContext, now: Date = new Date()
   return `due ${due.length}, sent ${sent}, failed ${failed}, not confirmed ${stuck.length}`;
 }
 
+/**
+ * An email somebody is waiting for at the screen (a code, a password link, "your password was
+ * changed"): sent at once, not after the managers' delay. What it says is a secret of the person it
+ * is for, so with real customers the Emails page keeps only `storedBody`; on test data the text is
+ * kept, because the people there are made up and testers without a mailbox read the code there.
+ */
+export async function sendPrivateEmail(ctx: BusinessContext, permission: string, email: { to: string; template: string; subject: string; body: string; storedBody: string }): Promise<OutboxStatus> {
+  const test = ctx.environment === 'sandbox';
+  const channel = mailChannel();
+  const body = `${email.body}${SIGN_OFF}`;
+  const row = await withScope(ctx, permission, async (s) => {
+    const route: Route = channel && mailFrom() ? recipientFor(ctx.environment, await loadSettings(s), email.to) : { ok: false, reason: 'Email is not set up on this server yet (BRSS_MAIL_PROVIDER, BRSS_MAIL_FROM).' };
+    const made = await createRecord(s, outboxEntity, {
+      channel: 'email',
+      template: email.template,
+      toAddress: email.to,
+      subject: email.subject,
+      body: test ? body : email.storedBody,
+      status: route.ok ? 'sending' : 'held',
+      note: route.ok ? null : route.reason,
+      sentTo: route.ok ? route.to : null,
+      testCopy: route.ok && route.testCopy,
+      provider: channel?.name ?? null,
+    });
+    return { made, route };
+  });
+  if (!row.route.ok || !channel) return 'held';
+  const trackingId = `brss-${row.made.id}`;
+  const content = row.route.testCopy ? testCopyOf({ ...row.made, body }, ctx.environment) : { subject: email.subject, text: body };
+  const result = await channel.send({ from: mailFrom(), to: row.route.to, subject: content.subject, text: content.text, trackingId }).catch((error: Error) => ({ ok: false as const, error: `Could not send: ${error.message}` }));
+  return withScope(ctx, permission, async (s) => {
+    await updateRecord(s, outboxEntity, row.made.id, result.ok ? { status: 'sent', sentAt: new Date(), messageId: result.messageId, trackingId } : { status: 'failed', note: result.error, trackingId });
+    return result.ok ? 'sent' : 'failed';
+  });
+}
+
+/** Tells the managers something that cannot wait (a late change, a new request). Address: Settings › Emails. */
+export async function alertManagers(s: Scope, subject: string, body: string, links: { orderId?: string | null; appointmentId?: string | null } = {}): Promise<void> {
+  const { managerAlertEmail } = await loadSettings(s);
+  if (!EMAIL_SHAPE.test(managerAlertEmail.trim())) return;
+  await deliver(s, { channel: 'email', template: 'Manager alert', to: managerAlertEmail, subject, body, sendAt: new Date(), ...links });
+}
+
 // ---- what managers do -------------------------------------------------------------------------
 
 async function findEmail(s: Scope, id: string): Promise<OutboxRow> {
@@ -320,17 +363,18 @@ export const templates = {
     subject: `We received your BRSS ${typeOf(v)} request: ${when(v)}`,
     body: `${hello(v.contactName)}\n\nWe have your ${typeOf(v)} request for order ${orderNumber}: ${when(v)}${v.building ? ` at ${v.building}` : ''}. We will confirm it shortly.${SIGN_OFF}`,
   }),
-  appointmentMoved: (v: VisitInfo, orderNumber: string, feeCents: number) => ({
+  /** `charged`: the fee is already paid (changed by the customer on the website). */
+  appointmentMoved: (v: VisitInfo, orderNumber: string, feeCents: number, charged = false) => ({
     group: 'appointment' as EmailGroup,
     template: 'Appointment rescheduled',
     subject: `Your BRSS ${typeOf(v)} moved to ${when(v)}`,
-    body: `${hello(v.contactName)}\n\nYour ${typeOf(v)} for order ${orderNumber} is now ${when(v)}.${feeCents > 0 ? ` Because the change was made inside 48 hours, a late reschedule fee of ${money(feeCents)} plus tax was added to your order.` : ''}${SIGN_OFF}`,
+    body: `${hello(v.contactName)}\n\nYour ${typeOf(v)} for order ${orderNumber} is now ${when(v)}.${feeCents > 0 ? ` Because the change was made inside 48 hours, a late reschedule fee of ${money(feeCents)} plus tax was ${charged ? 'charged to your card' : 'added to your order'}.` : ''}${SIGN_OFF}`,
   }),
-  appointmentCancelled: (v: VisitInfo, orderNumber: string, feeCents: number) => ({
+  appointmentCancelled: (v: VisitInfo, orderNumber: string, feeCents: number, charged = false) => ({
     group: 'appointment' as EmailGroup,
     template: 'Appointment cancelled',
     subject: `Your BRSS ${typeOf(v)} on ${when(v)} was cancelled`,
-    body: `${hello(v.contactName)}\n\nYour ${typeOf(v)} for order ${orderNumber} on ${when(v)} was cancelled.${feeCents > 0 ? ` Because it was cancelled inside 48 hours, a late cancellation fee of ${money(feeCents)} plus tax was added to your order.` : ''}${SIGN_OFF}`,
+    body: `${hello(v.contactName)}\n\nYour ${typeOf(v)} for order ${orderNumber} on ${when(v)} was cancelled.${feeCents > 0 ? ` Because it was cancelled inside 48 hours, a late cancellation fee of ${money(feeCents)} plus tax was ${charged ? 'charged to your card' : 'added to your order'}.` : ''}${SIGN_OFF}`,
   }),
   noShow: (v: VisitInfo, orderNumber: string, feeCents: number) => ({
     group: 'appointment' as EmailGroup,

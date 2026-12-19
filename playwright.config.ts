@@ -54,6 +54,9 @@ export default defineConfig({
       BRSS_MAIL_TEST_TO: 'brss.test.inbox@example.com',
       BRSS_MAIL_FROM: 'brss@example.com',
       BRSS_MAIL_CUSTOMERS: '',
+      // The BRSS customer website, on test data, at its own address (brss-site.spec.ts).
+      CUSTOMER_SITE_URL: `http://brss.localhost:${PORT}`,
+      BRSS_SITE_ENVIRONMENT: 'sandbox',
       NEXT_TELEMETRY_DISABLED: '1',
       // The dev server compiles every page the tests open; with HHMC's pages it reached Next's
       // default memory threshold and restarted mid-run (logins then failed). More heap, no restart.

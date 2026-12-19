@@ -2,7 +2,7 @@
 
 The crew's own app, on their phones. It is separate from the console: crew sign in at the crew
 app's own page, see only the visits a manager put them on, and cannot open the console's pages.
-Decisions: BRSS 71–76 (`docs/brss/decision-log.md`) and FIELD-1 to FIELD-5 (`docs/DECISIONS.md`).
+Decisions: BRSS 79–84 (`docs/brss/decision-log.md`) and FIELD-1 to FIELD-5 (`docs/DECISIONS.md`).
 
 ## Addresses
 

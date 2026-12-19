@@ -1,5 +1,5 @@
 /**
- * Runs before every request. Three jobs:
+ * Runs before every request. Its jobs:
  *   0. On an old console address (CONSOLE_REDIRECT_FROM, src/core/console-address.ts): people
  *      are sent to the same page on the console's address (APP_URL).
  *   1. On the customer link address (CUSTOMER_LINK_URL, src/core/links/customer-host.ts): only
@@ -15,11 +15,18 @@ import { portalHostDecision } from '@/core/accounts/portal-host';
 import { consoleAddressDecision } from '@/core/console-address';
 import { requestHost } from '@/core/demo/pilot';
 import { ACCESS_COOKIE, accessCookieValid, accessGateEnabled, bypassesAccessGate } from '@/core/demo/demo';
+import { siteHostDecision } from '@/core/sites/site-host';
 import { CUSTOMER_HOST_ROBOTS, customerHostDecision, customerLinkHost } from '@/core/links/customer-host';
 
 export function proxy(request: NextRequest) {
   const host = requestHost(request);
   const pathname = request.nextUrl.pathname;
+  // The customer site's address (CUSTOMER_SITE_URL, src/core/sites/site-host.ts): the site and
+  // nothing else, and the site nowhere else.
+  const site = siteHostDecision(host, pathname, request.nextUrl.search);
+  if (site.action === 'redirect') return NextResponse.redirect(site.location, 308);
+  if (site.action === 'rewrite') return NextResponse.rewrite(new URL(`${site.pathname}${request.nextUrl.search}`, request.url));
+  if (site.action === 'not-found') return new NextResponse('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
   const moved = consoleAddressDecision({ host, method: request.method, pathname, search: request.nextUrl.search });
   if (moved.action === 'redirect') return NextResponse.redirect(moved.location, 307);
   if (pathname === '/robots.txt' && host.toLowerCase() === customerLinkHost()) {
