@@ -8,8 +8,10 @@ import { buttonClass } from '@/ui/button';
 import { cn } from '@/ui/cn';
 import { formatRelative } from '@/ui/format';
 import { Card, Field, PageHeader, Table, Td, Th, inputClass } from '@/ui/layout';
+import { SectionAreasNav } from '@/ui/section-nav';
 import { guarded, one, requirePlatformContext } from '@/server/session';
 import { createUserAction } from './actions';
+import { usersAreas } from './areas';
 
 export const metadata: Metadata = { title: 'Users and roles' };
 
@@ -31,6 +33,7 @@ export default async function UsersPage({
         title="Users and roles"
         description="Everyone with an account, their platform role and the businesses they are assigned to."
       />
+      <SectionAreasNav label="People lists" links={usersAreas('everyone')} />
       <Card flush>
         <form method="get" className="flex flex-wrap gap-2 border-b border-zinc-200 p-3">
           <label htmlFor="q" className="sr-only">
@@ -88,9 +91,15 @@ export default async function UsersPage({
                     {u.memberships
                       .filter((m) => m.isActive)
                       .map((m) => (
-                        <Badge key={m.id}>
-                          {m.businessCode} · {m.role === 'business_admin' ? 'admin' : 'staff'}
-                        </Badge>
+                        <Link
+                          key={m.id}
+                          href={`/console/platform/users/by-business/${m.businessSlug}`}
+                          title={`${m.businessName}: its people`}
+                        >
+                          <Badge>
+                            {m.businessCode} · {m.role === 'business_admin' ? 'admin' : 'staff'}
+                          </Badge>
+                        </Link>
                       ))}
                     {!u.platformRole && u.memberships.every((m) => !m.isActive) ? (
                       <span className="text-xs text-zinc-500">No access</span>

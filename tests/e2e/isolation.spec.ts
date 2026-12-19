@@ -32,6 +32,9 @@ const BUSINESS_PATHS = [
 const PLATFORM_PATHS = [
   '/console/executive',
   '/console/platform/users',
+  '/console/platform/users/by-business',
+  '/console/platform/users/by-business/brss',
+  '/console/platform/users/by-business/hhmc',
   '/console/platform/feedback',
   '/console/platform/modules',
   '/console/platform/flags',

@@ -5,7 +5,7 @@ import { THEME_COOKIE, parseThemePreference, themeColorFor } from '@/core/theme'
 import { ROLE_LABELS } from '@/core/rbac/roles';
 import { listAccessibleBusinesses } from '@/core/tenancy/context';
 import { logoutAction } from '@/server/auth-actions';
-import { stopActingAsAction } from '@/server/acting-as-actions';
+import { ActingAsBar } from '../_components/acting-as-bar';
 import { requirePlatformContext } from '@/server/session';
 import { APPLE_TOUCH_ICON, APP_MANIFEST_PATH, buildVersion } from '@/server/pwa';
 import { AppRuntime } from '../_components/pwa';
@@ -63,20 +63,7 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
   if (!acting) return shell;
   return (
     <>
-      <form
-        action={stopActingAsAction}
-        role="note"
-        data-testid="acting-as-banner"
-        className="relative flex flex-wrap items-center justify-center gap-3 bg-amber-500 px-3 py-1.5 text-center text-sm font-semibold text-zinc-950 print:hidden"
-      >
-        <span>
-          {acting.name}, you are acting as {ctx.actor.name} ({roleLabel}). What you
-          change is real and logged as you.
-        </span>
-        <button type="submit" className="rounded bg-zinc-950 px-2.5 py-0.5 text-xs font-semibold text-white hover:bg-zinc-800">
-          Stop acting
-        </button>
-      </form>
+      <ActingAsBar by={acting.name} as={ctx.actor.name} role={roleLabel} />
       {shell}
     </>
   );

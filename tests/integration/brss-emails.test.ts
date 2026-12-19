@@ -62,6 +62,20 @@ let counter = 0;
 const tag = () => `${Date.now().toString(36)}e${(counter += 1)}`;
 const later = (minutes: number) => new Date(Date.now() + minutes * 60_000);
 
+/**
+ * Sends every email due by `at`. One run sends at most 100, oldest first (outbox.ts), and other test
+ * files queue emails in the same Test mode data meanwhile, so this runs again while a run was full,
+ * as the scheduled task would over its next runs.
+ */
+async function sendAllDue(ctx: BusinessContext, at: Date): Promise<string> {
+  let result = '';
+  for (let run = 0; run < 50; run += 1) {
+    result = await sendDueEmails(ctx, at);
+    if (!result.startsWith('due 100,')) break;
+  }
+  return result;
+}
+
 async function newOrder(ctx: BusinessContext) {
   const t = tag();
   const email = `brss.mail.${t}@example.com`;
@@ -112,6 +126,7 @@ describe('BRSS emails: automatic emails wait, then go to the test inbox', () => 
     expect(mail.sent.filter((m) => m.subject.includes(order.orderNumber))).toEqual([]);
 
     expect(await sendDueEmails(ctx, later(11))).toMatch(/sent [1-9]/);
+    await sendAllDue(ctx, later(11));
     const went = await emailsOf(ctx, order.id);
     expect(went.every((m) => m.status === 'sent' && m.testCopy && m.sentTo === INBOX && m.sentAt && m.messageId)).toBe(true);
     const mine = mail.sent.filter((m) => m.text.includes(order.orderNumber));
@@ -123,14 +138,14 @@ describe('BRSS emails: automatic emails wait, then go to the test inbox', () => 
   it('Live emails the customer only once both switches are on', async () => {
     const live = await liveAdmin();
     const { order, email } = await newOrder(live);
-    await sendDueEmails(live, later(11));
+    await sendAllDue(live, later(11));
     expect(mail.sent.find((m) => m.text.includes(order.orderNumber))?.to).toBe(INBOX);
 
     process.env.BRSS_MAIL_CUSTOMERS = 'on';
     await saveSettings(live, { emailCustomers: true });
     try {
       const second = await newOrder(live);
-      await sendDueEmails(live, later(11));
+      await sendAllDue(live, later(11));
       const sent = mail.sent.find((m) => m.text.includes(second.order.orderNumber));
       expect(sent).toMatchObject({ to: second.email, subject: `We received your BRSS order ${second.order.orderNumber}` });
       expect((await emailsOf(live, second.order.id))[0]).toMatchObject({ status: 'sent', testCopy: false, sentTo: second.email });
@@ -144,7 +159,7 @@ describe('BRSS emails: automatic emails wait, then go to the test inbox', () => 
     const ctx = await admin();
     const { order } = await newOrder(ctx);
     setMailChannelForTests(null);
-    await sendDueEmails(ctx, later(11));
+    await sendAllDue(ctx, later(11));
     const [held] = await emailsOf(ctx, order.id);
     expect(held).toMatchObject({ status: 'held', note: expect.stringMatching(/not set up/) });
 
@@ -164,7 +179,7 @@ describe('BRSS emails: automatic emails wait, then go to the test inbox', () => 
     const ctx = await admin();
     const { order } = await newOrder(ctx);
     mail.failWith = 'Microsoft 365 answered 403. Nothing was sent.';
-    await sendDueEmails(ctx, later(11));
+    await sendAllDue(ctx, later(11));
     const [failed] = await emailsOf(ctx, order.id);
     expect(failed).toMatchObject({ status: 'failed', note: 'Microsoft 365 answered 403. Nothing was sent.' });
     mail.failWith = null;
@@ -210,7 +225,7 @@ describe('BRSS emails: managers', () => {
     expect(await getOutboxMessage(ctx, m.id)).toMatchObject({ toAddress: 'brss.other@example.com', subject: 'Changed subject', body: 'Changed text', status: 'scheduled' });
     await expect(editEmail(ctx, m.id, { to: 'nope', subject: 'x', body: 'y' })).rejects.toBeInstanceOf(ValidationError);
 
-    await sendDueEmails(ctx, later(30));
+    await sendAllDue(ctx, later(30));
     expect((await getOutboxMessage(ctx, m.id))?.status).toBe('scheduled');
     expect(await sendEmailNow(ctx, m.id)).toBe('sent');
     expect(mail.sent.at(-1)).toMatchObject({ to: INBOX, subject: '[TEST] Changed subject' });
@@ -220,7 +235,7 @@ describe('BRSS emails: managers', () => {
     const second = await newOrder(ctx);
     const [n] = await emailsOf(ctx, second.order.id);
     await skipEmail(ctx, n.id);
-    await sendDueEmails(ctx, later(11));
+    await sendAllDue(ctx, later(11));
     expect(await getOutboxMessage(ctx, n.id)).toMatchObject({ status: 'skipped', sentAt: null });
     expect(mail.sent.some((x) => x.text.includes(second.order.orderNumber))).toBe(false);
   });
@@ -273,7 +288,7 @@ describe('BRSS emails: reminders', () => {
     expect(reminders.some((m) => m.appointmentId === unconfirmed.id)).toBe(false);
 
     await rescheduleAppointment(ctx, week.id, { day: addDays(today(), 9), timeWindow: place.timeWindow, override: true, waiveFee: true });
-    await sendDueEmails(ctx, later(24 * 60));
+    await sendAllDue(ctx, later(24 * 60));
     const after = (await emailsOf(ctx, order.id)).filter((m) => m.dedupeKey?.startsWith('reminder-'));
     expect(after.find((m) => m.appointmentId === week.id)).toMatchObject({ status: 'skipped', note: expect.stringMatching(/visit changed/) });
     expect(after.find((m) => m.appointmentId === tomorrow.id)).toMatchObject({ status: 'sent' });

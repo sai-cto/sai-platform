@@ -27,5 +27,6 @@ export async function stopActingAsAction(): Promise<void> {
   if (token) await stopActingAs(token);
   // The console frame (menus, banner) belongs to the person being acted as: render it again.
   revalidatePath('/console', 'layout');
+  revalidatePath('/field', 'layout');
   redirect('/console/platform/users');
 }

@@ -51,6 +51,17 @@ Salesforce start with nobody on them.
 Managers can open any visit, in the console (Crew view) or in the crew app, where they see every
 visit of the day.
 
+## Seeing what one crew member sees (managers)
+
+In the crew app (`/field/brss`), **See the crew app as…** lists the crew; pick a person. The
+appointment page also links to each person on that visit ("See … ’s crew app"). The page,
+`/field/brss/as/<person>`, shows that person's visits today and the next two weeks: exactly
+their lists. It is only a look. A visit opened from there opens as the manager, and nothing is
+done or logged as the crew member. Only managers can open it; for anyone else it is "not found".
+
+A super admin can also act as the person (Platform › Users and roles › the person › Act as this
+person). The crew app then shows the same "acting as" bar as the console, with **Stop acting**.
+
 ## Test mode
 
 `/field/brss/test` is the same app on test-mode data. Only people allowed to use test mode can
