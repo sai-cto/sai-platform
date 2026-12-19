@@ -71,7 +71,8 @@ export async function seedAll(options: {
         staffPortalEnabled: true,
         // A module that has customer pages (e.g. links emailed to customers) starts with them on.
         customerPortalEnabled: Boolean(mod?.portals.customer),
-        fieldPortalEnabled: false,
+        // A module with a crew app starts with it on: its crew pages live only there.
+        fieldPortalEnabled: Boolean(mod?.portals.field),
         settings: mod?.settings?.defaults ?? {},
       })
       .onConflictDoNothing();
@@ -155,7 +156,8 @@ export async function seedNewBusinesses(options: { demoEnvironments: ('live' | '
         moduleKey: b.slug,
         staffPortalEnabled: true,
         customerPortalEnabled: Boolean(mod?.portals.customer),
-        fieldPortalEnabled: false,
+        // A module with a crew app starts with it on: its crew pages live only there.
+        fieldPortalEnabled: Boolean(mod?.portals.field),
         settings: mod?.settings?.defaults ?? {},
       })
       .onConflictDoNothing();

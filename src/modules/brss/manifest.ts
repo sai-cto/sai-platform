@@ -11,11 +11,12 @@ import { ENTITIES, orderEntity } from './entities';
 import { CardReturnPage } from './pages/card-return';
 import { AppointmentPage, AppointmentsPage, CalendarPage } from './pages/appointments';
 import { CustomerPage, CustomersPage } from './pages/customers';
-import { HomePage, TodayVisits } from './pages/home';
+import { HomePage, TodayVisits, CrewHome } from './pages/home';
 import { PerformancePage } from './pages/performance';
 import { FindItemPage, ItemPage, ItemsPage } from './pages/items';
 import { OutboxComposePage, OutboxMessagePage, OutboxPage } from './pages/emails';
 import { HousingPage, IssuesPage, MovePage, MovesPage, ReportsPage } from './pages/manager';
+import { MessagePage, MessagesPage } from './pages/messages';
 import { NewOrderPage, OrderPage, OrdersPage } from './pages/orders';
 import { PricesPage, SETTINGS_AREAS, SettingsPage } from './pages/settings';
 import { VisitPage } from './pages/visit';
@@ -33,6 +34,7 @@ import { queueReminderEmails } from './services/reminders';
 import { submitWebsiteOrder, websiteOrderOrigins, websiteOrdersEnvironment } from './services/website-orders';
 import { readCardEvent } from './payments/stripe';
 import type { CardEvent } from './payments/types';
+import { settleOpenCheckouts } from './site/checkout';
 
 export const brssModule = defineModule({
   key: 'brss',
@@ -41,8 +43,9 @@ export const brssModule = defineModule({
   status: 'in_development',
   description: 'Storage and shipping for Cornell students: orders, appointments, items in the warehouse, and the crew app.',
   plannedScope: [
-    'Card payments with live money (now: Stripe test mode, in Test mode only; live mode records what was paid and how)',
+    'Card payments with live money: built, off until the CTO switches them on (docs/brss/payments.md)',
     'Customer emails to customers themselves (now: sent to the test inbox until the CTO switches customers on), and texts (saved, not sent)',
+    'The customer website on its own domain (now: a test address, on test data: docs/brss/customer-site.md)',
     'The customer booking website sending orders here (built and switched off: Website orders, until managers approve it)',
     'Google Maps and route planning',
   ],
@@ -51,8 +54,9 @@ export const brssModule = defineModule({
 
   portals: {
     staff: {
-      // Crew see Home (today's visits) and Find item; managers see everything. Ordered by how
-      // often a manager opens them: the day's work first, then lists, then the office pages.
+      // The managers' app: every page needs a manager permission. Crew have their own app, the
+      // field portal below (docs/brss/field-crew.md). Ordered by how often a manager opens them:
+      // the day's work first, then lists, then the office pages.
       nav: [
         { label: 'Home', path: '' },
         { label: 'Calendar', path: 'calendar' },
@@ -63,6 +67,7 @@ export const brssModule = defineModule({
         { label: 'Items', path: 'items' },
         { label: 'Find item', path: 'find-item' },
         { label: 'Campus moves', path: 'moves' },
+        { label: 'Messages', path: 'messages' },
         { label: 'Emails', path: 'outbox' },
         { label: 'Issues', path: 'issues' },
         { label: 'Reports', path: 'reports' },
@@ -73,13 +78,13 @@ export const brssModule = defineModule({
       ],
       // prettier-ignore
       routes: [
-        { path: '', title: 'Home', permission: P.crewUse, component: HomePage },
+        { path: '', title: 'Home', permission: P.ordersRead, component: HomePage },
         { path: 'performance', title: 'Performance', permission: P.reportsRead, component: PerformancePage },
-        { path: 'today', title: 'Today', permission: P.crewUse, component: TodayVisits },
-        { path: 'visits/:id', title: 'Visit', permission: P.crewUse, component: VisitPage },
-        // Back from Stripe's card page (crew for their visit, managers for any order).
-        { path: 'card-return/:id', title: 'Card payment', permission: P.crewUse, component: CardReturnPage },
-        { path: 'find-item', title: 'Find item', permission: P.itemsWrite, component: FindItemPage },
+        { path: 'today', title: 'Today', permission: P.ordersRead, component: TodayVisits },
+        { path: 'visits/:id', title: 'Visit', permission: P.ordersRead, component: VisitPage },
+        // Back from Stripe's card page (managers; crew come back to their own app).
+        { path: 'card-return/:id', title: 'Card payment', permission: P.ordersRead, component: CardReturnPage },
+        { path: 'find-item', title: 'Find item', permission: P.ordersRead, component: FindItemPage },
         { path: 'calendar', title: 'Calendar', permission: P.ordersRead, component: CalendarPage },
         { path: 'orders', title: 'Orders', permission: P.ordersRead, component: OrdersPage },
         { path: 'orders/new', title: 'New order', permission: P.ordersWrite, component: NewOrderPage },
@@ -92,6 +97,8 @@ export const brssModule = defineModule({
         { path: 'items/:id', title: 'Item', permission: P.ordersRead, component: ItemPage },
         { path: 'moves', title: 'Campus moves', permission: P.ordersRead, component: MovesPage },
         { path: 'moves/:id', title: 'Move request', permission: P.ordersRead, component: MovePage },
+        { path: 'messages', title: 'Messages', permission: P.ordersRead, component: MessagesPage },
+        { path: 'messages/:id', title: 'Message', permission: P.ordersRead, component: MessagePage },
         { path: 'reports', title: 'Reports', permission: P.reportsRead, component: ReportsPage },
         { path: 'website-orders', title: 'Website orders', permission: P.ordersRead, component: WebsiteOrdersPage },
         { path: 'website-orders/:id', title: 'Website order', permission: P.ordersRead, component: WebsiteOrderPage },
@@ -102,6 +109,21 @@ export const brssModule = defineModule({
         { path: 'housing', title: 'Housing import', permission: P.ordersWrite, component: HousingPage },
         { path: 'prices', title: 'Price list', permission: P.catalogManage, component: PricesPage },
         { path: 'settings', title: 'Settings', permission: P.settingsManage, component: SettingsPage },
+      ],
+    },
+    // The crew app: /field/brss (test mode: /field/brss/test), its own sign-in, phone first.
+    // Crew see only the visits a manager put them on, on the day (services/crew.ts).
+    field: {
+      nav: [
+        { label: 'My visits', path: '' },
+        { label: 'Find item', path: 'find-item' },
+      ],
+      // prettier-ignore
+      routes: [
+        { path: '', title: 'My visits', permission: P.crewUse, component: CrewHome },
+        { path: 'visits/:id', title: 'Visit', permission: P.crewUse, component: VisitPage },
+        { path: 'card-return/:id', title: 'Card payment', permission: P.crewUse, component: CardReturnPage },
+        { path: 'find-item', title: 'Find item', permission: P.itemsWrite, component: FindItemPage },
       ],
     },
   },
@@ -166,6 +188,8 @@ export const brssModule = defineModule({
   // Stripe; the monthly overdue storage charge runs only where its switch is on.
   scheduledTasks: [
     { key: 'brss.card-catch-up', run: (s, now) => catchUpCardAttempts(s.ctx, now) },
+    // Website checkouts whose customer left before the card answered: finished or undone.
+    { key: 'brss.site-checkouts', run: (s, now) => settleOpenCheckouts(s.ctx, now) },
     // Runs only where Settings → "Charge for overdue storage" is on (checked by the service).
     { key: 'brss.overdue-storage', run: (s, now) => chargeOverdueStorage(s.ctx, now) },
     // Emails (docs/brss/emails.md): reminders are queued, then what is due is sent. Where each
@@ -192,7 +216,19 @@ export const brssModule = defineModule({
       webhook: { environment: 'sandbox', read: (payload, headers) => readCardEvent(payload, headers.get('stripe-signature')) },
       run: (ctx, body) => handleCardEvent(ctx, body as CardEvent).then(() => undefined),
     },
+    {
+      // The live Stripe account's webhook: refused until its own secret is set on the server.
+      key: 'brss.card-events-live',
+      permissions: [P.paymentsRead, P.paymentsWrite, P.crewUse, P.ordersRead, P.ordersWrite, P.appointmentsManage],
+      webhook: { environment: 'live', read: (payload, headers) => readCardEvent(payload, headers.get('stripe-signature'), 'live') },
+      run: (ctx, body) => handleCardEvent(ctx, body as CardEvent).then(() => undefined),
+    },
   ],
+  // bigredboxes.com, for customers (docs/brss/customer-site.md). At CUSTOMER_SITE_URL only.
+  customerSite: {
+    permissions: [P.ordersRead, P.ordersWrite, P.appointmentsManage, P.customersManage, P.paymentsRead, P.paymentsWrite, P.movesManage, P.crewUse, 'customers.read', 'customers.write'],
+    load: async () => (await import('./site/handle')).brssSite,
+  },
   seedDemoData,
   // Run from inside the app, as HHMC is: one row of sections for everyone (the CTO included),
   // with Data and Activity log next to Settings, and Business settings and People and access

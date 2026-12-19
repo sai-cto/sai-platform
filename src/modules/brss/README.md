@@ -8,8 +8,8 @@ screenshots).
 
 | Role | Console role | Sees |
 |---|---|---|
-| BRSS Admin | `business_admin` | Everything: dashboard, calendar, orders, appointments, customers, items, campus moves, reports and CSV, outbox, issues, housing import, price list, settings. |
-| BRSS Staff | `business_staff` (default grants) | Home = today's visits, the visit flow, "Find item". Only what is due on the visit; no settings, exports, reports or other days. |
+| BRSS Admin | `business_admin` | Everything, in the console's staff app: dashboard, calendar, orders, appointments (and who is on each), customers, items, campus moves, reports and CSV, emails, issues, housing import, price list, settings. |
+| BRSS Staff | `business_staff` (default grants) | The crew app only, `/field/brss` (its own sign-in): today's visits they are on, the visit flow, "Find item", and their visits coming up. Only what is due on the visit; no settings, exports, reports, or other people's visits. docs/brss/field-crew.md. |
 
 Every page and every service checks the permission on the server (`permissions.ts`); the crew
 permissions (`brss.crew.use`, `brss.items.read`, `brss.items.write`) are switched on for new staff.
@@ -18,7 +18,7 @@ permissions (`brss.crew.use`, `brss.items.read`, `brss.items.write`) are switche
 
 - `schema.ts`: the `brss_*` tables (BRSS-only; customers use the shared `customers` table plus `brss_customer_profiles`).
 - `rules.ts`: every pricing and business rule as pure functions (tested in `tests/integration/brss-rules.test.ts`).
-- `services/`: the only code that reads or writes data. `pricing.ts` adds automatic lines (storage × term, shipping, peak fee, packing); `orders.ts` records payments taken another way; `payments.ts` takes card payments through Stripe (test mode, docs/brss/payments.md); `crew.ts` is the visit flow; `outbox.ts` is the one place messages go (saved, never sent).
+- `services/`: the only code that reads or writes data. `pricing.ts` adds automatic lines (storage × term, shipping, peak fee, packing); `orders.ts` records payments taken another way; `payments.ts` takes card payments through Stripe (test mode, docs/brss/payments.md); `crew.ts` is the visit flow (crew: only visits they are on, on the day); `crew-assignments.ts` is who is on each visit; `outbox.ts` is the one place messages go (saved, never sent).
 - `actions.ts`: server actions for the forms. `pages/`: the screens. `manifest.ts`: routes, nav, search, CSV exports, widgets.
 - `scripts/brss-import/` (repo root): the Salesforce importer and the migration report generator.
 

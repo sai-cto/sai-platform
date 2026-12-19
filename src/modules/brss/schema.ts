@@ -167,6 +167,8 @@ export const brssCustomerProfiles = tenantTable(
     major: text('major'),
     college: text('college'),
     affiliation: text('affiliation'),
+    /** Asked on the website's sign-up page, as in Salesforce. */
+    gender: text('gender'),
     /** "How did you hear about us?" */
     referrer: text('referrer'),
     /** Opt-in only: false unless the customer ticked the box. */
@@ -247,6 +249,15 @@ export const brssOrders = tenantTable(
     unpaidItems: integer('unpaid_items').notNull().default(0),
     /** A manager removed the peak fee: it does not come back. */
     peakFeeWaived: boolean('peak_fee_waived').notNull().default(false),
+    /** Placed by the customer on the website, not typed in by the office. */
+    placedOnline: boolean('placed_online').notNull().default(false),
+    /**
+     * Saved by the website, waiting for the card to go through (seconds, normally). Until then it is
+     * also marked as a test order, so no list, calendar or report shows an order nobody has paid
+     * for; site/checkout.ts clears both, or takes the order away when the card is refused (one that was
+     * paid and refunded is kept for the books, cancelled, and stays hidden).
+     */
+    awaitingPayment: boolean('awaiting_payment').notNull().default(false),
     overdueMonthlyFeeCents: integer('overdue_monthly_fee_cents'),
     overdueMonthsCharged: integer('overdue_months_charged').notNull().default(0),
     notes: text('notes'),
@@ -413,6 +424,11 @@ export const brssAppointments = tenantTable(
     packingEstimateHours: doublePrecision('packing_estimate_hours'),
     notes: text('notes'),
     truckId: uuid('truck_id'),
+    /**
+     * The people (console accounts, members of this business) sent on this visit. A crew member
+     * sees and works on a visit only when they are on this list (docs/brss/field-crew.md).
+     */
+    crewUserIds: uuid('crew_user_ids').array().notNull().default(sql`'{}'::uuid[]`),
     /** Did the crew pack for the customer? Answered on the visit: 'yes' | 'no'. */
     packingAnswer: text('packing_answer').$type<'yes' | 'no'>(),
     packingHours: doublePrecision('packing_hours'),
@@ -430,6 +446,7 @@ export const brssAppointments = tenantTable(
     sameTenant('brss_appointments_truck_fk', t, t.truckId, brssTrucks),
     index('brss_appointments_day_idx').on(t.businessId, t.environment, t.day),
     index('brss_appointments_order_idx').on(t.businessId, t.environment, t.orderId),
+    index('brss_appointments_crew_idx').using('gin', t.crewUserIds),
   ],
 );
 
@@ -468,6 +485,8 @@ export const brssPayments = tenantTable(
      * processor can be refunded from here.
      */
     provider: text('provider').$type<CardProvider>(),
+    /** The order lines this payment paid for (the itemised receipt). Null on older payments. */
+    lineIds: jsonb('line_ids').$type<string[]>(),
     paidAt: timestamp('paid_at', { withTimezone: true }).notNull().defaultNow(),
     /** One payment per key: a double tap or a retry on a weak connection records it once. */
     idempotencyKey: text('idempotency_key'),
@@ -679,6 +698,109 @@ export const brssOutbox = tenantTable(
     index('brss_outbox_due_idx').on(t.businessId, t.environment, t.status, t.sendAt),
     uniqueIndex('brss_outbox_dedupe').on(t.businessId, t.environment, t.dedupeKey),
   ],
+);
+
+// ---- the customer website (site/, docs/brss/customer-site.md) --------------------------------------
+
+/**
+ * A customer's login on the website. The username is the email they signed up with and stays the
+ * same when they change their email, as it did in Salesforce. Passwords are kept as scrypt hashes.
+ */
+export const brssSiteAccounts = tenantTable(
+  'brss_site_accounts',
+  {
+    customerId: uuid('customer_id').notNull(),
+    username: text('username').notNull(),
+    /** Null until the customer has set one (people brought over from Salesforce set it by email). */
+    passwordHash: text('password_hash'),
+    failedAttempts: integer('failed_attempts').notNull().default(0),
+    lockedUntil: timestamp('locked_until', { withTimezone: true }),
+    lastSignInAt: timestamp('last_sign_in_at', { withTimezone: true }),
+  },
+  (t) => [
+    sameTenant('brss_site_accounts_customer_fk', t, t.customerId, customers),
+    uniqueIndex('brss_site_accounts_username').on(t.businessId, t.environment, t.username),
+    uniqueIndex('brss_site_accounts_customer').on(t.businessId, t.environment, t.customerId),
+  ],
+);
+
+export type SiteCodePurpose = 'sign_up' | 'change_email' | 'reset';
+
+/** An emailed code (sign-up, change of email) or password link. Only its hash is kept. */
+export const brssSiteCodes = tenantTable(
+  'brss_site_codes',
+  {
+    purpose: text('purpose').$type<SiteCodePurpose>().notNull(),
+    email: text('email').notNull(),
+    customerId: uuid('customer_id'),
+    codeHash: text('code_hash').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+  },
+  (t) => [
+    sameTenant('brss_site_codes_customer_fk', t, t.customerId, customers),
+    index('brss_site_codes_email_idx').on(t.businessId, t.environment, t.email, t.createdAt),
+    index('brss_site_codes_hash_idx').on(t.businessId, t.environment, t.codeHash),
+  ],
+);
+
+export const brssSiteSessions = tenantTable(
+  'brss_site_sessions',
+  {
+    accountId: uuid('account_id').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (t) => [sameTenant('brss_site_sessions_account_fk', t, t.accountId, brssSiteAccounts), uniqueIndex('brss_site_sessions_token').on(t.businessId, t.environment, t.tokenHash)],
+);
+
+export type SiteCheckoutKind = 'order' | 'extend' | 'ship_home' | 'reschedule' | 'cancel';
+export type SiteCheckoutStatus = 'open' | 'done' | 'failed';
+
+/**
+ * One thing a customer did on the website that a card pays for: placing an order, extending storage,
+ * shipping stored items, a late change. Written down with its orders and charge lines BEFORE the
+ * card is charged; finished (or undone) once the processor has answered, at once or by the scheduled
+ * sweep. `key` is the form's one-time key, so a double click does it once.
+ */
+export const brssSiteCheckouts = tenantTable(
+  'brss_site_checkouts',
+  {
+    customerId: uuid('customer_id').notNull(),
+    key: text('key').notNull(),
+    kind: text('kind').$type<SiteCheckoutKind>().notNull(),
+    status: text('status').$type<SiteCheckoutStatus>().notNull().default('open'),
+    /** What is charged: the lines of each order, in the order they are charged. */
+    charges: jsonb('charges').$type<{ orderId: string; lineIds: string[] }[]>().notNull().default([]),
+    /** What to do once it is paid (the new date, the extra months, the address). */
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    reason: text('reason'),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    sameTenant('brss_site_checkouts_customer_fk', t, t.customerId, customers),
+    uniqueIndex('brss_site_checkouts_key').on(t.businessId, t.environment, t.key),
+    index('brss_site_checkouts_open_idx').on(t.businessId, t.environment, t.status, t.createdAt),
+  ],
+);
+
+/** "Questions? Send us an email" on the website's Contact page (a Case in Salesforce). */
+export const brssMessages = tenantTable(
+  'brss_messages',
+  {
+    messageNumber: text('message_number').notNull(),
+    customerId: uuid('customer_id'),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    status: text('status').$type<'new' | 'answered' | 'closed'>().notNull().default('new'),
+    notes: text('notes'),
+  },
+  (t) => [sameTenant('brss_messages_customer_fk', t, t.customerId, customers), index('brss_messages_status_idx').on(t.businessId, t.environment, t.status, t.createdAt)],
 );
 
 // ---- orders sent from the website, waiting for a manager ---------------------------------------

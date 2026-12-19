@@ -23,6 +23,24 @@ Resources:
           return request;
         }
 
+  # Kept apart per address, which also passes X-Forwarded-Host on to the console. Without it the
+  # console does not see the shop's address and sends these files' requests to its own sign-in address.
+  ShopFilesCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: sai-shop-site-files
+        Comment: The two shops' pictures, styles and scripts, per address
+        MinTTL: 0
+        DefaultTTL: 3600
+        MaxTTL: 86400
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
+          CookiesConfig: { CookieBehavior: none }
+          QueryStringsConfig: { QueryStringBehavior: none }
+          HeadersConfig: { HeaderBehavior: whitelist, Headers: [X-Forwarded-Host] }
+
   BedsDistribution:
     Type: AWS::CloudFront::Distribution
     Properties:
@@ -54,7 +72,7 @@ Resources:
             AllowedMethods: [GET, HEAD]
             CachedMethods: [GET, HEAD]
             Compress: true
-            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+            CachePolicyId: !Ref ShopFilesCachePolicy
             FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt ShopHostFunction.FunctionMetadata.FunctionARN }]
 
   MailroomDistribution:
@@ -86,7 +104,7 @@ Resources:
             AllowedMethods: [GET, HEAD]
             CachedMethods: [GET, HEAD]
             Compress: true
-            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+            CachePolicyId: !Ref ShopFilesCachePolicy
             FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt ShopHostFunction.FunctionMetadata.FunctionARN }]
 
 Outputs:

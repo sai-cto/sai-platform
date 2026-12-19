@@ -59,3 +59,6 @@ export function adminSettingsLinks(ctx: AdminCtx): AdminLink[] {
     .filter((l) => ctx.permissions.has(l.permission))
     .map(({ key, label, href }) => ({ key, label, href }));
 }
+
+
+export { fieldBasePath } from './field-path';

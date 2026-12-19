@@ -67,6 +67,8 @@ const eslintConfig = defineConfig([
     'storage/**',
     'playwright-report/**',
     'test-results/**',
+    // jQuery and the widgets of the old BRSS website, kept as they were (docs/brss/customer-site.md).
+    'public/brss/site/app/**',
     // Static Hired Hands site: plain browser JS, outside the Next.js app.
     'hiredhands-site/**',
     // The shops' own scripts: plain browser JS, outside the Next.js app.

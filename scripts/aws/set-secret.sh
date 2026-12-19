@@ -6,7 +6,7 @@
 set -eu
 . "$(dirname "$0")/lib.sh"
 # (No braces in the usage text: a "}" inside ${1:?…} ends the expansion and corrupts the name.)
-USAGE='usage: set-secret.sh (cbb|brm)-shopify-(client-id|client-secret)|microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret|brss-mail-client-secret|sare-mail-client-secret|rent-stripe-(secret-key|webhook-secret|live-secret-key|live-webhook-secret)|cornellian-shopify-(client-id|client-secret|admin-token)|brss-stripe-test-(secret-key|webhook-secret)'
+USAGE='usage: set-secret.sh (cbb|brm)-shopify-(client-id|client-secret)|microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key|authorizenet-(sandbox|live)-(api-login-id|transaction-key|signature-key)|hhmc-mail-client-secret|brss-mail-client-secret|sare-mail-client-secret|rent-stripe-(secret-key|webhook-secret|live-secret-key|live-webhook-secret)|cornellian-shopify-(client-id|client-secret|admin-token)|brss-stripe-(test|live)-(secret-key|webhook-secret)'
 NAME="${1:?$USAGE}"
 case "$NAME" in
   microsoft-client-secret|link-signing-secret|cron-secret|google-maps-server-key|google-maps-browser-key) ;;
@@ -29,6 +29,8 @@ case "$NAME" in
   authorizenet-live-api-login-id|authorizenet-live-transaction-key|authorizenet-live-signature-key) ;;
   # BRSS card payments: a Stripe TEST secret key and the test webhook's signing secret (docs/brss/payments.md).
   brss-stripe-test-secret-key|brss-stripe-test-webhook-secret) ;;
+  # The LIVE ones charge nothing until BRSS_PAYMENTS_LIVE=true in .env.aws, which needs the CTO's approval.
+  brss-stripe-live-secret-key|brss-stripe-live-webhook-secret) ;;
   *) echo "Unknown secret: $NAME"; exit 1 ;;
 esac
 printf 'Paste the value for sai/console/%s, then press Return: ' "$NAME"
@@ -42,7 +44,8 @@ case "$NAME:$VALUE" in
   authorizenet-*-transaction-key:*) [ "${#VALUE}" -eq 16 ] || { unset VALUE; echo "Refused: a Transaction Key is 16 characters. Nothing changed."; exit 1; } ;;
   # Test keys only: a live key (sk_live_/rk_live_) is refused here as well as by the app.
   brss-stripe-test-secret-key:*) printf '%s' "$VALUE" | grep -Eq '^(sk|rk)_test_[A-Za-z0-9]+$' || { unset VALUE; echo "Refused: not a Stripe TEST secret key (sk_test_... or rk_test_...). Nothing changed."; exit 1; } ;;
-  brss-stripe-test-webhook-secret:*) printf '%s' "$VALUE" | grep -Eq '^whsec_[A-Za-z0-9]+$' || { unset VALUE; echo "Refused: a webhook signing secret starts with whsec_. Nothing changed."; exit 1; } ;;
+  brss-stripe-live-secret-key:*) printf '%s' "$VALUE" | grep -Eq '^(sk|rk)_live_[A-Za-z0-9]+$' || { unset VALUE; echo "Refused: not a Stripe LIVE secret key (sk_live_... or rk_live_...). Nothing changed."; exit 1; } ;;
+  brss-stripe-test-webhook-secret:*|brss-stripe-live-webhook-secret:*) printf '%s' "$VALUE" | grep -Eq '^whsec_[A-Za-z0-9]+$' || { unset VALUE; echo "Refused: a webhook signing secret starts with whsec_. Nothing changed."; exit 1; } ;;
 esac
 FILE=$(mktemp); trap 'rm -f "$FILE"' EXIT; chmod 600 "$FILE"
 printf '%s' "$VALUE" > "$FILE"; unset VALUE

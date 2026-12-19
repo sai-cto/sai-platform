@@ -25,6 +25,7 @@ import { P } from '@/modules/brss/permissions';
 import { addDays } from '@/modules/brss/rules';
 import { brssCardAttempts, brssIssues } from '@/modules/brss/schema';
 import { cancelAppointment, createAppointment } from '@/modules/brss/services/appointments';
+import { setAppointmentCrew } from '@/modules/brss/services/crew-assignments';
 import { getCatalog } from '@/modules/brss/services/catalog';
 import { today } from '@/modules/brss/services/common';
 import { answerPacking, assertCanOpenVisit, payVisitByCard, visitCardOptions } from '@/modules/brss/services/crew';
@@ -61,7 +62,9 @@ function fakeStripe() {
     if (key) byKey.set(key, made);
     return made;
   };
-  const card = (pm: string) => ({ id: pm, type: 'card', card: { brand: 'visa', last4: pm.includes('mc') ? '4444' : '4242', exp_month: 12, exp_year: 2031 } });
+  // Which test card a payment method is goes by its name's start only: the rest is a random tag
+  // (time in base 36), which can itself contain "mc" or other letters.
+  const card = (pm: string) => ({ id: pm, type: 'card', card: { brand: 'visa', last4: pm.startsWith('pm_card_mc_') ? '4444' : '4242', exp_month: 12, exp_year: 2031 } });
   const sessions = new Map<string, { id: string; mode: string; status: string; url: string; amount: number; metadata: Record<string, string>; payment_intent: Intent | null; setup_intent: object | null }>();
   const intents: Intent[] = [];
   const refunds: { payment_intent: string; amount: number }[] = [];
@@ -95,7 +98,7 @@ function fakeStripe() {
           state.failNextCharge = false;
           throw new Stripe.errors.StripeConnectionError({ message: 'offline', type: 'api_error' } as never);
         }
-        if (p.payment_method.includes('decline')) throw new Stripe.errors.StripeCardError({ message: 'Your card was declined.', type: 'card_error' } as never);
+        if (p.payment_method.startsWith('pm_card_decline_')) throw new Stripe.errors.StripeCardError({ message: 'Your card was declined.', type: 'card_error' } as never);
         const intent = once(o?.idempotencyKey, () => {
           const made: Intent = { id: id('pi'), status: 'succeeded', amount: p.amount, amount_received: p.amount, customer: p.customer, metadata: p.metadata, payment_method: card(p.payment_method), created: Math.floor(Date.now() / 1000) };
           intents.push(made);
@@ -544,6 +547,7 @@ describe('BRSS cards: crew access limits', () => {
     const ctx = await admin();
     const d = await orderWithCharge(ctx);
     const visit = await createAppointment(ctx, d.order.id, { type: 'supplies', day: today(), timeWindow: '9 AM - 11 AM', region: 'North Campus', building: 'Risley', room: '1', override: true });
+    await setAppointmentCrew(ctx, visit.id, [(await crew()).actor.id!]);
     return { d, visit };
   }
 
@@ -598,6 +602,7 @@ describe('BRSS cards: crew access limits', () => {
     const t = tag();
     const order = await createOrder(ctx, { firstName: 'Pick', lastName: `Up${t}`, email: `brss.pick.${t}@example.com`, types: ['storage'], storageTermMonths: '4' });
     const pickup = await createAppointment(ctx, order.id, { type: 'pickup', day: today(), timeWindow: '9 AM - 11 AM', region: 'North Campus', building: 'Risley', room: '1', override: true });
+    await setAppointmentCrew(ctx, pickup.id, [(await crew()).actor.id!]);
     const product = manualProducts(await getCatalog(ctx)).find((p) => p.priceCents > 0)!;
     await addOrderLine(ctx, order.id, { productId: product.id, quantity: '1' });
     const staff = await crew();

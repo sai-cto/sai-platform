@@ -23,6 +23,7 @@ import { withScope, type Scope } from '@/core/db/scope';
 import { customers } from '@/core/db/schema/tenant';
 import { NotFoundError, ValidationError } from '@/core/errors';
 import { siteUrl } from '@/core/demo/pilot';
+import { fieldBasePath } from '@/core/modules/field-path';
 import { nextRecordNumber } from '@/core/records/numbering';
 import { archiveRecord, createRecord, restoreRecord, updateRecord } from '@/core/records/records';
 import { can } from '@/core/rbac/permissions';
@@ -32,7 +33,7 @@ import { cardSetup, processorFor } from '../payments';
 import type { CardEvent, CardOnFile, CardProcessor, ChargeOutcome } from '../payments/types';
 import { P } from '../permissions';
 import { computeAmounts, overdueMonthlyFeeCents, storageEndDue, type Amounts } from '../rules';
-import { brssAppointments, brssCardAttempts, brssCardCustomers, brssCardEvents, brssIssues, brssOrderItems, brssOrders, brssPayments, brssSavedCards, type CardAttemptPurpose, type CardProvider } from '../schema';
+import { brssAppointments, brssCardAttempts, brssCardCustomers, brssCardEvents, brssIssues, brssOrderItems, brssOrders, brssPayments, brssSavedCards, type CardAttemptPurpose, type CardAttemptStatus, type CardProvider } from '../schema';
 import { afterCompleted, findAppointment } from './appointments';
 import { loadCatalog } from './catalog';
 import { blankToNull, isUuid, today } from './common';
@@ -99,7 +100,7 @@ export async function openAttemptOf(s: Scope, orderId: string): Promise<CardAtte
   return row ?? null;
 }
 
-export type CardOptions = { available: true; provider: CardProvider; cards: SavedCard[]; open: CardAttempt | null; recent: CardAttempt[] } | { available: false; reason: string; open: CardAttempt | null; recent: CardAttempt[] };
+export type CardOptions = { available: true; provider: CardProvider; /** Real money. */ live: boolean; cards: SavedCard[]; open: CardAttempt | null; recent: CardAttempt[] } | { available: false; reason: string; open: CardAttempt | null; recent: CardAttempt[] };
 
 /** What the order and visit pages offer: saved cards, an open attempt, and the last few tries. */
 export async function cardOptionsInScope(s: Scope, order: Order): Promise<CardOptions> {
@@ -113,7 +114,7 @@ export async function cardOptionsInScope(s: Scope, order: Order): Promise<CardOp
     .limit(3);
   if (!setup.ok) return { available: false, reason: setup.reason, open, recent };
   const cards = order.customerId ? await savedCardsOf(s, order.customerId, setup.processor.name) : [];
-  return { available: true, provider: setup.processor.name, cards, open, recent };
+  return { available: true, provider: setup.processor.name, live: s.ctx.environment === 'live', cards, open, recent };
 }
 
 export function cardOptions(ctx: BusinessContext, orderId: string): Promise<CardOptions> {
@@ -212,9 +213,10 @@ async function ensureCardCustomer(ctx: BusinessContext, permission: string, proc
   return ref;
 }
 
-/** Where the processor's page sends the browser back to. */
+/** Where the processor's page sends the browser back to: the crew app for crew, the console for the office. */
 export function returnUrl(ctx: BusinessContext, attemptId: string, cancelled = false): string {
-  const base = `${siteUrl()}/console/${ctx.business.slug}/${ctx.environment}/app/card-return/${attemptId}`;
+  const app = can(ctx, P.ordersRead) ? `/console/${ctx.business.slug}/${ctx.environment}/app` : fieldBasePath(ctx.business.slug, ctx.environment);
+  const base = `${siteUrl()}${app}/card-return/${attemptId}`;
   return cancelled ? `${base}?cancelled=1` : `${base}?session_id={CHECKOUT_SESSION_ID}`;
 }
 
@@ -245,7 +247,7 @@ async function carryOn(ctx: BusinessContext, permission: string, attempt: CardAt
   if (attempt.status === 'succeeded') return paidResult(ctx, permission, attempt, true);
   if (attempt.status === 'failed' || attempt.status === 'cancelled') return { status: 'failed', reason: attempt.failureReason ?? 'The card was not charged.' };
   if (attempt.status === 'waiting') {
-    const state = await processorFor(attempt.provider).readCheckout(attempt.checkoutRef ?? '');
+    const state = await processorFor(attempt.provider, ctx.environment).readCheckout(attempt.checkoutRef ?? '');
     if (state.state === 'open' && state.url) return { status: 'redirect', url: state.url };
     return settleFromProcessor(ctx, permission, attempt.id);
   }
@@ -262,7 +264,7 @@ async function paidResult(ctx: BusinessContext, permission: string, attempt: Car
 }
 
 async function chargeSaved(ctx: BusinessContext, permission: string, attempt: CardAttempt): Promise<PayResult> {
-  const processor = processorFor(attempt.provider);
+  const processor = processorFor(attempt.provider, ctx.environment);
   const card = await withScope(ctx, permission, async (s) => {
     const found = await ownCard(s, attempt.customerId, attempt.savedCardId ?? '', attempt.provider);
     const order = attempt.orderId ? await findOrder(s, attempt.orderId) : null;
@@ -282,7 +284,7 @@ async function chargeSaved(ctx: BusinessContext, permission: string, attempt: Ca
 }
 
 async function openCheckout(ctx: BusinessContext, permission: string, attempt: CardAttempt): Promise<PayResult> {
-  const processor = processorFor(attempt.provider);
+  const processor = processorFor(attempt.provider, ctx.environment);
   const order = await withScope(ctx, permission, async (s) => (attempt.orderId ? findOrder(s, attempt.orderId) : null));
   const customerRef = await ensureCardCustomer(ctx, permission, processor, attempt.customerId);
   const page = await processor.startCheckout({ attemptId: attempt.id, customerRef, amountCents: attempt.amountCents, description: description(order, attempt.purpose), saveCard: attempt.saveCard, successUrl: returnUrl(ctx, attempt.id), cancelUrl: returnUrl(ctx, attempt.id, true) });
@@ -376,7 +378,7 @@ async function keepCard(s: Scope, customerId: string, provider: CardProvider, ca
 export async function settleFromProcessor(ctx: BusinessContext, permission: string, attemptId: string, options: { giveUp?: boolean } = {}): Promise<PayResult> {
   const attempt = await withScope(ctx, permission, (s) => attemptById(s, attemptId));
   if (attempt.status === 'succeeded') return paidResult(ctx, permission, attempt, true);
-  const processor = processorFor(attempt.provider);
+  const processor = processorFor(attempt.provider, ctx.environment);
   if (attempt.checkoutRef) {
     const state = await processor.readCheckout(attempt.checkoutRef);
     if (state.state === 'complete') return settle(ctx, permission, attempt.id, state.outcome);
@@ -416,7 +418,7 @@ export async function finishCardReturn(ctx: BusinessContext, attemptId: string, 
   });
   let result: PayResult;
   if (attempt.status === 'waiting' && input.cancelled && attempt.checkoutRef) {
-    const closed = await processorFor(attempt.provider).expireCheckout(attempt.checkoutRef);
+    const closed = await processorFor(attempt.provider, ctx.environment).expireCheckout(attempt.checkoutRef);
     result = closed ? await settle(ctx, permission, attempt.id, { status: 'cancelled', reason: 'Cancelled on the card page. Nothing was charged.' }) : await settleFromProcessor(ctx, permission, attempt.id);
   } else if (attempt.status === 'waiting' || attempt.status === 'created') {
     result = await settleFromProcessor(ctx, permission, attempt.id);
@@ -515,7 +517,7 @@ export async function refundPayment(ctx: BusinessContext, orderId: string, payme
       if (!answer.ok) throw new ValidationError(`Stripe did not refund it: ${answer.reason}`);
       throughProcessor = true;
     }
-    const note = [throughProcessor ? `Refunded $${(amount / 100).toFixed(2)} through Stripe (test mode)` : `Refund of $${(amount / 100).toFixed(2)} recorded`, notes].filter(Boolean).join(': ');
+    const note = [throughProcessor ? `Refunded $${(amount / 100).toFixed(2)} through Stripe${s.ctx.environment === 'live' ? '' : ' (test mode)'}` : `Refund of $${(amount / 100).toFixed(2)} recorded`, notes].filter(Boolean).join(': ');
     await updateRecord(s, paymentEntity, paymentId, { refundedCents: payment.refundedCents + amount, refundNotes: [payment.refundNotes, note].filter(Boolean).join('\n') });
     await recalcOrder(s, orderId);
     return { throughProcessor, cents: amount };
@@ -530,29 +532,82 @@ export async function refundPayment(ctx: BusinessContext, orderId: string, payme
  * card, or when the card is refused, the lines stay on the order unpaid.
  */
 export async function chargeLinesToSavedCard(ctx: BusinessContext, permission: string, orderId: string, lineIds: string[], purpose: 'fee' | 'overdue_storage'): Promise<{ charged: boolean; totalCents: number; reason: string | null }> {
+  const result = await chargeLines(ctx, permission, { orderId, lineIds, purpose, key: `${purpose}:${[...lineIds].sort().join(',')}`, savedCardId: null });
+  if (result.status === 'paid') return { charged: true, totalCents: result.totalCents, reason: null };
+  return { charged: false, totalCents: result.totalCents, reason: result.status === 'failed' ? result.reason : 'no answer from Stripe yet' };
+}
+
+export type LineCharge = { orderId: string; lineIds: string[]; purpose: CardAttemptPurpose; key: string; savedCardId: string | null };
+export type LineChargeResult = { status: 'paid'; totalCents: number } | { status: 'failed'; totalCents: number; reason: string } | { status: 'unknown'; totalCents: number };
+
+/**
+ * Charges exactly these unpaid lines, plus tax, to one saved card: the one named, or the customer's
+ * newest. The same key never charges twice. "unknown": no answer yet, the catch-up will find out.
+ */
+export async function chargeLines(ctx: BusinessContext, permission: string, input: LineCharge): Promise<LineChargeResult> {
   const setup = cardSetup(ctx.environment);
-  if (!setup.ok) return { charged: false, totalCents: 0, reason: setup.reason };
+  if (!setup.ok) return { status: 'failed', totalCents: 0, reason: setup.reason };
   const begun = await withScope(ctx, permission, async (s) => {
-    const key = `${purpose}:${[...lineIds].sort().join(',')}`;
-    const earlier = await attemptByKey(s, key);
+    const earlier = await attemptByKey(s, input.key);
     if (earlier) return { attempt: earlier, total: earlier.amountCents };
-    await takeLock(s, `brss-order:${orderId}`);
-    const order = await findOrder(s, orderId);
+    await takeLock(s, `brss-order:${input.orderId}`);
+    const order = await findOrder(s, input.orderId);
     if (!order.customerId) return { attempt: null, total: 0, reason: 'the order has no customer' };
     const cards = await savedCardsOf(s, order.customerId, setup.processor.name);
-    const lines = (await activeLines(s, order.id)).filter((line) => lineIds.includes(line.id) && line.status !== 'paid');
+    const card = input.savedCardId ? cards.find((c) => c.id === input.savedCardId) : cards[0];
+    const lines = (await activeLines(s, order.id)).filter((line) => input.lineIds.includes(line.id) && line.status !== 'paid');
     const settings = await loadSettings(s);
     const amounts = computeAmounts({ subtotalCents: lines.reduce((sum, line) => sum + line.totalCents, 0), taxPercent: settings.taxPercent });
     if (lines.length === 0) return { attempt: null, total: 0, reason: 'nothing to charge' };
-    if (cards.length === 0) return { attempt: null, total: amounts.totalCents, reason: 'no saved card' };
+    if (amounts.totalCents < MIN_CARD_CENTS) return { attempt: null, total: amounts.totalCents, reason: 'card payments must be at least $0.50' };
+    if (!card) return { attempt: null, total: amounts.totalCents, reason: 'no saved card' };
     if (await openAttemptOf(s, order.id)) return { attempt: null, total: amounts.totalCents, reason: 'another card payment is open on the order' };
-    const attempt = await begin(s, order, { key, purpose, provider: setup.processor.name, appointmentId: lines[0]?.appointmentId ?? null, savedCardId: cards[0].id, saveCard: false, planned: { lines, amounts } });
+    const appointmentId = input.purpose === 'payment' ? null : (lines[0]?.appointmentId ?? null);
+    const attempt = await begin(s, order, { key: input.key, purpose: input.purpose, provider: setup.processor.name, appointmentId, savedCardId: card.id, saveCard: false, planned: { lines, amounts } });
     return { attempt, total: amounts.totalCents };
   });
-  if (!begun.attempt) return { charged: false, totalCents: begun.total, reason: 'reason' in begun ? (begun.reason ?? null) : null };
+  if (!begun.attempt) return { status: 'failed', totalCents: begun.total, reason: ('reason' in begun ? begun.reason : null) ?? 'not charged' };
   const result = await carryOn(ctx, permission, begun.attempt);
-  if (result.status === 'paid') return { charged: true, totalCents: result.totalCents, reason: null };
-  return { charged: false, totalCents: begun.total, reason: result.status === 'failed' ? result.reason : 'no answer from Stripe yet' };
+  if (result.status === 'paid') return { status: 'paid', totalCents: result.totalCents };
+  if (result.status === 'failed') return { status: 'failed', totalCents: begun.total, reason: result.reason };
+  return { status: 'unknown', totalCents: begun.total };
+}
+
+/** How a charge made with this key stands, without asking for it again. Null: it never started. */
+export async function chargeStatus(s: Scope, key: string): Promise<CardAttemptStatus | null> {
+  return (await attemptByKey(s, key))?.status ?? null;
+}
+
+// ---- a card typed on the website --------------------------------------------------------------
+
+/** What the website's card fields need to hand a card to the processor (nothing is charged). */
+export async function startTypedCard(ctx: BusinessContext, permission: string, customerId: string): Promise<{ provider: CardProvider; clientSecret: string; ref: string }> {
+  const processor = processorOrThrow(ctx);
+  const customerRef = await ensureCardCustomer(ctx, permission, processor, customerId);
+  return { provider: processor.name, ...(await processor.startTypedCard({ customerRef })) };
+}
+
+/**
+ * Keeps the card the customer just typed, once the processor says it is good and theirs. When it is
+ * a card they had already saved, the older copy is dropped, so the list does not fill with copies;
+ * the typed one is always the one that is charged (managers' retest, Nov 2026).
+ */
+export async function keepTypedCard(ctx: BusinessContext, permission: string, customerId: string, ref: string): Promise<{ ok: true; card: SavedCard } | { ok: false; reason: string }> {
+  const processor = processorOrThrow(ctx);
+  const customerRef = await ensureCardCustomer(ctx, permission, processor, customerId);
+  const read = await processor.readTypedCard({ ref, customerRef });
+  if (!read.ok) return read;
+  const { card, copies } = await withScope(ctx, permission, async (s) => {
+    await takeLock(s, `brss-card-customer:${customerId}`);
+    await keepCard(s, customerId, processor.name, read.card);
+    const cards = await savedCardsOf(s, customerId, processor.name);
+    const kept = cards.find((c) => c.methodRef === read.card.methodRef)!;
+    const same = cards.filter((c) => c.id !== kept.id && c.brand === kept.brand && c.last4 === kept.last4 && c.expMonth === kept.expMonth && c.expYear === kept.expYear);
+    for (const copy of same) await archiveRecord(s, savedCardEntity, copy.id);
+    return { card: kept, copies: same };
+  });
+  for (const copy of copies) await processor.forget(copy.methodRef);
+  return { ok: true, card };
 }
 
 /**

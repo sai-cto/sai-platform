@@ -11,6 +11,8 @@
 #   - HHMC's own public business contacts, printed on its website and in its emails:
 #     hiredhands@studentagencies.com and (607) 524-3150. Nothing else of the business's.
 #   - the two shops' own public emails, printed on every page of theirs (docs/shop-sites.md).
+#   - BRSS's own public business contacts, printed on every page of bigredboxes.com (its copy is
+#     src/modules/brss/site): brss@studentagencies.com and (607) 524-3130. Nothing else.
 # Anything else is treated as possibly real and fails the scan, including +1 E.164 numbers and,
 # in data files (.csv / .tsv / .json), bare 10-digit numbers. Spreadsheets, documents and other
 # binary files that grep cannot read (.xlsx .xls .numbers .docx .pdf …) may not be committed at
@@ -34,8 +36,9 @@ BAD_BINARY=$(echo "$FILES" | grep -iE '\.(xlsx|xlsm|xls|ods|numbers|docx|doc|pdf
 # and the public website's images (copied from the live site).
 BAD_IMAGE=$(echo "$FILES" | grep -iE '\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$' | grep -vE '^(docs/screenshots|public|hiredhands-site/images)/' || true)
 # Any other file grep cannot read as text (UTF-16 "Unicode text" CSVs, a stray NUL byte …) cannot
-# be scanned, so it may not be committed either. Images in the allowed folders and fonts are fine.
-UNREADABLE=$(echo "$FILES" | grep -viE '^(docs/screenshots|public|hiredhands-site/images)/.*\.(png|jpe?g|gif|webp)$|\.(ico|woff2?|ttf|otf)$' | grep -vE "$SITE_PDF" | while IFS= read -r f; do [ -s "$f" ] && ! grep -qI . "$f" 2>/dev/null && echo "$f"; done || true)
+# be scanned, so it may not be committed either. Images in the allowed folders, the public folder's
+# videos (the customer site's) and fonts are fine.
+UNREADABLE=$(echo "$FILES" | grep -viE '^(docs/screenshots|public|hiredhands-site/images)/.*\.(png|jpe?g|gif|webp)$|^public/.*\.mp4$|\.(ico|woff2?|ttf|otf)$' | grep -vE "$SITE_PDF" | while IFS= read -r f; do [ -s "$f" ] && ! grep -qI . "$f" 2>/dev/null && echo "$f"; done || true)
 
 # Personal data. The lock file holds only package metadata; this script names the patterns.
 PII_FILES=$(echo "$FILES" | grep -vE '^package-lock\.json$|^scripts/secret-scan\.sh$' || true)
@@ -44,10 +47,10 @@ SAFE_EMAIL='@([A-Za-z0-9-]+\.)*(example\.(com|org|net)|[A-Za-z0-9-]*\.?example|[
 PHONE='(\+1[-. ]?)?\(?\b[2-9][0-9]{2}\)?[-. ]?[0-9]{3}[-. ][0-9]{4}\b|(\([2-9][0-9]{2}\)[-. ]?|\b[2-9][0-9]{2}[-. ])[0-9]{3}[-. ]?[0-9]{4}\b|\+1[2-9][0-9]{9}\b'
 SAFE_PHONE='^(\+1[-. ]?)?\(?[2-9][0-9]{2}\)?[-. ]?555[-. ]?01[0-9]{2}$'
 BARE='(^|[^0-9])1?[2-9][0-9]{2}[2-9][0-9]{6}([^0-9]|$)'
-# Businesses' own public contacts, printed on their websites (see the rule above): Hired Hands, Big Red
-# Mailroom, Cornell Bigger Beds, and the address both shops' privacy policies name.
-BUSINESS_EMAIL='^(hiredhands|bigredmailroom|biggerbeds|cornellian)@studentagencies\.com$'
-BUSINESS_DIGITS='6075243150'
+# Businesses' own public contacts, printed on their websites (see the rule above): Hired Hands, BRSS, Big
+# Red Mailroom, Cornell Bigger Beds, and the address both shops' privacy policies name.
+BUSINESS_EMAIL='^(hiredhands|brss|bigredmailroom|biggerbeds|cornellian)@studentagencies\.com$'
+BUSINESS_DIGITS='60752431[35]0'
 PII=""
 while IFS= read -r line; do
   [ -z "$line" ] && continue
@@ -58,7 +61,7 @@ while IFS= read -r line; do
   for m in $(printf '%s\n' "$noUrl" | grep -oE "$EMAIL" | grep -viE "$SAFE_EMAIL" | grep -viE "$BUSINESS_EMAIL"); do PII+="$loc:$ln (email)"$'\n'; done
   for m in $(printf '%s\n' "$text" | grep -oE "$PHONE" | tr ' ' '_' ); do
     digits=$(printf '%s' "$m" | tr -cd '0-9'); digits=${digits#1}
-    [ "$digits" = "$BUSINESS_DIGITS" ] && continue
+    [[ "$digits" =~ ^$BUSINESS_DIGITS$ ]] && continue
     printf '%s\n' "${m//_/ }" | grep -qE "$SAFE_PHONE" || PII+="$loc:$ln (phone)"$'\n'
   done
   case "$loc" in

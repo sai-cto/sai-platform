@@ -30,9 +30,14 @@ export function corsHeaders(origin: string, methods: string): Record<string, str
 
 /** At most `limit` requests per caller address in each `windowMs`; true = refuse this one. */
 export function rateLimiter(limit: number, windowMs: number) {
+  const tooMany = keyedLimiter(limit, windowMs);
+  return (request: Request, now = Date.now()): boolean => tooMany(clientIp(request.headers) ?? 'unknown', now);
+}
+
+/** The same for any key, such as a signed-in customer's id (an address can be faked, this cannot). */
+export function keyedLimiter(limit: number, windowMs: number) {
   const hits = new Map<string, number[]>();
-  return function tooMany(request: Request, now = Date.now()): boolean {
-    const address = clientIp(request.headers) ?? 'unknown';
+  return function tooMany(address: string, now = Date.now()): boolean {
     const recent = (hits.get(address) ?? []).filter((t) => now - t < windowMs);
     if (recent.length >= limit) {
       hits.set(address, recent);

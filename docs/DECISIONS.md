@@ -579,3 +579,16 @@ the recommended answer and easy to change.
 | LABS-8 | **Labs staff see clients, the estate, monitors and the Vault; money is off until granted.** A seed user `labs.staff@sai.example` shows it. | Students rotate every year; prices and margins are need-to-know. |
 | LABS-9 | **A paid invoice cannot be archived; a client with assets or an active engagement, an asset with monitors, and a Dashlane reference still in use cannot either.** | Archiving them would leave money or live sites unaccounted for. |
 | LABS-10 | **A business added to the code is added to the hosted demo and pilot on their next start** (`seedNewBusinesses`), with made-up data in test mode only on the pilot. Existing businesses are not touched. | They only seeded an empty database, so SAI Labs would never have appeared there. |
+
+## Field (crew) portals (Dec 18, 2026, branch `phase-4/brss-field-crew`)
+
+BRSS's crew app is the first module page set served from `/field/<business>`. Shared pieces, no
+business names in shared code.
+
+| # | Decision | Why / how to change it |
+| --- | --- | --- |
+| FIELD-1 | **A field portal is served at `/field/<business>` (live) and `/field/<business>/test` (test mode), in a phone frame of its own** (who is signed in, Sign out, a link to test mode for those allowed it). It answers "not found" unless the module defines `portals.field` and it is switched on in the business's Settings. A module that defines one starts with it on. | `src/app/field/`, `src/app/field/_components/field-page.tsx`. Crews need one address on their phone and nothing of the console. |
+| FIELD-2 | **Its pages and server actions get their context from `requireFieldPortalContext`** (`src/server/session.ts`): signed out → that portal's own sign-in page; no field portal or switched off → "not found". The route's permission and the module's services decide the rest, as for every portal. | The shared session helper decision BRSS 9 was waiting for. |
+| FIELD-3 | **A field portal has its own sign-in page, `/field/<business>/sign-in`, with the same ways to sign in as the console** (`src/app/_components/sign-in-options.tsx`), and returns there afterwards. The return path goes through `safeReturnPath` (`src/core/auth/return-path.ts`): only a path on this site under `/console` or `/field`, else `/console`. Microsoft/Google carry it in a short-lived cookie; the dev and demo logins in a hidden field. | Personal accounts, no new password system; the parameter can never send anyone to another site. |
+| FIELD-4 | **Someone who cannot open the staff app's home but can use the business's field portal is sent there** from `/console/<business>` and the App's home (`src/server/field-home.ts`). | Crew who open the console land in their own app. |
+| FIELD-5 | **`activeMembers(ctx, { role?, permission? })`** (`src/core/people/member-names.ts`): a business's active people (id and name), optionally only those holding a permission (role defaults plus grants). For pickers that store who was chosen (BRSS: the crew on a visit). | Modules cannot read memberships themselves. |

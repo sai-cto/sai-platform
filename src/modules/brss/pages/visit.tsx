@@ -31,6 +31,7 @@ import { APPOINTMENT_TYPE_LABELS, ARTICLE_TYPE_LABELS, ORDER_TYPE_LABELS, ORDER_
 import { formatLongDay, hasLocation, locationText } from '../rules';
 import { getVisit, visitCardOptions } from '../services/crew';
 import { CardAttemptNotes, CardPayForm, CardsOff, TipDiscountFields } from './card-pay';
+import { actionMode } from './action-mode';
 import { AttemptKey } from './attempt-key';
 import { AppointmentStatusBadge, Check, ItemStatusBadge, LocationFields, Note, Select, TestBadge, TypeDot } from './parts';
 
@@ -51,7 +52,7 @@ function Step({ n, title, children, done, testId }: { n: number; title: string; 
 export async function VisitPage({ ctx, params, basePath }: PortalPageProps) {
   const v = await getVisit(ctx, params.id ?? '');
   const slug = ctx.business.slug;
-  const mode = ctx.environment;
+  const mode = actionMode(ctx, basePath);
   const a = v.appointment;
   const id = a.id;
   const isPickup = a.type === 'pickup' || a.type === 'packing';
@@ -81,6 +82,7 @@ export async function VisitPage({ ctx, params, basePath }: PortalPageProps) {
               {storage && v.order.storageTermMonths ? ` · ${v.order.storageTermMonths}-month term` : ''}
               {v.order.shipHomeZone ? ` · zone ${v.order.shipHomeZone}` : ''}
             </p>
+            <p className="text-xs text-zinc-500" data-testid="visit-crew-names">Crew: {v.crew.length ? v.crew.join(', ') : 'nobody yet'}</p>
           </div>
           <div className="flex flex-col items-end gap-1">
             <AppointmentStatusBadge status={a.status} />

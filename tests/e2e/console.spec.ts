@@ -55,11 +55,12 @@ test.describe('each role sees exactly its own navigation', () => {
 
   test('staff: only what they were granted', async ({ page }) => {
     await loginAs(page, SEED.brssStaff);
+    // BRSS crew have their own app (the field portal): the console sends them there.
     await page.goto('/console/brss');
-    await expect(page).toHaveURL(/\/console\/brss\/live\/app/);
-    expect(await tabLabels(page)).toEqual(['App']);
+    await expect(page).toHaveURL(/\/field\/brss$/);
     // The Overview has no tab for staff but still opens by its address.
     await page.goto('/console/brss/live/overview');
+    expect(await tabLabels(page)).toEqual(['App']);
     await expect(page.getByRole('group', { name: 'Data mode' })).toHaveCount(0);
     // Granted customers.read and scheduling.read, but not payments: no revenue on the overview.
     await expect(page.getByText('Customers', { exact: true })).toBeVisible();

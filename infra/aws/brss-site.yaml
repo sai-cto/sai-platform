@@ -1,0 +1,75 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  The BRSS customer website's address (docs/brss/customer-site.md): CloudFront in front of the running
+  console, first at a cloudfront.net address, later also at www.bigredboxes.com. No server or database
+  of its own. Made by scripts/aws/brss-site.sh.
+
+Parameters:
+  ConsoleHost: { Type: String, Description: "The console's ECS endpoint (host only)" }
+  SiteDomain: { Type: String, Default: '', Description: "www.bigredboxes.com, once its certificate is issued" }
+  CertificateArn: { Type: String, Default: '', Description: "The certificate of SiteDomain (us-east-1)" }
+
+Conditions:
+  HasDomain: !Not [!Equals [!Ref SiteDomain, '']]
+
+Resources:
+  # The console sees which address the visitor used in X-Forwarded-Host, and serves only the website
+  # there (src/core/sites/site-host.ts). Set here, so a visitor cannot choose it.
+  SiteHostFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: sai-brss-site-host
+      AutoPublish: true
+      FunctionConfig: { Comment: Tells the console which address was opened, Runtime: cloudfront-js-2.0 }
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          request.headers['x-forwarded-host'] = { value: request.headers.host.value };
+          return request;
+        }
+
+  SiteDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: The BRSS customer website in front of the SAI Console
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        Aliases: !If [HasDomain, [!Ref SiteDomain], !Ref AWS::NoValue]
+        ViewerCertificate: !If
+          - HasDomain
+          - { AcmCertificateArn: !Ref CertificateArn, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021 }
+          - { CloudFrontDefaultCertificate: true }
+        Origins:
+          - Id: console
+            DomainName: !Ref ConsoleHost
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+              OriginReadTimeout: 60
+        # Pages: never cached (they belong to whoever is logged in).
+        DefaultCacheBehavior:
+          TargetOriginId: console
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # Managed-AllViewerExceptHostHeader
+          FunctionAssociations:
+            - { EventType: viewer-request, FunctionARN: !GetAtt SiteHostFunction.FunctionMetadata.FunctionARN }
+        # The site's own pictures, styles and scripts: kept for as long as the app says (an hour).
+        CacheBehaviors:
+          - PathPattern: brss/site/*
+            TargetOriginId: console
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+            FunctionAssociations:
+              - { EventType: viewer-request, FunctionARN: !GetAtt SiteHostFunction.FunctionMetadata.FunctionARN }
+
+Outputs:
+  CloudFrontHost: { Value: !GetAtt SiteDistribution.DomainName }

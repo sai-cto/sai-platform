@@ -1,8 +1,8 @@
 # BRSS card payments (Stripe, test mode)
 
 BRSS takes card payments through Stripe. For now this runs in **Stripe's test mode on BRSS's test
-data (the console's Test mode) only**. No live key is accepted and no real card can be charged.
-On live data the office and crew record payments taken another way, as before.
+data (the console's Test mode) only**. On live data no card is charged until the CTO switches it on
+(see "Going live"); until then the office and crew record payments taken another way, as before.
 
 ## What it does
 
@@ -57,9 +57,12 @@ network, `BRSS_CARD_PROCESSOR=simulator`).
 
 ## Going live (later, with the owner's approval)
 
-Not possible by setting a key: `src/modules/brss/payments/index.ts` refuses live data and
-`payments/stripe.ts` refuses live keys. Going live means changing both on purpose, in a reviewed
-pull request, with a live restricted key in a separate secret.
+Live data has its own key, webhook and switch, so a test key can never touch it and a live key can
+never be used on test data. All three are needed (`src/modules/brss/payments/index.ts`):
+`BRSS_PAYMENTS_LIVE=true`, the secret `brss-stripe-live-secret-key` (a live key; a test key is
+refused) and the secret `brss-stripe-live-webhook-secret` for the webhook
+`https://<console address>/api/public/hooks/brss/card-events-live`. The steps, with the customer
+website's, are in docs/brss/customer-site.md "Switching it on for real".
 
 ## Where the code is
 
