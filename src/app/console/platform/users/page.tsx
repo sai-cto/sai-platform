@@ -33,7 +33,7 @@ export default async function UsersPage({
         title="Users and roles"
         description="Everyone with an account, their platform role and the businesses they are assigned to."
       />
-      <SectionAreasNav label="Users and roles" links={usersAreas('everyone')} />
+      <SectionAreasNav label="People lists" links={usersAreas('everyone')} />
       <Card flush>
         <form method="get" className="flex flex-wrap gap-2 border-b border-zinc-200 p-3">
           <label htmlFor="q" className="sr-only">

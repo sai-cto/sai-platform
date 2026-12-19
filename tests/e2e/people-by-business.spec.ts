@@ -13,7 +13,7 @@ test('the tech team manages a business’s people from Users and roles', async (
   const email = `e2e.people.${Date.now()}@sai.example`;
   await loginAs(page, SEED.tech);
   await page.goto('/console/platform/users');
-  await page.getByRole('navigation', { name: 'Users and roles' }).getByRole('link', { name: 'By business' }).click();
+  await page.getByRole('navigation', { name: 'People lists' }).getByRole('link', { name: 'By business' }).click();
   await expect(page).toHaveURL(INDEX);
   const rows = page.getByTestId('business-people-row');
   await expect(rows.filter({ hasText: 'Hired Hands' })).toBeVisible();

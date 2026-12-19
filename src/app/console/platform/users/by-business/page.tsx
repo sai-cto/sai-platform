@@ -18,7 +18,7 @@ export default async function PeopleByBusinessPage() {
         title="Users and roles"
         description="Open a business to see its people, including crew, and to add or remove people or change their role."
       />
-      <SectionAreasNav label="Users and roles" links={usersAreas('by-business')} />
+      <SectionAreasNav label="People lists" links={usersAreas('by-business')} />
       <Card flush>
         <Table>
           <thead>
